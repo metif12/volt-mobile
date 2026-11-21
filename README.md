@@ -25,6 +25,16 @@ ui2 must be linked into `~/.vmodules/ui2`.
   gets one, shared with every member, on the first message. Bridged channels
   also send the readable `bridge_text`.
 - Live messages over the WebSocket, history paging, sending.
+- Images in the transcript (`volt:file:v1:` messages; other files show their
+  name). Each is downloaded once, decrypted and kept in `images/` in the data
+  directory, readable only by the app, and shown from there. Images pasted
+  into a DM or group chat are ephemeral: the server erases them once every
+  member's device has acknowledged its copy, which the app does after
+  showing one (`POST /api/chats/:id/files/:file/seen`), once per image.
+- Pasting images: Cmd+V (Ctrl+V) in a chat, or the Image button beside the
+  composer while the clipboard holds one; on macOS, iOS (hardware keyboards
+  and Catalyst included) and Android. Up to 4 MB; the sender keeps its copy
+  from the start.
 
 The session file keeps the token and the PBKDF2-derived wrap key, never the
 password, so the app reopens without the slow derivation.
@@ -34,12 +44,13 @@ password, so the app reopens without the slow derivation.
 | Path | What |
 | --- | --- |
 | `app/main.v`, `app/app.v`, `app/views.v` | Screens, state and actions, shared by both apps |
+| `app/files.v`, `app/images.v` | Attachments: manifests, local image copies, downloads, acknowledgements, pasting |
 | `app/api.v` | REST/WebSocket protocol |
 | `app/e2ee.v`, `app/e2ee.h` | Encryption over mbedtls |
 | `app/transport_default.v` | Android/desktop: `net.http` and `net.websocket`, verifying `app/isrg_roots.pem` |
 | `app/transport_ios.v`, `app/transport_ios.h` | iOS: NSURLSession, since V's `net` does not build for iOS |
-| `app/platform*.v/h` | Data directory, keyboard and Back handling per platform |
-| `android/` | vab packaging: manifest and `VActivity` (soft keyboard and Back) |
+| `app/platform*.v/h` | Data directory, keyboard, Back and clipboard images per platform |
+| `android/` | vab packaging: manifest and `VActivity` (soft keyboard, Back and clipboard images) |
 | `ios/` | Build script, Info.plist, launch screen, icon, Xcode project for signing |
 
 ## Android
