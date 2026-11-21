@@ -25,6 +25,11 @@ ui2 must be linked into `~/.vmodules/ui2`.
   gets one, shared with every member, on the first message. Bridged channels
   also send the readable `bridge_text`.
 - Live messages over the WebSocket, history paging, sending.
+- Sent messages show at once with a clock and go out one at a time, with a
+  `client_id` so a repeated send is stored once. One check once the server has
+  a message, two once another member of a DM or group chat has read it
+  (`POST /api/chats/:id/read`, `GET /api/chats/:id/reads` and the socket's
+  `read` events). A failed message retries on tap.
 - Images in the transcript (`volt:file:v1:` messages; other files show their
   name). Each is downloaded once, decrypted and kept in `images/` in the data
   directory, readable only by the app, and shown from there. Images pasted
