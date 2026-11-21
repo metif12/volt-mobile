@@ -1,0 +1,351 @@
+module main
+
+import os
+import rand
+import time
+import ui2
+
+// Images in conversations: fetching and decrypting them into local copies,
+// acknowledging ephemeral ones, and pasting new ones from the clipboard.
+
+const max_image_workers = 3
+const ack_retry_ms = 30_000
+
+enum ImageStatus {
+	loading
+	ready
+	removed // erased from the server and never stored here
+	failed
+}
+
+struct ImageState {
+	status ImageStatus
+	path   string // the local copy, once ready
+	error  string
+	acked  bool
+	acking bool
+	// After a failed acknowledgement, when to try again (ms).
+	ack_after i64
+}
+
+struct ImageJob {
+	chat_id int
+	info    FileInfo
+}
+
+// ImageResult is what a worker found for one image.
+struct ImageResult {
+	status ImageStatus
+	path   string
+	error  string
+	acked  bool
+	width  int
+	height int
+}
+
+fn image_key(chat_id int, file_id int) string {
+	return '${chat_id}:${file_id}'
+}
+
+fn now_ms() i64 {
+	return time.now().unix_milli()
+}
+
+// image_state returns what an image message shows, queueing its download the
+// first time it is drawn.
+fn image_state(mut a App, chat_id int, info FileInfo) ImageState {
+	key := image_key(chat_id, info.id)
+	if st := a.images[key] {
+		return st
+	}
+	st := ImageState{
+		status: .loading
+	}
+	a.images[key] = st
+	a.image_queue << ImageJob{
+		chat_id: chat_id
+		info:    info
+	}
+	pump_images(mut a)
+	return st
+}
+
+// retry_image forgets a failed image so its next build queues it again.
+fn retry_image(mut a App, chat_id int, file_id int) {
+	key := image_key(chat_id, file_id)
+	if st := a.images[key] {
+		if st.status == .failed {
+			a.images.delete(key)
+		}
+	}
+}
+
+// pump_images starts queued downloads, a few at a time.
+fn pump_images(mut a App) {
+	for a.image_workers < max_image_workers && a.image_queue.len > 0 {
+		job := a.image_queue[0]
+		a.image_queue.delete(0)
+		a.image_workers++
+		gen := a.session_gen
+		c := a.crypto()
+		spawn fn [gen, c, job] () {
+			mut cr := c
+			res := cr.load_image(job.chat_id, job.info)
+			post(gen, fn [job, res] (mut a App) {
+				a.image_workers--
+				image_loaded(mut a, job, res)
+				pump_images(mut a)
+			})
+		}()
+	}
+}
+
+fn image_loaded(mut a App, job ImageJob, res ImageResult) {
+	a.images[image_key(job.chat_id, job.info.id)] = ImageState{
+		status: res.status
+		path:   res.path
+		error:  res.error
+		acked:  res.acked
+	}
+	// A manifest without dimensions gets them from the file, so the
+	// transcript reserves the right height from now on.
+	if res.status == .ready && (job.info.width <= 0 || job.info.height <= 0) && res.width > 0 {
+		for i, m in a.msgs {
+			if m.chat_id == job.chat_id && m.file.id == job.info.id {
+				a.msgs[i] = MsgItem{
+					...m
+					file: FileInfo{
+						...m.file
+						width:  res.width
+						height: res.height
+					}
+				}
+			}
+		}
+	}
+}
+
+// load_image finds the local copy of an image or downloads, decrypts and
+// stores one. It runs on a worker.
+fn (mut c Crypto) load_image(chat_id int, info FileInfo) ImageResult {
+	dir := images_dir()
+	acked := is_image_acked(dir, chat_id, info.id)
+	if path := find_local_image(dir, chat_id, info.id) {
+		return image_result(path, acked)
+	}
+	mut envelope := c.api.download_file(chat_id, info.id) or {
+		if err.code() == 410 {
+			return ImageResult{
+				status: .removed
+			}
+		}
+		return ImageResult{
+			status: .failed
+			error:  err.msg()
+		}
+	}
+	mut tried := map[string]bool{}
+	key := c.chat_key(chat_id, envelope_epoch(envelope), mut tried) or {
+		return ImageResult{
+			status: .failed
+			error:  'no key for this image'
+		}
+	}
+	mut bytes := decrypt_file_data(envelope, key) or {
+		return ImageResult{
+			status: .failed
+			error:  'could not decrypt image'
+		}
+	}
+	unsafe { envelope.free() }
+	defer {
+		unsafe { bytes.free() }
+	}
+	if bytes.len > max_download_bytes {
+		return ImageResult{
+			status: .failed
+			error:  'image is too large'
+		}
+	}
+	mime := sniff_image_mime(bytes)
+	if mime == '' {
+		return ImageResult{
+			status: .failed
+			error:  'unsupported image'
+		}
+	}
+	path := os.join_path(dir, local_image_name(chat_id, info.id, mime))
+	write_private_file(path, bytes) or {
+		return ImageResult{
+			status: .failed
+			error:  'could not save image'
+		}
+	}
+	return image_result(path, acked)
+}
+
+fn image_result(path string, acked bool) ImageResult {
+	size := ui2.image_natural_size(path) or { ui2.ImageSize{} }
+	return ImageResult{
+		status: .ready
+		path:   path
+		acked:  acked
+		width:  int(size.width)
+		height: int(size.height)
+	}
+}
+
+// ack_image tells the server, once, that this device keeps an ephemeral
+// image it has shown. Only an unreachable server is worth trying again.
+fn ack_image(mut a App, chat_id int, file_id int) {
+	key := image_key(chat_id, file_id)
+	st := a.images[key] or { return }
+	if st.status != .ready || st.acked || st.acking || now_ms() < st.ack_after {
+		return
+	}
+	a.images[key] = ImageState{
+		...st
+		acking: true
+	}
+	gen := a.session_gen
+	api := a.api
+	spawn fn [gen, api, chat_id, file_id, key] () {
+		mut done := true
+		_ := api.file_seen(chat_id, file_id) or {
+			// A client error will not change on retry; a server or network
+			// error, or an expired session, might.
+			code := err.code()
+			done = code >= 400 && code < 500 && code !in [401, 408, 429]
+			false
+		}
+		if done {
+			mark_image_acked(images_dir(), chat_id, file_id)
+		}
+		post(gen, fn [key, done] (mut a App) {
+			st := a.images[key] or { return }
+			a.images[key] = ImageState{
+				...st
+				acking:    false
+				acked:     done
+				ack_after: if done { i64(0) } else { now_ms() + ack_retry_ms }
+			}
+		})
+	}()
+}
+
+// ── Pasting ───────────────────────────────────────────────────────
+
+// clipboard_image reports, rechecking at most once a second, whether the
+// clipboard holds an image the chat could paste.
+fn clipboard_image(mut a App) bool {
+	now := now_ms()
+	if now - a.clip_checked >= 1000 {
+		a.clip_checked = now
+		a.clip_image = platform_clipboard_has_image()
+	}
+	return a.clip_image
+}
+
+// paste_image sends the clipboard's image to the open chat.
+fn paste_image(mut a App) {
+	if a.chat.id == 0 {
+		return
+	}
+	dir := images_dir()
+	os.mkdir_all(dir) or {}
+	tmp := os.join_path(dir, 'paste-${rand.uuid_v4()}.tmp')
+	saved := platform_save_clipboard_image(tmp)
+	a.clip_checked = 0
+	if !saved {
+		os.rm(tmp) or {}
+		a.status = 'There is no image on the clipboard'
+		return
+	}
+	size := os.file_size(tmp)
+	if size > max_image_bytes {
+		os.rm(tmp) or {}
+		a.status = 'Image is too large (the limit is 4 MB)'
+		return
+	}
+	bytes := os.read_bytes(tmp) or { []u8{} }
+	natural := ui2.image_natural_size(tmp) or { ui2.ImageSize{} }
+	os.rm(tmp) or {}
+	mime := sniff_image_mime(bytes)
+	if mime == '' {
+		a.status = 'The clipboard image is not PNG, JPEG, GIF or WebP'
+		return
+	}
+	send_image(mut a, bytes, mime, int(natural.width), int(natural.height))
+}
+
+fn send_image(mut a App, bytes []u8, mime string, width int, height int) {
+	a.sending++
+	a.status = ''
+	gen := a.session_gen
+	c := a.crypto()
+	chat := a.chat
+	manifest := FileManifest{
+		name:      'pasted-image.${mime_ext(mime)}'
+		size:      bytes.len
+		width:     width
+		height:    height
+		is_image:  true
+		mime:      mime
+		ephemeral: chat.private
+	}
+	client_id := rand.uuid_v4()
+	spawn fn [gen, c, chat, bytes, manifest, client_id] () {
+		mut cr := c
+		msg := cr.send_image(chat, bytes, manifest, client_id) or {
+			reason := err.msg()
+			post(gen, fn [reason] (mut a App) {
+				a.sending--
+				a.status = 'Image not sent: ${reason}'
+			})
+			return
+		}
+		post(gen, fn [msg] (mut a App) {
+			a.sending--
+			// The sender's copy was written before the message went out.
+			dir := images_dir()
+			if path := find_local_image(dir, msg.chat_id, msg.file.id) {
+				a.images[image_key(msg.chat_id, msg.file.id)] = ImageState{
+					status: .ready
+					path:   path
+					acked:  true
+				}
+			}
+			add_live_message(mut a, msg)
+		})
+	}()
+}
+
+// send_image uploads an image, keeps the local copy and sends the message
+// that shows it. The server counts the uploader as holding a copy, so the
+// image is marked acknowledged here.
+fn (mut c Crypto) send_image(chat ChatItem, bytes []u8, manifest FileManifest, client_id string) !MsgItem {
+	mut file_id := 0
+	for attempt := 0; file_id == 0; attempt++ {
+		key, epoch := c.current_key(chat.id)!
+		mut envelope := encrypt_file_data(bytes, key, epoch)!
+		id := c.api.upload_file(chat.id, envelope, manifest.ephemeral)
+		unsafe { envelope.free() }
+		file_id = id or {
+			if err.code() == 409 && attempt < 2 {
+				continue
+			}
+			return err
+		}
+	}
+	dir := images_dir()
+	write_private_file(os.join_path(dir, local_image_name(chat.id, file_id, manifest.mime)),
+		bytes) or { return error('could not keep a local copy: ${err.msg()}') }
+	if manifest.ephemeral {
+		mark_image_acked(dir, chat.id, file_id)
+	}
+	text := file_message_text(FileManifest{
+		...manifest
+		id: file_id
+	})
+	return c.send_with_bridge_text(chat, text, '[Image]', client_id)
+}

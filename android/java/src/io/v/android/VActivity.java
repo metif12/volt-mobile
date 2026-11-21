@@ -3,8 +3,12 @@
 package im.volt.android;
 
 import android.app.NativeActivity;
+import android.content.ClipData;
+import android.content.ClipDescription;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Rect;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
@@ -19,6 +23,9 @@ import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 
 // NativeActivity has no text input of its own: the IME needs a focused view
 // with an input connection. VActivity adds an invisible one and forwards what
@@ -27,7 +34,8 @@ import android.window.OnBackInvokedDispatcher;
 // otherwise close the activity on any Back press. And it reports how much of
 // the window the keyboard covers: the native surface keeps its size under
 // adjustResize (sokol ignores content rect changes), so the app has to leave
-// that room at the bottom itself.
+// that room at the bottom itself. Finally, it reads images from the clipboard,
+// which the app pastes into chats.
 public class VActivity extends NativeActivity {
 	static {
 		System.loadLibrary("v");
@@ -36,6 +44,9 @@ public class VActivity extends NativeActivity {
 	static final int KEY_BACKSPACE = 1;
 	static final int KEY_ENTER = 2;
 	static final int KEY_BACK = 3;
+	static final int KEY_PASTE_IMAGE = 4;
+	// The app's upload limit; a larger clipboard image is not copied at all.
+	static final int MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 
 	static native void nativeOnText(String text);
 	static native void nativeOnKey(int code);
@@ -45,10 +56,13 @@ public class VActivity extends NativeActivity {
 	private Object backCallback;
 	private boolean backEnabled;
 	private int keyboardCovered = -1;
+	private ClipboardManager clipboard;
 
 	@Override
 	protected void onCreate(Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
+		// Got on the UI thread: the render thread has no Java looper.
+		clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
 		inputView = new InputView(this);
 		addContentView(inputView, new ViewGroup.LayoutParams(1, 1));
 		final View decor = getWindow().getDecorView();
@@ -129,6 +143,58 @@ public class VActivity extends NativeActivity {
 				}
 			}
 		});
+	}
+
+	// Called from the render thread through JNI. Android 10+ lets only the
+	// focused app read the clipboard, which the app is while it asks.
+	public boolean clipboardHasImage() {
+		ClipDescription description = clipboard == null ? null : clipboard.getPrimaryClipDescription();
+		if (description == null) {
+			return false;
+		}
+		for (int i = 0; i < description.getMimeTypeCount(); i++) {
+			if (description.getMimeType(i).startsWith("image/")) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// Called from the render thread through JNI: copies the first image on the
+	// clipboard, as it was encoded, to path. Copying stops soon after the
+	// size limit; the app reports a file over it as too large.
+	public boolean saveClipboardImage(String path) {
+		ClipData clip = clipboard == null ? null : clipboard.getPrimaryClip();
+		if (clip == null) {
+			return false;
+		}
+		for (int i = 0; i < clip.getItemCount(); i++) {
+			Uri uri = clip.getItemAt(i).getUri();
+			if (uri == null) {
+				continue;
+			}
+			String type = getContentResolver().getType(uri);
+			if (type == null || !type.startsWith("image/")) {
+				continue;
+			}
+			try (InputStream in = getContentResolver().openInputStream(uri);
+					OutputStream out = new FileOutputStream(path)) {
+				if (in == null) {
+					continue;
+				}
+				byte[] buf = new byte[64 * 1024];
+				int total = 0;
+				int n;
+				while (total <= MAX_IMAGE_BYTES && (n = in.read(buf)) > 0) {
+					out.write(buf, 0, n);
+					total += n;
+				}
+				return total > 0;
+			} catch (Exception e) {
+				return false;
+			}
+		}
+		return false;
 	}
 
 	// Sends text one code point at a time: JNI's modified UTF-8 would split
@@ -238,6 +304,11 @@ public class VActivity extends NativeActivity {
 		}
 
 		boolean handleKey(KeyEvent event) {
+			if (event.getKeyCode() == KeyEvent.KEYCODE_V && event.isCtrlPressed()
+					&& ((VActivity) getContext()).clipboardHasImage()) {
+				nativeOnKey(KEY_PASTE_IMAGE);
+				return true;
+			}
 			switch (event.getKeyCode()) {
 				case KeyEvent.KEYCODE_DEL:
 					nativeOnKey(KEY_BACKSPACE);

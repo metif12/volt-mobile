@@ -367,9 +367,11 @@ fn home_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 // ── Conversation ──────────────────────────────────────────────────
 
 struct MsgRow {
-	y            f64
+	y            f64 // Where the body starts, below a group's name line.
 	starts_group bool
 	lines        []string
+	image_w      f64 // An image message's box; 0 for text.
+	image_h      f64
 }
 
 const msg_x = 64.0
@@ -393,19 +395,60 @@ fn layout_transcript(msgs []MsgItem, width f64) ([]MsgRow, f64) {
 		if starts_group && i > 0 {
 			y += 14
 		}
+		y += if starts_group { 22.0 } else { 2.0 }
+		if m.file.shows_inline() {
+			w, h := image_display_size(m.file.width, m.file.height, width)
+			rows << MsgRow{
+				y:            y
+				starts_group: starts_group
+				image_w:      w
+				image_h:      h
+			}
+			y += h + 4
+			continue
+		}
 		lines := ui2.wrap_text_to_width(m.text, body, width)
 		rows << MsgRow{
 			y:            y
 			starts_group: starts_group
 			lines:        lines
 		}
-		y += (if starts_group { 22.0 } else { 2.0 }) + line_h * f64(if lines.len > 0 {
-			lines.len
-		} else {
-			1
-		})
+		y += line_h * f64(if lines.len > 0 { lines.len } else { 1 })
 	}
 	return rows, y + 12
+}
+
+// image_message draws an image message: the local copy once there is one,
+// otherwise a box saying what is happening. A failed one retries on tap.
+fn image_message(mut a App, m MsgItem, frame ui2.Rect) ui2.Element {
+	st := image_state(mut a, m.chat_id, m.file)
+	if st.status == .ready {
+		// Shown in the open chat: this device now keeps the image, so an
+		// ephemeral one may be erased from the server.
+		if m.file.ephemeral && !st.acked && a.screen == .chat && a.chat.id == m.chat_id {
+			ack_image(mut a, m.chat_id, m.file.id)
+		}
+		return ui2.image('image:${m.chat_id}:${m.file.id}', st.path, frame)
+	}
+	note := match st.status {
+		.loading { 'Loading image…' }
+		.removed { 'Image no longer available' }
+		else { 'Could not load image. Tap to retry.' }
+	}
+	inner := [
+		label(note, ui2.rect(8, 0, frame.width - 16, frame.height), ui2.TextStyle{
+			color:  c_dim
+			size:   13
+			align:  .center
+			valign: .middle
+			lines:  3
+		}),
+	]
+	if st.status == .failed {
+		return ui2.button_view('image_retry:${m.chat_id}:${m.file.id}', frame, box(c_panel, 8),
+			inner)
+	}
+	return ui2.view('', frame, box(c_panel, 8), inner)
 }
 
 fn transcript_height(msgs []MsgItem, width f64) f64 {
@@ -438,15 +481,17 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		y := row.y + offset
 		mut ty := y
 		if row.starts_group {
-			children << avatar(m.user, pad, y + 2, 36, false)
+			top_y := y - 22
+			children << avatar(m.user, pad, top_y + 2, 36, false)
 			name_w := ui2.measure_text_width(m.user, style(0, 15, true)) + 4
-			children << label(m.user, ui2.rect(msg_x, y, name_w, 20), style(username_color(m.user),
+			children << label(m.user, ui2.rect(msg_x, top_y, name_w, 20), style(username_color(m.user),
 				15, true))
-			children << label(clock_time(m.time), ui2.rect(msg_x + name_w + 6, y + 2, 120,
+			children << label(clock_time(m.time), ui2.rect(msg_x + name_w + 6, top_y + 2, 120,
 				18), style(c_dim, 12, false))
-			ty += 22
-		} else {
-			ty += 2
+		}
+		if row.image_h > 0 {
+			children << image_message(mut a, m, ui2.rect(msg_x, ty, row.image_w, row.image_h))
+			continue
 		}
 		for line in row.lines {
 			if line != '' {
@@ -492,14 +537,21 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		y += status_h
 	}
 	send_w := 72.0
-	out << ui2.view('composer_bar', ui2.rect(0, y, b.width, composer_h + bottom), box(c_nav,
-		0), [
+	// Touch screens have no Cmd+V: offer the clipboard's image as a button.
+	paste_w := if clipboard_image(mut a) { 64.0 } else { 0.0 }
+	mut bar := [
 		ui2.text_field_with_submit('composer', 'send', 'Message ${title}', '', ui2.rect(10,
-			8, b.width - 10 - send_w - 14, 40), field_box(), style(c_text, 16, false),
-			ui2.keyboard_default),
+			8, b.width - 10 - send_w - 14 - paste_w, 40), field_box(), style(c_text,
+			16, false), ui2.keyboard_default),
 		primary_button('send', if a.sending > 0 { '…' } else { 'Send' }, ui2.rect(b.width - send_w - 10,
 			8, send_w, 40), true),
-	])
+	]
+	if paste_w > 0 {
+		bar << ui2.button('paste_image', 'Image', ui2.rect(b.width - send_w - 10 - paste_w,
+			8, paste_w - 4, 40), box(c_input, 8), centered(c_accent, 14, true))
+	}
+	out << ui2.view('composer_bar', ui2.rect(0, y, b.width, composer_h + bottom), box(c_nav,
+		0), bar)
 	return out
 }
 

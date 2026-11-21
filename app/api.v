@@ -100,8 +100,10 @@ fn (api Api) request(method string, path string, body string) !string {
 	resp := http_request(method, api_url + path, api.cookie(), body) or {
 		return error('Network error: ${err.msg()}')
 	}
+	// The HTTP status rides along as the error code: 409 asks to encrypt
+	// again with fresh chat keys, 410 is an erased file.
 	if resp.status == 401 {
-		return error('not authorized')
+		return error_with_code('not authorized', 401)
 	}
 	if resp.status >= 400 {
 		e := json2.decode[ApiError](resp.body) or { ApiError{} }
@@ -112,7 +114,7 @@ fn (api Api) request(method string, path string, body string) !string {
 		} else {
 			'HTTP ${resp.status}'
 		}
-		return error(msg)
+		return error_with_code(msg, resp.status)
 	}
 	return resp.body
 }
@@ -208,6 +210,59 @@ fn (api Api) send_message(chat_id int, req NewMessageRequest) !ApiMsg {
 
 fn (api Api) send_bridged_message(chat_id int, req BridgedMessageRequest) !ApiMsg {
 	return api.post[ApiMsg]('/chats/${chat_id}/messages', json2.encode(req))
+}
+
+// ── Files ─────────────────────────────────────────────────────────
+
+struct FileUploadRequest {
+	data      string
+	ephemeral bool
+}
+
+struct FileUploadResponse {
+	id int
+}
+
+struct FileDataResponse {
+	data string
+}
+
+struct FileSeenResponse {
+	removed bool
+}
+
+// upload_file stores an encrypted file envelope and returns its id. The
+// server counts the uploader as holding a copy of an ephemeral file.
+fn (api Api) upload_file(chat_id int, envelope string, ephemeral bool) !int {
+	mut body := json2.encode(FileUploadRequest{
+		data:      envelope
+		ephemeral: ephemeral
+	})
+	resp := api.post[FileUploadResponse]('/chats/${chat_id}/files', body)
+	unsafe { body.free() }
+	r := resp!
+	if r.id <= 0 {
+		return error('the server did not store the file')
+	}
+	return r.id
+}
+
+// download_file returns a file's encrypted envelope; an erased ephemeral file
+// fails with code 410.
+fn (api Api) download_file(chat_id int, file_id int) !string {
+	mut body := api.request('GET', '/chats/${chat_id}/files/${file_id}', '')!
+	r := json2.decode[FileDataResponse](body) or {
+		unsafe { body.free() }
+		return err
+	}
+	unsafe { body.free() }
+	return r.data
+}
+
+// file_seen tells the server this device keeps its own copy of an ephemeral
+// file. It reports whether that was the last copy the server waited for.
+fn (api Api) file_seen(chat_id int, file_id int) !bool {
+	return api.post[FileSeenResponse]('/chats/${chat_id}/files/${file_id}/seen', '{}')!.removed
 }
 
 // ── Live updates ──────────────────────────────────────────────────

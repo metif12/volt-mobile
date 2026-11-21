@@ -1,0 +1,154 @@
+module main
+
+import os
+
+fn test_parse_file_message_reads_the_manifest() {
+	info := parse_file_message('volt:file:v1:{"id":12,"name":"pasted-image.png","size":2048,"width":640,"height":480,"is_image":true,"mime":"image/png","ephemeral":true}') or {
+		assert false
+		return
+	}
+	assert info.id == 12
+	assert info.name == 'pasted-image.png'
+	assert info.size == 2048
+	assert info.width == 640
+	assert info.height == 480
+	assert info.ephemeral
+	assert info.shows_inline()
+	assert file_row_text(info) == '[Image]'
+}
+
+fn test_parse_file_message_handles_older_and_other_files() {
+	// No mime or ephemeral: the name gives the type, and it stays on the server.
+	old := parse_file_message('volt:file:v1:{"id":3,"name":"cat.JPG","size":10,"is_image":true}') or {
+		assert false
+		return
+	}
+	assert !old.ephemeral
+	assert old.declared_mime() == 'image/jpeg'
+	assert old.shows_inline()
+	doc := parse_file_message('volt:file:v1:{"id":4,"name":"notes.pdf","size":10,"is_image":false}') or {
+		assert false
+		return
+	}
+	assert !doc.shows_inline()
+	assert file_row_text(doc) == '[File: notes.pdf]'
+	big := parse_file_message('volt:file:v1:{"id":5,"name":"movie.png","size":99999999,"is_image":true,"chunked":true,"key":"k","digest":"d"}') or {
+		assert false
+		return
+	}
+	assert !big.shows_inline()
+	assert file_row_text(big) == '[File: movie.png]'
+	heic := parse_file_message('volt:file:v1:{"id":6,"name":"a.heic","is_image":true,"mime":"image/heic"}') or {
+		assert false
+		return
+	}
+	assert !heic.shows_inline()
+}
+
+fn test_parse_file_message_rejects_other_text() {
+	assert parse_file_message('hello') == none
+	assert parse_file_message('volt:forward:v1:{"sender":"a","text":"b"}') == none
+	assert parse_file_message('volt:file:v1:not json') == none
+	assert parse_file_message('volt:file:v1:{"id":0,"name":"x"}') == none
+}
+
+fn test_file_message_text_round_trips() {
+	text := file_message_text(FileManifest{
+		id:        9
+		name:      'pasted-image.png'
+		size:      100
+		width:     20
+		height:    10
+		is_image:  true
+		mime:      'image/png'
+		ephemeral: true
+	})
+	assert text == 'volt:file:v1:{"id":9,"name":"pasted-image.png","size":100,"width":20,"height":10,"is_image":true,"mime":"image/png","ephemeral":true}'
+	info := parse_file_message(text) or {
+		assert false
+		return
+	}
+	assert info.id == 9 && info.ephemeral && info.mime == 'image/png'
+}
+
+fn test_msg_item_recognizes_file_messages() {
+	m := msg_item(ApiMsg{
+		id:      1
+		chat_id: 7
+	}, 'volt:file:v1:{"id":2,"name":"pasted-image.png","is_image":true,"mime":"image/png"}')
+	assert m.file.id == 2
+	assert m.text == '[Image]'
+	plain := msg_item(ApiMsg{ id: 2 }, 'just text')
+	assert plain.file.id == 0
+	assert plain.text == 'just text'
+}
+
+fn test_sniff_image_mime() {
+	assert sniff_image_mime([u8(0x89), `P`, `N`, `G`, 0x0d, 0x0a, 0x1a, 0x0a, 0]) == 'image/png'
+	assert sniff_image_mime([u8(0xff), 0xd8, 0xff, 0xe0]) == 'image/jpeg'
+	assert sniff_image_mime('GIF89a...'.bytes()) == 'image/gif'
+	assert sniff_image_mime('RIFF\x00\x00\x00\x00WEBPVP8 '.bytes()) == 'image/webp'
+	assert sniff_image_mime('<svg>'.bytes()) == ''
+	assert sniff_image_mime([]u8{}) == ''
+}
+
+fn test_local_image_paths() {
+	assert local_image_name(42, 7, 'image/png') == '42_7.png'
+	assert local_image_name(42, 7, 'image/jpeg') == '42_7.jpg'
+	assert acked_marker_name(42, 7) == '42_7.seen'
+	dir := os.join_path(os.temp_dir(), 'volt_images_test_${os.getpid()}')
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	assert find_local_image(dir, 42, 7) == none
+	path := os.join_path(dir, local_image_name(42, 7, 'image/gif'))
+	write_private_file(path, 'GIF89a'.bytes())!
+	assert find_local_image(dir, 42, 7)? == path
+	assert os.read_file(path)! == 'GIF89a'
+	assert !os.exists(path + '.tmp')
+	$if !windows {
+		assert os.inode(path).bitmask() & 0o077 == 0
+	}
+	assert !is_image_acked(dir, 42, 7)
+	mark_image_acked(dir, 42, 7)
+	assert is_image_acked(dir, 42, 7)
+}
+
+fn test_image_display_size() {
+	w, h := image_display_size(1000, 500, 300)
+	assert w == image_max_w && h == image_max_w / 2
+	// Never enlarged.
+	w2, h2 := image_display_size(100, 50, 300)
+	assert w2 == 100 && h2 == 50
+	// Tall images are limited by height.
+	w3, h3 := image_display_size(400, 1600, 300)
+	assert h3 == image_max_h && w3 == image_max_h / 4
+	// Narrow screens limit the width.
+	w4, _ := image_display_size(1000, 500, 200)
+	assert w4 == 200
+	// Unknown size: a placeholder box.
+	w5, h5 := image_display_size(0, 0, 300)
+	assert w5 == image_max_w && h5 > 0
+}
+
+fn test_file_envelope_round_trip() {
+	key := random_bytes(32)
+	bytes := []u8{len: 70000, init: u8(index * 7)}
+	envelope := encrypt_file_data(bytes, key, 5)!
+	assert !envelope.starts_with(e2ee_prefix)
+	assert envelope_epoch(envelope) == 5
+	assert decrypt_file_data(envelope, key)! == bytes
+	if _ := decrypt_file_data(envelope, random_bytes(32)) {
+		assert false
+	}
+}
+
+// The web client encrypts the base64 text of the file, so a file envelope is
+// a message envelope (without the prefix) whose plaintext is base64.
+fn test_file_envelope_matches_web_format() {
+	key := random_bytes(32)
+	envelope := encrypt_file_data('hi'.bytes(), key, 2)!
+	assert decrypt_message(e2ee_prefix + envelope, key)! == 'aGk='
+	web := encrypt_message('aGVsbG8=', key, 3)![e2ee_prefix.len..]
+	assert decrypt_file_data(web, key)!.bytestr() == 'hello'
+}

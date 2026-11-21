@@ -9,6 +9,9 @@ import ui2
 const app_version = '0.3.0'
 
 fn main() {
+	$if !ios {
+		ui2.on_key_event(on_key_event)
+	}
 	$if ios {
 		ui2.run(build, on_event)
 	} $else {
@@ -28,6 +31,9 @@ fn build() ui2.Element {
 		}
 		if input.back {
 			go_back(mut a)
+		}
+		if input.paste && a.screen == .chat {
+			paste_image(mut a)
 		}
 	}
 	platform_set_back_enabled(mut a, a.screen in [.chat, .settings, .unlock]
@@ -82,6 +88,24 @@ fn go_back(mut a App) {
 	}
 }
 
+// on_key_event catches Cmd+V (Ctrl+V) with an image on the clipboard before
+// the composer pastes it as nothing. iOS has its own key command
+// (platform_ios.h), and Android's keyboard goes through VActivity.
+fn on_key_event(event ui2.KeyEvent) {
+	$if !ios {
+		if event.code != .v || !(event.cmd || event.ctrl) || event.shift || event.alt {
+			return
+		}
+		mut a := app()
+		if a.screen != .chat || !platform_clipboard_has_image() {
+			return
+		}
+		ui2.consume_key()
+		paste_image(mut a)
+		ui2.refresh()
+	}
+}
+
 fn on_event(id string) {
 	mut a := app()
 	match id {
@@ -124,6 +148,9 @@ fn on_event(id string) {
 		'older' {
 			load_older(mut a)
 		}
+		'paste_image' {
+			paste_image(mut a)
+		}
 		else {
 			if id.starts_with('chat:') {
 				chat_id := id.all_after(':').int()
@@ -140,6 +167,11 @@ fn on_event(id string) {
 						open_chat(mut a, chat)
 						break
 					}
+				}
+			} else if id.starts_with('image_retry:') {
+				parts := id.split(':')
+				if parts.len == 3 {
+					retry_image(mut a, parts[1].int(), parts[2].int())
 				}
 			} else if id.starts_with('server:') {
 				server_id := id.all_after(':').int()

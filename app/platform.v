@@ -25,11 +25,18 @@ fn C.volt_android_keyboard_px() int
 fn C.volt_ios_observe_keyboard(cb fn ())
 fn C.volt_ios_keyboard_height() f64
 fn C.volt_ios_safe_bottom() f64
+fn C.volt_android_clipboard_has_image() int
+fn C.volt_android_save_clipboard_image(path &char) int
+fn C.volt_ios_clipboard_has_image() int
+fn C.volt_ios_save_clipboard_image(path &char) int
+fn C.volt_ios_install_paste_command(cb fn ()) int
+fn C.volt_ios_take_paste() int
 
 // Codes VActivity.java queues for keys that are not text.
 const android_key_backspace = 1
 const android_key_enter = 2
 const android_key_back = 3
+const android_key_paste_image = 4
 
 fn platform_data_dir() string {
 	$if android {
@@ -75,19 +82,35 @@ fn top_inset() f64 {
 	return ui2.safe_area_top()
 }
 
-// AndroidInput is what the soft keyboard sent since the last frame.
-struct AndroidInput {
+// PlatformInput is what arrived since the last frame outside ui2: Android's
+// soft keyboard and Back, and a hardware Cmd+V (Ctrl+V) with an image on the
+// clipboard on Android and iOS.
+struct PlatformInput {
 	text      string
 	backspace int
 	enter     bool
 	back      bool
+	paste     bool
 }
 
 // platform_frame runs at the start of every build. On Android it shows or
 // hides the keyboard as text fields gain and lose focus and returns the typing
-// and Back presses that arrived from VActivity since the last build.
-fn platform_frame(mut app App) ?AndroidInput {
-	$if android {
+// and Back presses that arrived from VActivity since the last build. On iOS
+// it reports Cmd+V with an image, caught by a key command.
+fn platform_frame(mut app App) ?PlatformInput {
+	$if ios {
+		// The window's view controller exists only once UIKit set up the
+		// scene, so this keeps trying until it does.
+		C.volt_ios_install_paste_command(fn () {
+			ui2.refresh()
+		})
+		if C.volt_ios_take_paste() != 0 {
+			return PlatformInput{
+				paste: true
+			}
+		}
+		return none
+	} $else $if android {
 		focused := ui2.focused_id()
 		if focused != app.keyboard_field {
 			app.keyboard_field = focused
@@ -105,10 +128,13 @@ fn platform_frame(mut app App) ?AndroidInput {
 		mut backspace := 0
 		mut enter := false
 		mut back := false
+		mut paste := false
 		for i in 0 .. n {
 			c := buf[i]
 			if c == android_key_back {
 				back = true
+			} else if c == android_key_paste_image {
+				paste = true
 			} else if c == android_key_backspace {
 				if text.len > 0 {
 					// Drop a whole UTF-8 sequence.
@@ -127,11 +153,12 @@ fn platform_frame(mut app App) ?AndroidInput {
 				text << c
 			}
 		}
-		return AndroidInput{
+		return PlatformInput{
 			text:      text.bytestr()
 			backspace: backspace
 			enter:     enter
 			back:      back
+			paste:     paste
 		}
 	} $else {
 		return none
@@ -153,7 +180,7 @@ fn platform_set_back_enabled(mut app App, enabled bool) {
 
 // apply_android_input edits the focused field and reports whether Enter was
 // pressed in it.
-fn apply_android_input(field string, input AndroidInput) bool {
+fn apply_android_input(field string, input PlatformInput) bool {
 	if field == '' {
 		return false
 	}
@@ -168,4 +195,28 @@ fn apply_android_input(field string, input AndroidInput) bool {
 		ui2.set_text(field, updated)
 	}
 	return input.enter
+}
+
+// platform_clipboard_has_image reports whether the clipboard holds an image.
+// ui2 reads it on macOS; phones need their own clipboard calls.
+fn platform_clipboard_has_image() bool {
+	$if ios {
+		return C.volt_ios_clipboard_has_image() != 0
+	} $else $if android {
+		return C.volt_android_clipboard_has_image() != 0
+	} $else {
+		return ui2.clipboard_has_image()
+	}
+}
+
+// platform_save_clipboard_image writes the clipboard's image to path: PNG on
+// macOS, the original encoding where the platform keeps one.
+fn platform_save_clipboard_image(path string) bool {
+	$if ios {
+		return C.volt_ios_save_clipboard_image(&char(path.str)) != 0
+	} $else $if android {
+		return C.volt_android_save_clipboard_image(&char(path.str)) != 0
+	} $else {
+		return ui2.save_clipboard_image_png(path)
+	}
 }

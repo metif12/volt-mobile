@@ -75,17 +75,22 @@ fn gcm_encrypt(key []u8, plain []u8) !(string, string) {
 	if C.volt_e2ee_gcm_encrypt(key.data, key.len, iv.data, iv.len, plain.data, plain.len, out.data) != 0 {
 		return error('encryption failed')
 	}
-	return base64.encode(iv), base64.encode(out)
+	encoded := base64.encode(out)
+	unsafe { out.free() }
+	return base64.encode(iv), encoded
 }
 
 fn gcm_decrypt(key []u8, iv_b64 string, data_b64 string) ![]u8 {
 	iv := base64.decode(iv_b64)
-	data := base64.decode(data_b64)
+	mut data := base64.decode(data_b64)
 	if iv.len == 0 || data.len < e2ee_tag_len {
 		return error('bad envelope')
 	}
 	mut out := []u8{len: data.len - e2ee_tag_len}
-	if C.volt_e2ee_gcm_decrypt(key.data, key.len, iv.data, iv.len, data.data, data.len, out.data) != 0 {
+	ok := C.volt_e2ee_gcm_decrypt(key.data, key.len, iv.data, iv.len, data.data, data.len,
+		out.data) == 0
+	unsafe { data.free() }
+	if !ok {
 		return error('decryption failed')
 	}
 	return out
@@ -158,4 +163,35 @@ fn decrypt_message(text string, key []u8) !string {
 fn encrypt_message(plain string, key []u8, epoch int) !string {
 	iv, data := gcm_encrypt(key, plain.bytes())!
 	return e2ee_prefix + '{"iv":"${iv}","data":"${data}","epoch":${epoch}}'
+}
+
+// encrypt_file_data seals an attachment the way static/chat.js does: AES-GCM
+// over the base64 text of the file's bytes, in a bare envelope (no prefix).
+// The intermediate copies are freed by hand: an image is megabytes, and the
+// iOS build runs without a garbage collector.
+fn encrypt_file_data(bytes []u8, key []u8, epoch int) !string {
+	mut text := base64.encode(bytes)
+	iv, data := gcm_encrypt(key, unsafe { text.str.vbytes(text.len) })!
+	unsafe { text.free() }
+	return '{"iv":"${iv}","data":"${data}","epoch":${epoch}}'
+}
+
+// envelope_epoch reads the key epoch of a bare envelope, such as a file's.
+fn envelope_epoch(envelope string) int {
+	env := json2.decode[Envelope](envelope) or { return 0 }
+	return env.epoch
+}
+
+fn decrypt_file_data(envelope string, key []u8) ![]u8 {
+	mut env := json2.decode[Envelope](envelope)!
+	mut plain := gcm_decrypt(key, env.iv, env.data)!
+	unsafe { env.data.free() }
+	mut text := plain.bytestr()
+	unsafe { plain.free() }
+	bytes := base64.decode(text)
+	unsafe { text.free() }
+	if bytes.len == 0 {
+		return error('bad file data')
+	}
+	return bytes
 }

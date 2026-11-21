@@ -28,9 +28,12 @@ struct ChatItem {
 	last_msg_time     int
 	is_partner_online bool
 	bridged           bool
+	// DMs and group chats, where pasted images disappear from the server once
+	// every member has a copy. Community channels have no fixed audience.
+	private bool
 }
 
-fn chat_item(c ApiChat) ChatItem {
+fn chat_item(c ApiChat, private bool) ChatItem {
 	return ChatItem{
 		id:                c.id
 		server_id:         c.server_id
@@ -39,14 +42,16 @@ fn chat_item(c ApiChat) ChatItem {
 		last_msg_time:     c.last_msg_time
 		is_partner_online: c.is_partner_online
 		bridged:           c.discord_bridge_id != '' || c.tg_bridge_id != ''
+		private:           private
 	}
 }
 
 struct ServerItem {
-	id        int
-	name      string
-	long_name string
-	nr_unread int
+	id           int
+	name         string
+	long_name    string
+	nr_unread    int
+	is_community bool
 }
 
 struct MsgItem {
@@ -55,7 +60,8 @@ struct MsgItem {
 	user_id int
 	time    i64
 	chat_id int
-	text    string // decrypted, ready to show
+	text    string   // decrypted, ready to show
+	file    FileInfo // set (id > 0) for a file message
 }
 
 // KeyCache holds unwrapped chat keys by "chat:epoch". Workers share it.
@@ -130,6 +136,12 @@ mut:
 	// A new transcript id when history first arrives: ui2 opens a new scroll
 	// view at its end in the same frame, with no jump from the top.
 	transcript_gen int
+	// Images by image_key: what each shows and whether its copy was acked.
+	images        map[string]ImageState
+	image_queue   []ImageJob
+	image_workers int
+	clip_image    bool // The clipboard holds an image, as last checked.
+	clip_checked  i64  // When, in ms; checking is an IPC call on phones.
 	// Platform
 	keyboard_field string
 	back_enabled   bool
@@ -376,6 +388,9 @@ fn logout(mut a App, reason string) {
 	a.chat = ChatItem{}
 	a.msgs = []
 	a.sending = 0
+	a.images = map[string]ImageState{}
+	a.image_queue = []
+	a.image_workers = 0
 	a.busy = false
 	a.status = reason
 	a.tab = .direct
@@ -397,14 +412,15 @@ fn load_home(mut a App) {
 		}
 		servers := api.servers() or { []ApiServer{} }
 		post(gen, fn [dms, servers] (mut a App) {
-			mut items := dms.map(chat_item(it))
+			mut items := dms.map(chat_item(it, true))
 			items.sort(a.last_msg_time > b.last_msg_time)
 			a.dms = items
 			a.servers = servers.filter(it.id > 0).map(ServerItem{
-				id:        it.id
-				name:      it.name
-				long_name: it.long_name
-				nr_unread: it.nr_unread
+				id:           it.id
+				name:         it.name
+				long_name:    it.long_name
+				nr_unread:    it.nr_unread
+				is_community: it.is_community
 			})
 			if a.status == 'Connecting…' {
 				a.status = ''
@@ -428,7 +444,7 @@ fn open_server(mut a App, server ServerItem) {
 		}
 		post(gen, fn [chats, server] (mut a App) {
 			if a.server.id == server.id {
-				a.channels = chats.map(chat_item(it))
+				a.channels = chats.map(chat_item(it, !server.is_community))
 			}
 		})
 	}()
@@ -647,13 +663,21 @@ fn (mut c Crypto) decrypt_item(m ApiMsg, mut tried map[string]bool) MsgItem {
 	} else {
 		text = text.replace('&lt;', '<').replace('&gt;', '>').replace('&amp;', '&')
 	}
+	return msg_item(m, text)
+}
+
+// msg_item makes a transcript entry from a message and its plaintext,
+// recognizing file messages.
+fn msg_item(m ApiMsg, text string) MsgItem {
+	file := parse_file_message(text) or { FileInfo{} }
 	return MsgItem{
 		id:      m.id
 		user:    m.user
 		user_id: m.user_id
 		time:    m.time
 		chat_id: m.chat_id
-		text:    text
+		text:    if file.id > 0 { file_row_text(file) } else { text }
+		file:    file
 	}
 }
 
@@ -732,26 +756,37 @@ fn (mut c Crypto) current_key(chat_id int) !([]u8, int) {
 }
 
 fn (mut c Crypto) send(chat ChatItem, text string, client_id string) !MsgItem {
-	key, epoch := c.current_key(chat.id)!
-	body := encrypt_message(text, key, epoch)!
-	resp := if chat.bridged {
-		c.api.send_bridged_message(chat.id, BridgedMessageRequest{
+	return c.send_with_bridge_text(chat, text, text, client_id)
+}
+
+// send_with_bridge_text sends an encrypted message; bridged chats also get
+// bridge_text. A 409 means the chat's key changed in between: encrypt again.
+fn (mut c Crypto) send_with_bridge_text(chat ChatItem, text string, bridge_text string, client_id string) !MsgItem {
+	for attempt := 0; true; attempt++ {
+		key, epoch := c.current_key(chat.id)!
+		body := encrypt_message(text, key, epoch)!
+		resp := post_chat_message(c.api, chat, body, bridge_text, client_id)
+		msg := resp or {
+			if err.code() == 409 && attempt < 2 {
+				continue
+			}
+			return err
+		}
+		return msg_item(msg, text)
+	}
+	return error('unreachable')
+}
+
+fn post_chat_message(api Api, chat ChatItem, body string, bridge_text string, client_id string) !ApiMsg {
+	if chat.bridged {
+		return api.send_bridged_message(chat.id, BridgedMessageRequest{
 			text:        body
 			client_id:   client_id
-			bridge_text: text
-		})!
-	} else {
-		c.api.send_message(chat.id, NewMessageRequest{
-			text:      body
-			client_id: client_id
-		})!
+			bridge_text: bridge_text
+		})
 	}
-	return MsgItem{
-		id:      resp.id
-		user:    resp.user
-		user_id: resp.user_id
-		time:    resp.time
-		chat_id: resp.chat_id
-		text:    text
-	}
+	return api.send_message(chat.id, NewMessageRequest{
+		text:      body
+		client_id: client_id
+	})
 }

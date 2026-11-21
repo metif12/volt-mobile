@@ -35,3 +35,40 @@ fn test_merge_messages_dedupes_and_orders() {
 	assert merged.map(it.id) == [1, 2, 5]
 	assert merged[2].text == 'five'
 }
+
+fn test_layout_transcript_reserves_image_height() {
+	image := FileInfo{
+		id:       3
+		name:     'pasted-image.png'
+		width:    560
+		height:   400
+		is_image: true
+		mime:     'image/png'
+	}
+	msgs := [
+		MsgItem{
+			id:      1
+			user:    'alice'
+			user_id: 2
+			time:    1000
+			file:    image
+		},
+		MsgItem{
+			id:      2
+			user:    'alice'
+			user_id: 2
+			time:    1010
+			file:    FileInfo{
+				...image
+				id: 4
+			}
+		},
+	]
+	rows, height := layout_transcript(msgs, 300)
+	// 560 x 400 shrinks to the 280-point limit: 280 x 200.
+	assert rows[0].image_w == 280 && rows[0].image_h == 200
+	assert rows[0].starts_group && !rows[1].starts_group
+	assert rows[0].y == 8 + 22
+	assert rows[1].y == rows[0].y + 200 + 4 + 2
+	assert height == rows[1].y + 200 + 4 + 12
+}

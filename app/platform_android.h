@@ -2,8 +2,9 @@
 // VActivity hosts an invisible view with an input connection; the IME's text
 // arrives here on the Java UI thread and waits in a queue. A pipe registered
 // on the render thread's looper wakes that thread, which asks ui2 for a build
-// that takes the queue. Byte 1 is backspace, byte 2 is enter and
-// byte 3 is Back (Android 13+, while the app has asked to handle it).
+// that takes the queue. Byte 1 is backspace, byte 2 is enter,
+// byte 3 is Back (Android 13+, while the app has asked to handle it) and
+// byte 4 is Ctrl+V with an image on the clipboard.
 #ifndef VOLT_PLATFORM_ANDROID_H
 #define VOLT_PLATFORM_ANDROID_H
 
@@ -122,7 +123,7 @@ JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeOnText(JNIEnv *env, 
 	int out = 0;
 	for (int i = 0; i < len; i++) {
 		unsigned char c = (unsigned char)utf[i];
-		if (c == 1 || c == 2 || c == 3) {
+		if (c >= 1 && c <= 4) {
 			continue;
 		}
 		clean[out++] = c;
@@ -142,39 +143,107 @@ JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeOnKey(JNIEnv *env, j
 	(void)env;
 	(void)cls;
 	unsigned char c = (unsigned char)code;
-	if (c == 1 || c == 2 || c == 3) {
+	if (c >= 1 && c <= 4) {
 		volt_input_push(&c, 1);
 	}
 }
 
-// volt_android_call_bool calls a `void name(boolean)` method of VActivity
-// from the render thread, attaching it to the VM for the call.
-static void volt_android_call_bool(const char *name, int value) {
+// volt_android_env returns a JNI environment for the calling thread (the
+// render thread), attaching it to the VM if needed; pass the activity and
+// `attached` to volt_android_release_env afterwards.
+static JNIEnv *volt_android_env(const ANativeActivity **activity_out, int *attached) {
 	const ANativeActivity *activity = (const ANativeActivity *)sapp_android_get_native_activity();
+	*attached = 0;
 	if (activity == NULL || activity->vm == NULL) {
-		return;
+		return NULL;
 	}
 	JavaVM *vm = activity->vm;
 	JNIEnv *env = NULL;
-	int attached = 0;
 	if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) {
 		if ((*vm)->AttachCurrentThread(vm, &env, NULL) != JNI_OK) {
-			return;
+			return NULL;
 		}
-		attached = 1;
+		*attached = 1;
+	}
+	*activity_out = activity;
+	return env;
+}
+
+static void volt_android_release_env(JNIEnv *env, const ANativeActivity *activity, int attached) {
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionClear(env);
+	}
+	if (attached) {
+		(*activity->vm)->DetachCurrentThread(activity->vm);
+	}
+}
+
+// volt_android_call_bool calls a `void name(boolean)` method of VActivity
+// from the render thread.
+static void volt_android_call_bool(const char *name, int value) {
+	const ANativeActivity *activity = NULL;
+	int attached = 0;
+	JNIEnv *env = volt_android_env(&activity, &attached);
+	if (env == NULL) {
+		return;
 	}
 	jclass cls = (*env)->GetObjectClass(env, activity->clazz);
 	jmethodID method = (*env)->GetMethodID(env, cls, name, "(Z)V");
 	if (method != NULL) {
 		(*env)->CallVoidMethod(env, activity->clazz, method, value ? JNI_TRUE : JNI_FALSE);
 	}
+	(*env)->DeleteLocalRef(env, cls);
+	volt_android_release_env(env, activity, attached);
+}
+
+// volt_android_clipboard_has_image asks VActivity whether the clipboard
+// holds an image.
+static int volt_android_clipboard_has_image(void) {
+	const ANativeActivity *activity = NULL;
+	int attached = 0;
+	JNIEnv *env = volt_android_env(&activity, &attached);
+	if (env == NULL) {
+		return 0;
+	}
+	jboolean result = JNI_FALSE;
+	jclass cls = (*env)->GetObjectClass(env, activity->clazz);
+	jmethodID method = (*env)->GetMethodID(env, cls, "clipboardHasImage", "()Z");
+	if (method != NULL) {
+		result = (*env)->CallBooleanMethod(env, activity->clazz, method);
+	}
 	if ((*env)->ExceptionCheck(env)) {
-		(*env)->ExceptionClear(env);
+		result = JNI_FALSE;
 	}
 	(*env)->DeleteLocalRef(env, cls);
-	if (attached) {
-		(*vm)->DetachCurrentThread(vm);
+	volt_android_release_env(env, activity, attached);
+	return result ? 1 : 0;
+}
+
+// volt_android_save_clipboard_image has VActivity copy the clipboard's
+// image, as it was encoded, to path.
+static int volt_android_save_clipboard_image(const char *path) {
+	const ANativeActivity *activity = NULL;
+	int attached = 0;
+	JNIEnv *env = volt_android_env(&activity, &attached);
+	if (env == NULL) {
+		return 0;
 	}
+	jboolean result = JNI_FALSE;
+	jclass cls = (*env)->GetObjectClass(env, activity->clazz);
+	jmethodID method = (*env)->GetMethodID(env, cls, "saveClipboardImage", "(Ljava/lang/String;)Z");
+	jstring jpath = (*env)->NewStringUTF(env, path);
+	if (method != NULL && jpath != NULL) {
+		result = (*env)->CallBooleanMethod(env, activity->clazz, method, jpath);
+	}
+	if ((*env)->ExceptionCheck(env)) {
+		result = JNI_FALSE;
+	}
+	if (jpath != NULL) {
+		(*env)->DeleteLocalRef(env, jpath);
+	}
+	(*env)->DeleteLocalRef(env, cls);
+	volt_android_release_env(env, activity, attached);
+	return result ? 1 : 0;
 }
 
 static void volt_android_show_keyboard(int show) {
