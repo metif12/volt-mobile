@@ -1,0 +1,219 @@
+// vab copies this over its default activity (the path is vab's; the package
+// is Volt's). See mobile/app/platform_android.h for the native side.
+package im.volt.android;
+
+import android.app.NativeActivity;
+import android.content.Context;
+import android.os.Build;
+import android.os.Bundle;
+import android.text.InputType;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.BaseInputConnection;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.InputMethodManager;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
+
+// NativeActivity has no text input of its own: the IME needs a focused view
+// with an input connection. VActivity adds an invisible one and forwards what
+// the keyboard commits to the native queue. It also hands Back to the app
+// (Android 13+) while the app is not on its root screen; sokol would
+// otherwise close the activity on any Back press.
+public class VActivity extends NativeActivity {
+	static {
+		System.loadLibrary("v");
+	}
+
+	static final int KEY_BACKSPACE = 1;
+	static final int KEY_ENTER = 2;
+	static final int KEY_BACK = 3;
+
+	static native void nativeOnText(String text);
+	static native void nativeOnKey(int code);
+
+	private InputView inputView;
+	private Object backCallback;
+	private boolean backEnabled;
+
+	@Override
+	protected void onCreate(Bundle savedInstanceState) {
+		super.onCreate(savedInstanceState);
+		inputView = new InputView(this);
+		addContentView(inputView, new ViewGroup.LayoutParams(1, 1));
+	}
+
+	// Called from the render thread through JNI.
+	public void showKeyboard(final boolean show) {
+		runOnUiThread(new Runnable() {
+			public void run() {
+				InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+				if (show) {
+					inputView.setFocusableInTouchMode(true);
+					inputView.requestFocus();
+					imm.restartInput(inputView);
+					imm.showSoftInput(inputView, InputMethodManager.SHOW_IMPLICIT);
+				} else {
+					imm.hideSoftInputFromWindow(inputView.getWindowToken(), 0);
+				}
+			}
+		});
+	}
+
+	// Called from the render thread through JNI.
+	public void setBackEnabled(final boolean enabled) {
+		if (Build.VERSION.SDK_INT < 33) {
+			return;
+		}
+		runOnUiThread(new Runnable() {
+			public void run() {
+				if (enabled == backEnabled) {
+					return;
+				}
+				backEnabled = enabled;
+				OnBackInvokedDispatcher dispatcher = getOnBackInvokedDispatcher();
+				if (backCallback == null) {
+					backCallback = new OnBackInvokedCallback() {
+						public void onBackInvoked() {
+							nativeOnKey(KEY_BACK);
+						}
+					};
+				}
+				if (enabled) {
+					dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+						(OnBackInvokedCallback) backCallback);
+				} else {
+					dispatcher.unregisterOnBackInvokedCallback((OnBackInvokedCallback) backCallback);
+				}
+			}
+		});
+	}
+
+	// Sends text one code point at a time: JNI's modified UTF-8 would split
+	// characters outside the BMP (emoji) into surrogate halves otherwise.
+	static void sendText(CharSequence text) {
+		String s = text.toString();
+		int i = 0;
+		while (i < s.length()) {
+			int cp = s.codePointAt(i);
+			int n = Character.charCount(cp);
+			if (cp == '\n') {
+				nativeOnKey(KEY_ENTER);
+			} else if (cp >= 0x20) {
+				nativeOnText(new String(Character.toChars(cp)));
+			}
+			i += n;
+		}
+	}
+
+	static class InputView extends View {
+		InputView(Context context) {
+			super(context);
+			setFocusable(true);
+			setFocusableInTouchMode(true);
+		}
+
+		@Override
+		public boolean onCheckIsTextEditor() {
+			return true;
+		}
+
+		@Override
+		public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
+			outAttrs.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+				| InputType.TYPE_TEXT_FLAG_CAP_SENTENCES;
+			outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_ACTION_SEND
+				| EditorInfo.IME_FLAG_NO_FULLSCREEN;
+			return new BaseInputConnection(this, false) {
+				// Keyboards with suggestions type into composing text and commit
+				// it at the end of a word. The field shows it as it is typed:
+				// each change erases the previous composing text and sends the
+				// new one.
+				private String composing = "";
+
+				private void replaceComposing(String text) {
+					int n = composing.codePointCount(0, composing.length());
+					for (int i = 0; i < n; i++) {
+						nativeOnKey(KEY_BACKSPACE);
+					}
+					composing = text;
+				}
+
+				@Override
+				public boolean setComposingText(CharSequence text, int newCursorPosition) {
+					String next = text.toString();
+					if (!next.equals(composing)) {
+						replaceComposing(next);
+						sendText(next);
+					}
+					return true;
+				}
+
+				@Override
+				public boolean finishComposingText() {
+					composing = "";
+					return true;
+				}
+
+				@Override
+				public boolean commitText(CharSequence text, int newCursorPosition) {
+					replaceComposing("");
+					sendText(text);
+					return true;
+				}
+
+				@Override
+				public boolean deleteSurroundingText(int beforeLength, int afterLength) {
+					composing = "";
+					for (int i = 0; i < beforeLength; i++) {
+						nativeOnKey(KEY_BACKSPACE);
+					}
+					return true;
+				}
+
+				@Override
+				public boolean performEditorAction(int action) {
+					composing = "";
+					nativeOnKey(KEY_ENTER);
+					return true;
+				}
+
+				@Override
+				public boolean sendKeyEvent(KeyEvent event) {
+					if (event.getAction() == KeyEvent.ACTION_DOWN) {
+						composing = "";
+						handleKey(event);
+					}
+					return true;
+				}
+			};
+		}
+
+		// Hardware keyboards, and IMEs that fall back to key events.
+		@Override
+		public boolean onKeyDown(int keyCode, KeyEvent event) {
+			return handleKey(event) || super.onKeyDown(keyCode, event);
+		}
+
+		boolean handleKey(KeyEvent event) {
+			switch (event.getKeyCode()) {
+				case KeyEvent.KEYCODE_DEL:
+					nativeOnKey(KEY_BACKSPACE);
+					return true;
+				case KeyEvent.KEYCODE_ENTER:
+				case KeyEvent.KEYCODE_NUMPAD_ENTER:
+					nativeOnKey(KEY_ENTER);
+					return true;
+				default:
+					int cp = event.getUnicodeChar();
+					if (cp > 0) {
+						sendText(new String(Character.toChars(cp)));
+						return true;
+					}
+					return false;
+			}
+		}
+	}
+}

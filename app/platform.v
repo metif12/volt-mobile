@@ -1,0 +1,166 @@
+module main
+
+import os
+import ui2
+
+// Platform glue the shared screens need: where to keep the session, how much
+// of the bottom edge the keyboard or home indicator covers, and Android's
+// soft keyboard, which a NativeActivity does not get on its own.
+
+$if android {
+	import sokol.sapp
+
+	#include "@DIR/platform_android.h"
+}
+
+$if ios {
+	#include "@DIR/platform_ios.h"
+}
+
+fn C.volt_android_show_keyboard(show int)
+fn C.volt_android_set_back_enabled(enabled int)
+fn C.volt_android_take_input(buf &u8, cap int) int
+fn C.volt_android_install_wake(cb fn ())
+fn C.volt_ios_observe_keyboard(cb fn ())
+fn C.volt_ios_keyboard_height() f64
+fn C.volt_ios_safe_bottom() f64
+
+// Codes VActivity.java queues for keys that are not text.
+const android_key_backspace = 1
+const android_key_enter = 2
+const android_key_back = 3
+
+fn platform_data_dir() string {
+	$if android {
+		activity := unsafe { &os.NativeActivity(sapp.android_get_native_activity()) }
+		if activity != unsafe { nil } && activity.internalDataPath != unsafe { nil } {
+			return unsafe { cstring_to_vstring(activity.internalDataPath) }
+		}
+		return '/data/local/tmp/volt'
+	} $else $if ios {
+		return os.join_path(os.home_dir(), 'Library', 'Application Support', 'Volt')
+	} $else {
+		return os.join_path(os.config_dir() or { os.home_dir() }, 'volt-mobile')
+	}
+}
+
+fn platform_init() {
+	$if ios {
+		C.volt_ios_observe_keyboard(fn () {
+			ui2.refresh()
+		})
+	}
+}
+
+// bottom_inset is the height covered at the bottom: the keyboard while it is
+// up, otherwise the home indicator. Android resizes the surface itself.
+fn bottom_inset() f64 {
+	$if ios {
+		kb := C.volt_ios_keyboard_height()
+		if kb > 0 {
+			return kb
+		}
+		return C.volt_ios_safe_bottom()
+	} $else {
+		return 0
+	}
+}
+
+fn top_inset() f64 {
+	return ui2.safe_area_top()
+}
+
+// AndroidInput is what the soft keyboard sent since the last frame.
+struct AndroidInput {
+	text      string
+	backspace int
+	enter     bool
+	back      bool
+}
+
+// platform_frame runs at the start of every build. On Android it shows or
+// hides the keyboard as text fields gain and lose focus and returns the typing
+// and Back presses that arrived from VActivity since the last build.
+fn platform_frame(mut app App) ?AndroidInput {
+	$if android {
+		focused := ui2.focused_id()
+		if focused != app.keyboard_field {
+			app.keyboard_field = focused
+			C.volt_android_show_keyboard(if focused != '' { 1 } else { 0 })
+		}
+		C.volt_android_install_wake(fn () {
+			ui2.request_refresh()
+		})
+		mut buf := [4096]u8{}
+		n := C.volt_android_take_input(&buf[0], buf.len)
+		if n <= 0 {
+			return none
+		}
+		mut text := []u8{}
+		mut backspace := 0
+		mut enter := false
+		mut back := false
+		for i in 0 .. n {
+			c := buf[i]
+			if c == android_key_back {
+				back = true
+			} else if c == android_key_backspace {
+				if text.len > 0 {
+					// Drop a whole UTF-8 sequence.
+					for text.len > 0 {
+						last := text.pop()
+						if last & 0xc0 != 0x80 {
+							break
+						}
+					}
+				} else {
+					backspace++
+				}
+			} else if c == android_key_enter {
+				enter = true
+			} else {
+				text << c
+			}
+		}
+		return AndroidInput{
+			text:      text.bytestr()
+			backspace: backspace
+			enter:     enter
+			back:      back
+		}
+	} $else {
+		return none
+	}
+}
+
+// platform_set_back_enabled tells Android whether the app handles Back.
+// While it does, Back goes to the queue as android_key_back; at the root,
+// the system closes the app as usual.
+fn platform_set_back_enabled(mut app App, enabled bool) {
+	if enabled == app.back_enabled {
+		return
+	}
+	app.back_enabled = enabled
+	$if android {
+		C.volt_android_set_back_enabled(if enabled { 1 } else { 0 })
+	}
+}
+
+// apply_android_input edits the focused field and reports whether Enter was
+// pressed in it.
+fn apply_android_input(field string, input AndroidInput) bool {
+	if field == '' {
+		return false
+	}
+	mut value := ui2.text(field).runes()
+	for _ in 0 .. input.backspace {
+		if value.len > 0 {
+			value.delete_last()
+		}
+	}
+	updated := value.string() + input.text
+	if updated != ui2.text(field) {
+		ui2.set_text(field, updated)
+	}
+	return input.enter
+}

@@ -1,0 +1,83 @@
+module main
+
+// Android and desktop transport: V's net.http and net.websocket over mbedtls.
+// iOS has its own (transport_ios.v), since V's net module does not build there.
+import log
+import net.http
+import net.websocket
+import time
+
+// Phones have no CA bundle file for mbedtls, so HTTPS verifies against the
+// roots app.volt.im chains to.
+const ca_roots = $embed_file('isrg_roots.pem').to_string().split_into_lines().filter(!it.starts_with('#')).join('\n')
+
+fn http_request(method string, url string, cookie string, body string) !HttpResult {
+	mut header := http.new_header()
+	if cookie != '' {
+		header.add(.cookie, cookie)
+	}
+	if body != '' {
+		header.add(.content_type, 'application/json; charset=utf-8')
+	}
+	mut config := http.FetchConfig{
+		url:    url
+		method: if method == 'POST' { http.Method.post } else { http.Method.get }
+		header: header
+		data:   body
+	}
+	if url.starts_with('https://') {
+		config = http.FetchConfig{
+			...config
+			verify:                 ca_roots
+			in_memory_verification: true
+			validate:               true
+		}
+	}
+	resp := http.fetch(config)!
+	return HttpResult{
+		status: resp.status_code
+		body:   resp.body
+	}
+}
+
+fn run_socket(token string, alive fn () bool, on_frame fn (string)) {
+	mut delay := 1
+	for alive() {
+		// The socket's own logger would print the URL, token included.
+		mut quiet := log.new_thread_safe_log()
+		quiet.set_level(.disabled)
+		mut ws := websocket.new_client('${ws_url}/?token=${token}',
+			read_timeout: ws_ping_seconds * 3 * time.second
+			logger:       quiet
+		) or {
+			time.sleep(delay * time.second)
+			continue
+		}
+		ws.on_message(fn [on_frame] (mut c websocket.Client, msg &websocket.Message) ! {
+			if msg.opcode == .text_frame {
+				text := msg.payload.bytestr()
+				if text != 'pong' {
+					on_frame(text)
+				}
+			}
+		})
+		if _ := ws.connect() {
+			delay = 1
+			spawn fn [mut ws, alive] () {
+				for alive() && ws.get_state() == .open {
+					time.sleep(ws_ping_seconds * time.second)
+					ws.write_string('ping') or { break }
+				}
+				if !alive() {
+					ws.close(1000, 'bye') or {}
+				}
+			}()
+			ws.listen() or {}
+		}
+		if !alive() {
+			break
+		}
+		time.sleep(delay * time.second)
+		delay = if delay < 30 { delay * 2 } else { 30 }
+	}
+}

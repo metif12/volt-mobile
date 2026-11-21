@@ -1,0 +1,82 @@
+# Volt for Android and iOS
+
+One [ui2](https://github.com/medvednikov/ui2) code base, in `app/`, builds both
+apps. ui2 draws it with its own gg renderer on Android and with native UIKit
+controls on iOS. The same code runs on the desktop in a phone-sized window,
+which is the quickest way to work on it:
+
+```sh
+v -enable-globals run mobile/app                                # ui2's native macOS backend
+v -enable-globals -d ui2_custom_rendering run mobile/app        # the renderer Android uses
+v -enable-globals -d volt_dev run mobile/app                    # against http://localhost:8077
+v -enable-globals test mobile/app                               # crypto and app logic tests
+```
+
+ui2 must be linked into `~/.vmodules/ui2`.
+
+## What it does
+
+- Sign in with username and password (`POST /api/auth`), or the separate
+  encryption key when the account uses one.
+- Direct messages and server channels, unread counts, online state.
+- End-to-end encrypted conversations compatible with the web client
+  (`static/volt.js`, `static/chat.js`): PBKDF2-SHA256 unlocks the account's
+  RSA-OAEP key, which unwraps each chat's AES-256-GCM key. A chat without a key
+  gets one, shared with every member, on the first message. Bridged channels
+  also send the readable `bridge_text`.
+- Live messages over the WebSocket, history paging, sending.
+
+The session file keeps the token and the PBKDF2-derived wrap key, never the
+password, so the app reopens without the slow derivation.
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `app/main.v`, `app/app.v`, `app/views.v` | Screens, state and actions, shared by both apps |
+| `app/api.v` | REST/WebSocket protocol |
+| `app/e2ee.v`, `app/e2ee.h` | Encryption over mbedtls |
+| `app/transport_default.v` | Android/desktop: `net.http` and `net.websocket`, verifying `app/isrg_roots.pem` |
+| `app/transport_ios.v`, `app/transport_ios.h` | iOS: NSURLSession, since V's `net` does not build for iOS |
+| `app/platform*.v/h` | Data directory, keyboard and Back handling per platform |
+| `android/` | vab packaging: manifest and `VActivity` (soft keyboard and Back) |
+| `ios/` | Build script, Info.plist, launch screen, icon, Xcode project for signing |
+
+## Android
+
+Needs V, [vab](https://github.com/vlang/vab) (`v install vab && v ~/.vmodules/vab`),
+JDK 17 and the Android SDK with an NDK (Android Studio's SDK is found
+automatically).
+
+```sh
+mobile/android/build.sh            # build/volt.apk, arm64-v8a + x86_64
+mobile/android/build.sh release    # build/volt-release.apk, optimized, + armeabi-v7a
+mobile/android/build.sh run        # install and launch on a connected device
+```
+
+The APK is signed with vab's debug key. Android 7.0 (API 24) or newer.
+
+NativeActivity gets no text from the soft keyboard on its own. `VActivity` adds an
+invisible view with an input connection and queues what the IME commits,
+composing text included; a pipe on the render thread's looper wakes ui2 to take
+it. On Android 13+ Back goes back a screen; sokol would otherwise close the app.
+
+## iOS
+
+Needs Xcode with the iOS SDKs.
+
+```sh
+mobile/ios/build.sh run          # simulator
+mobile/ios/build.sh run-device   # USB iPhone, signed with your Apple Development identity
+mobile/ios/build.sh catalyst     # the same UIKit app on this Mac (macOS SDK only)
+```
+
+`VOLT_DEV=1` uses localhost (simulator and Catalyst). For a device, open
+`ios/xcode/VoltIOSClient.xcodeproj`, choose your team under Signing &
+Capabilities and run it once: Xcode registers the iPhone and creates the
+development profile `build.sh` signs against. The project builds the same app;
+its script phase runs `build.sh xcode` and links the resulting `libvolt.a`.
+
+The app adopts the UIScene life cycle, which apps built with current SDKs need
+to launch. V does not link its garbage collector for iOS, so the iOS build runs
+without one, as the earlier UIKit client did.

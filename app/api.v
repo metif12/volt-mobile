@@ -1,0 +1,230 @@
+module main
+
+import x.json2
+
+// Production goes through app.volt.im, the regional entry point that reaches
+// the server without Cloudflare. `-d volt_dev` talks to a local server.
+const base_url = $if volt_dev ? { 'http://localhost:8077' } $else { 'https://app.volt.im' }
+const api_url = base_url + '/api'
+const ws_url = $if volt_dev ? { 'ws://localhost:8087' } $else { 'wss://app.volt.im/ws' }
+const ws_ping_seconds = 20
+
+// HttpResult is what a transport (transport_default.v, transport_ios.v)
+// returns for one request.
+struct HttpResult {
+	status int
+	body   string
+}
+
+struct ApiError {
+	status string
+	text   string
+	error  string
+}
+
+struct AuthResponse {
+	token string
+	error string
+}
+
+struct MeResponse {
+	name string
+	id   string
+}
+
+struct EncryptionMe {
+	user_id               int
+	enc_public_key        string
+	enc_private_key       string
+	enc_key_salt          string
+	enc_uses_separate_key bool
+}
+
+struct EncryptionUser {
+	id             int
+	name           string
+	enc_public_key string
+}
+
+struct ChatEncryptionInfo {
+	chat_id         int
+	enc_keys        string
+	enc_epoch       int
+	enc_key_history string
+	users           []EncryptionUser
+}
+
+struct ApiChat {
+	id                int
+	server_id         int
+	name              string
+	nr_unread         int
+	last_msg_time     int
+	is_partner_online bool
+	discord_bridge_id string
+	tg_bridge_id      string
+}
+
+struct ApiServer {
+	id           int
+	name         string
+	long_name    string
+	nr_unread    int
+	is_community bool
+}
+
+struct ApiMsg {
+	id        int
+	user      string
+	user_id   int
+	time      i64
+	chat_id   int
+	text      string
+	is_dm     bool
+	server_id int
+}
+
+// Api is a session's view of the REST API. It is a value so workers can carry
+// their own copy.
+struct Api {
+	token string
+}
+
+// app.volt.im's nginx forwards only its own host cookie; volt.im and the
+// local server read `token`.
+fn (api Api) cookie() string {
+	return 'token=${api.token}; __Host-volt-token=${api.token}'
+}
+
+fn (api Api) request(method string, path string, body string) !string {
+	resp := http_request(method, api_url + path, api.cookie(), body) or {
+		return error('Network error: ${err.msg()}')
+	}
+	if resp.status == 401 {
+		return error('not authorized')
+	}
+	if resp.status >= 400 {
+		e := json2.decode[ApiError](resp.body) or { ApiError{} }
+		msg := if e.text != '' {
+			e.text
+		} else if e.error != '' {
+			e.error
+		} else {
+			'HTTP ${resp.status}'
+		}
+		return error(msg)
+	}
+	return resp.body
+}
+
+fn (api Api) get[T](path string) !T {
+	return json2.decode[T](api.request('GET', path, '')!)!
+}
+
+fn (api Api) post[T](path string, body string) !T {
+	return json2.decode[T](api.request('POST', path, body)!)!
+}
+
+fn login_request(username string, password string) !string {
+	body := json2.encode({
+		'username': username
+		'password': password
+	})
+	resp := http_request('POST', api_url + '/auth', '', body) or {
+		return error('Network error: ${err.msg()}')
+	}
+	r := json2.decode[AuthResponse](resp.body) or { return error('Unexpected server response') }
+	if r.token == '' {
+		return error(match r.error {
+			'bad credentials' { 'Wrong username or password' }
+			'banned' { 'This account is banned' }
+			'' { 'Login failed (HTTP ${resp.status})' }
+			else { r.error }
+		})
+	}
+	return r.token
+}
+
+fn (api Api) me() !MeResponse {
+	return api.get[MeResponse]('/me')
+}
+
+fn (api Api) encryption_me() !EncryptionMe {
+	return api.get[EncryptionMe]('/me/encryption')
+}
+
+fn (api Api) dm_chats() ![]ApiChat {
+	return api.get[[]ApiChat]('/me/chats')
+}
+
+fn (api Api) servers() ![]ApiServer {
+	return api.get[[]ApiServer]('/servers')
+}
+
+fn (api Api) server_chats(server_id int) ![]ApiChat {
+	return api.get[[]ApiChat]('/servers/${server_id}/chats')
+}
+
+fn (api Api) messages(chat_id int, before int) ![]ApiMsg {
+	query := if before > 0 { '?before=${before}' } else { '' }
+	return api.get[[]ApiMsg]('/chats/${chat_id}/messages${query}')
+}
+
+fn (api Api) chat_encryption(chat_id int) !ChatEncryptionInfo {
+	return api.get[ChatEncryptionInfo]('/chats/${chat_id}/encryption')
+}
+
+struct ChatKeysRequest {
+	enc_keys      string
+	expected_keys string
+	enc_epoch     int
+}
+
+fn (api Api) save_chat_keys(chat_id int, keys map[string]string, info ChatEncryptionInfo) ! {
+	body := json2.encode(ChatKeysRequest{
+		enc_keys:      json2.encode(keys)
+		expected_keys: info.enc_keys
+		enc_epoch:     info.enc_epoch
+	})
+	api.request('POST', '/chats/${chat_id}/encryption', body)!
+}
+
+struct NewMessageRequest {
+	text      string
+	client_id string
+}
+
+// Bridged channels also carry a readable copy for Discord/Telegram; the server
+// rejects one anywhere else.
+struct BridgedMessageRequest {
+	text        string
+	client_id   string
+	bridge_text string
+}
+
+fn (api Api) send_message(chat_id int, req NewMessageRequest) !ApiMsg {
+	return api.post[ApiMsg]('/chats/${chat_id}/messages', json2.encode(req))
+}
+
+fn (api Api) send_bridged_message(chat_id int, req BridgedMessageRequest) !ApiMsg {
+	return api.post[ApiMsg]('/chats/${chat_id}/messages', json2.encode(req))
+}
+
+// ── Live updates ──────────────────────────────────────────────────
+
+// run_socket (in the transport files) keeps a WebSocket open until `alive`
+// reports false, handing every text frame to on_frame and reconnecting with a
+// growing delay.
+
+// parse_live_message picks new chat messages out of the socket's frames;
+// friend requests, call signals and protocol events are other shapes.
+fn parse_live_message(frame string) ?ApiMsg {
+	if !frame.starts_with('{') || frame.contains('"call_type"') {
+		return none
+	}
+	msg := json2.decode[ApiMsg](frame) or { return none }
+	if msg.id <= 0 || msg.chat_id <= 0 || msg.user == '' {
+		return none
+	}
+	return msg
+}
