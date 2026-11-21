@@ -375,6 +375,8 @@ struct MsgRow {
 }
 
 const msg_x = 64.0
+// Room at the end of the user's own messages for the clock or checks.
+const status_w = 26.0
 
 fn transcript_width() f64 {
 	return ui2.bounds().width - msg_x - pad
@@ -407,7 +409,11 @@ fn layout_transcript(msgs []MsgItem, width f64) ([]MsgRow, f64) {
 			y += h + 4
 			continue
 		}
-		lines := ui2.wrap_text_to_width(m.text, body, width)
+		lines := ui2.wrap_text_to_width(m.text, body, if m.state == .received {
+			width
+		} else {
+			width - status_w
+		})
 		rows << MsgRow{
 			y:            y
 			starts_group: starts_group
@@ -451,6 +457,25 @@ fn image_message(mut a App, m MsgItem, frame ui2.Rect) ui2.Element {
 	return ui2.view('', frame, box(c_panel, 8), inner)
 }
 
+// send_status marks one of the user's own messages, as in Telegram: a clock
+// while sending, one check once the server has it, two once another member
+// read it, a red ! when it failed.
+fn send_status(a &App, m MsgItem, frame ui2.Rect) ui2.Element {
+	text, color := match m.state {
+		.pending { '◷', c_dim }
+		.failed { '!', c_danger }
+		else {
+			if m.id > 0 && m.id <= a.read_up_to { '✓✓', c_accent } else { '✓', c_dim }
+		}
+	}
+	return label(text, frame, ui2.TextStyle{
+		color: color
+		size:  13
+		bold:  m.state == .failed
+		align: .right
+	})
+}
+
 fn transcript_height(msgs []MsgItem, width f64) f64 {
 	_, h := layout_transcript(msgs, width)
 	return h
@@ -491,6 +516,23 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		}
 		if row.image_h > 0 {
 			children << image_message(mut a, m, ui2.rect(msg_x, ty, row.image_w, row.image_h))
+			if m.state != .received {
+				children << send_status(a, m, ui2.rect(msg_x + row.image_w + 4, ty + row.image_h - line_h,
+					status_w, line_h))
+			}
+			continue
+		}
+		if m.state == .failed {
+			// The whole message retries on tap.
+			h := line_h * f64(if row.lines.len > 0 { row.lines.len } else { 1 })
+			mut inner := []ui2.Element{}
+			for j, line in row.lines {
+				inner << label(line, ui2.rect(0, line_h * j, width - status_w, line_h), style(c_dim,
+					text_size, false))
+			}
+			inner << send_status(a, m, ui2.rect(width - status_w, h - line_h, status_w, line_h))
+			children << ui2.button_view('resend:${m.client_id}', ui2.rect(msg_x, ty, width, h),
+				box(c_bg, 0), inner)
 			continue
 		}
 		for line in row.lines {
@@ -499,6 +541,10 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 					text_size, false))
 			}
 			ty += line_h
+		}
+		if m.state != .received {
+			children << send_status(a, m, ui2.rect(msg_x + width - status_w, ty - line_h, status_w,
+				line_h))
 		}
 	}
 	if a.msgs.len == 0 {

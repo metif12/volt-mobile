@@ -72,3 +72,52 @@ fn test_layout_transcript_reserves_image_height() {
 	assert rows[1].y == rows[0].y + 200 + 4 + 2
 	assert height == rows[1].y + 200 + 4 + 12
 }
+
+fn test_merge_messages_keeps_unsent_last_and_replaces_confirmed() {
+	sending := MsgItem{
+		text:      'hi'
+		client_id: 'c1'
+		state:     .pending
+	}
+	later := MsgItem{
+		text:      'second'
+		client_id: 'c2'
+		state:     .pending
+	}
+	mut msgs := merge_messages([MsgItem{
+		id: 4
+	}, sending, later], [MsgItem{
+		id: 9
+	}])
+	assert msgs.map(it.id) == [4, 9, 0, 0]
+	assert msgs[2].client_id == 'c1' && msgs[3].client_id == 'c2'
+	msgs = merge_messages(msgs, [MsgItem{
+		id:        10
+		text:      'hi'
+		client_id: 'c1'
+		state:     .sent
+	}])
+	assert msgs.map(it.id) == [4, 9, 10, 0]
+	assert msgs[2].state == .sent && msgs[3].client_id == 'c2'
+	// The REST reply after the socket echo changes nothing.
+	again := merge_messages(msgs, [msgs[2]])
+	assert again.map(it.id) == [4, 9, 10, 0]
+}
+
+fn test_parse_read_event() {
+	ev := parse_read_event('{"conversation":{"chat_id":0},"event":"read","server_id":0,"chat_id":42,"user_id":3,"user":"","message_id":17}') or {
+		assert false
+		return
+	}
+	assert ev.chat_id == 42 && ev.user_id == 3 && ev.message_id == 17
+	assert parse_read_event('{"event":"typing","chat_id":42,"user_id":3}') == none
+	assert parse_read_event('{"id":7,"user":"alice","chat_id":42,"text":"read"}') == none
+}
+
+fn test_live_message_carries_client_id() {
+	msg := parse_live_message('{"id":7,"user":"alice","user_id":3,"time":1700000000,"chat_id":42,"text":"enc:v1:{}","client_id":"abc"}') or {
+		assert false
+		return
+	}
+	assert msg_item(msg, 'x').client_id == 'abc'
+}

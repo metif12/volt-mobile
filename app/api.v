@@ -82,6 +82,21 @@ struct ApiMsg {
 	text      string
 	is_dm     bool
 	server_id int
+	client_id string // The sender's id for it, echoed back to the sender.
+}
+
+// ApiRead is a member's read cursor in a chat: the last message id they read.
+struct ApiRead {
+	user_id    int
+	message_id int
+}
+
+// ApiReadEvent is the socket's `read` event.
+struct ApiReadEvent {
+	event      string
+	chat_id    int
+	user_id    int
+	message_id int
 }
 
 // Api is a session's view of the REST API. It is a value so workers can carry
@@ -170,6 +185,14 @@ fn (api Api) server_chats(server_id int) ![]ApiChat {
 fn (api Api) messages(chat_id int, before int) ![]ApiMsg {
 	query := if before > 0 { '?before=${before}' } else { '' }
 	return api.get[[]ApiMsg]('/chats/${chat_id}/messages${query}')
+}
+
+fn (api Api) reads(chat_id int) ![]ApiRead {
+	return api.get[[]ApiRead]('/chats/${chat_id}/reads')
+}
+
+fn (api Api) mark_read(chat_id int, message_id int) ! {
+	api.request('POST', '/chats/${chat_id}/read', '{"message_id":${message_id}}')!
 }
 
 fn (api Api) chat_encryption(chat_id int) !ChatEncryptionInfo {
@@ -270,6 +293,18 @@ fn (api Api) file_seen(chat_id int, file_id int) !bool {
 // run_socket (in the transport files) keeps a WebSocket open until `alive`
 // reports false, handing every text frame to on_frame and reconnecting with a
 // growing delay.
+
+// parse_read_event picks `read` events out of the socket's frames.
+fn parse_read_event(frame string) ?ApiReadEvent {
+	if !frame.starts_with('{') || !frame.contains('"event":"read"') {
+		return none
+	}
+	ev := json2.decode[ApiReadEvent](frame) or { return none }
+	if ev.event != 'read' || ev.chat_id <= 0 || ev.message_id <= 0 {
+		return none
+	}
+	return ev
+}
 
 // parse_live_message picks new chat messages out of the socket's frames;
 // friend requests, call signals and protocol events are other shapes.

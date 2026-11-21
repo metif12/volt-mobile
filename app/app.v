@@ -54,14 +54,32 @@ struct ServerItem {
 	is_community bool
 }
 
+// SendState is how far one of the user's own messages got: shown at once
+// with a clock, one check once the server has it, two once another member
+// read it (`id <= App.read_up_to`). Everyone else's messages are .received.
+enum SendState {
+	received
+	pending
+	failed
+	sent
+}
+
 struct MsgItem {
-	id      int
-	user    string
-	user_id int
-	time    i64
-	chat_id int
-	text    string   // decrypted, ready to show
-	file    FileInfo // set (id > 0) for a file message
+	id        int
+	user      string
+	user_id   int
+	time      i64
+	chat_id   int
+	text      string   // decrypted, ready to show
+	file      FileInfo // set (id > 0) for a file message
+	client_id string   // set while this device sends it; id is 0 until then
+	state     SendState
+}
+
+// Outgoing is a message typed here that the server has not confirmed.
+struct Outgoing {
+	chat ChatItem
+	item MsgItem
 }
 
 // KeyCache holds unwrapped chat keys by "chat:epoch". Workers share it.
@@ -129,6 +147,11 @@ mut:
 	has_more      bool
 	loading_older bool
 	sending       int
+	// Typed messages not yet confirmed, sent one at a time in order.
+	outbox        []Outgoing
+	outbox_busy   bool
+	read_up_to    int // The highest message id another member read in the open chat.
+	my_read_id    int // The last read receipt this device sent for the open chat.
 	scroll_bottom int // Builds that should pin the transcript to its end.
 	keep_offset   f64 // Height added above the transcript by a history load.
 	scroll_target f64
@@ -400,6 +423,10 @@ fn logout(mut a App, reason string) {
 	a.chat = ChatItem{}
 	a.msgs = []
 	a.sending = 0
+	a.outbox = []
+	a.outbox_busy = false
+	a.read_up_to = 0
+	a.my_read_id = 0
 	a.images = map[string]ImageState{}
 	a.image_queue = []
 	a.image_workers = 0
@@ -470,7 +497,10 @@ fn open_server(mut a App, server ServerItem) {
 
 fn open_chat(mut a App, chat ChatItem) {
 	a.chat = chat
-	a.msgs = []
+	// Messages still being sent stay at the end of the transcript.
+	a.msgs = a.outbox.filter(it.chat.id == chat.id).map(it.item)
+	a.read_up_to = 0
+	a.my_read_id = 0
 	a.has_more = false
 	a.loading_older = true
 	a.status = ''
@@ -500,6 +530,15 @@ fn open_chat(mut a App, chat ChatItem) {
 			a.transcript_gen++
 			a.scroll_bottom = 2
 		})
+		if chat.private {
+			// After the history, so it does not wait for the read cursors.
+			read_up_to := cr.read_up_to(chat.id)
+			post(gen, fn [chat, read_up_to] (mut a App) {
+				if a.chat.id == chat.id && read_up_to > a.read_up_to {
+					a.read_up_to = read_up_to
+				}
+			})
+		}
 	}()
 }
 
@@ -533,20 +572,39 @@ fn load_older(mut a App) {
 	}()
 }
 
+// merge_messages orders confirmed messages by id, with the ones still being
+// sent (id 0) after them in the order they were typed. A confirmed copy of a
+// message being sent replaces it.
 fn merge_messages(existing []MsgItem, incoming []MsgItem) []MsgItem {
 	mut seen := map[int]bool{}
+	mut confirmed := map[string]bool{}
+	for m in incoming {
+		if m.id > 0 && m.client_id != '' {
+			confirmed[m.client_id] = true
+		}
+	}
 	mut out := []MsgItem{cap: existing.len + incoming.len}
+	mut unsent := []MsgItem{}
 	for m in existing {
+		if m.id == 0 {
+			if !confirmed[m.client_id] {
+				unsent << m
+			}
+			continue
+		}
 		seen[m.id] = true
 		out << m
 	}
 	for m in incoming {
-		if !seen[m.id] {
+		if m.id == 0 {
+			unsent << m
+		} else if !seen[m.id] {
 			seen[m.id] = true
 			out << m
 		}
 	}
 	out.sort(a.id < b.id)
+	out << unsent
 	return out
 }
 
@@ -569,36 +627,131 @@ fn mark_read(mut a App, chat_id int) {
 	}
 }
 
+// send_current shows the typed message at once and queues it for sending.
 fn send_current(mut a App) {
 	text := ui2.text('composer').trim_space()
 	if text == '' || a.chat.id == 0 {
 		return
 	}
 	ui2.set_text('composer', '')
-	a.sending++
 	a.status = ''
+	item := MsgItem{
+		user:      a.username
+		user_id:   a.user_id
+		time:      time.now().unix()
+		chat_id:   a.chat.id
+		text:      text
+		client_id: rand.uuid_v4()
+		state:     .pending
+	}
+	a.outbox << Outgoing{
+		chat: a.chat
+		item: item
+	}
+	a.msgs << item
+	a.scroll_bottom = 2
+	pump_outbox(mut a)
+}
+
+// pump_outbox sends the oldest waiting message, unless one is on its way.
+// Its client_id makes a repeated send return the first copy.
+fn pump_outbox(mut a App) {
+	if a.outbox_busy {
+		return
+	}
+	mut job := Outgoing{}
+	for o in a.outbox {
+		if o.item.state == .pending {
+			job = o
+			break
+		}
+	}
+	if job.item.client_id == '' {
+		return
+	}
+	a.outbox_busy = true
 	gen := a.session_gen
 	c := a.crypto()
-	chat := a.chat
-	client_id := rand.uuid_v4()
-	spawn fn [gen, c, chat, text, client_id] () {
+	spawn fn [gen, c, job] () {
 		mut cr := c
-		msg := cr.send(chat, text, client_id) or {
+		msg := cr.send(job.chat, job.item.text, job.item.client_id) or {
 			reason := err.msg()
-			post(gen, fn [reason, text] (mut a App) {
-				a.sending--
-				a.status = 'Not sent: ${reason}'
-				if ui2.text('composer') == '' {
-					ui2.set_text('composer', text)
-				}
+			client_id := job.item.client_id
+			post(gen, fn [reason, client_id] (mut a App) {
+				a.outbox_busy = false
+				set_send_state(mut a, client_id, .failed)
+				a.status = 'Not sent: ${reason}. Tap the message to retry.'
+				pump_outbox(mut a)
 			})
 			return
 		}
 		post(gen, fn [msg] (mut a App) {
-			a.sending--
+			a.outbox_busy = false
 			add_live_message(mut a, msg)
+			pump_outbox(mut a)
 		})
 	}()
+}
+
+fn set_send_state(mut a App, client_id string, state SendState) {
+	for i, o in a.outbox {
+		if o.item.client_id == client_id {
+			a.outbox[i] = Outgoing{
+				...o
+				item: MsgItem{
+					...o.item
+					state: state
+				}
+			}
+		}
+	}
+	for i, m in a.msgs {
+		if m.id == 0 && m.client_id == client_id {
+			a.msgs[i] = MsgItem{
+				...m
+				state: state
+			}
+		}
+	}
+}
+
+fn resend(mut a App, client_id string) {
+	set_send_state(mut a, client_id, .pending)
+	a.status = ''
+	pump_outbox(mut a)
+}
+
+// send_read_receipt tells the other members of a DM or group chat how far
+// this user has read it, once per newly shown message; build calls it.
+// Community channels have no fixed audience, and a read event there would go
+// to every member.
+fn send_read_receipt(mut a App) {
+	if a.screen != .chat || !a.chat.private {
+		return
+	}
+	mut last := 0
+	for i := a.msgs.len - 1; i >= 0; i-- {
+		m := a.msgs[i]
+		if m.id > 0 && m.user_id != a.user_id {
+			last = m.id
+			break
+		}
+	}
+	if last <= a.my_read_id || !platform_foreground() {
+		return
+	}
+	a.my_read_id = last
+	api := a.api
+	chat_id := a.chat.id
+	spawn fn [api, chat_id, last] () {
+		api.mark_read(chat_id, last) or { eprintln('read receipt: ${err}') }
+	}()
+}
+
+fn apply_read_event(mut a App, ev ApiReadEvent) {
+	if ev.chat_id == a.chat.id && ev.user_id != a.user_id && ev.message_id > a.read_up_to {
+		a.read_up_to = ev.message_id
+	}
 }
 
 // open_chat_request opens a tapped notification's chat, now or once the
@@ -666,6 +819,12 @@ fn start_socket(mut a App) {
 		run_socket(token, fn [gen, owner] () bool {
 			return app().session_gen == gen && platform_socket_owner() == owner
 		}, fn [gen, c, notifier] (frame string) {
+			if ev := parse_read_event(frame) {
+				post(gen, fn [ev] (mut a App) {
+					apply_read_event(mut a, ev)
+				})
+				return
+			}
 			raw := parse_live_message(frame) or { return }
 			mut cr := c
 			msg := cr.decrypt_item(raw, mut map[string]bool{})
@@ -681,6 +840,10 @@ fn start_socket(mut a App) {
 }
 
 fn add_live_message(mut a App, msg MsgItem) {
+	if msg.client_id != '' {
+		// The confirmation of a message this device sent: REST reply or echo.
+		a.outbox = a.outbox.filter(it.item.client_id != msg.client_id)
+	}
 	if a.screen == .chat && a.chat.id == msg.chat_id {
 		a.msgs = merge_messages(a.msgs, [msg])
 		a.scroll_bottom = 2
@@ -739,7 +902,27 @@ fn (mut c Crypto) decrypt_item(m ApiMsg, mut tried map[string]bool) MsgItem {
 	} else {
 		text = text.replace('&lt;', '<').replace('&gt;', '>').replace('&amp;', '&')
 	}
-	return msg_item(m, text)
+	item := msg_item(m, text)
+	return if m.user_id == c.user_id {
+		MsgItem{
+			...item
+			state: .sent
+		}
+	} else {
+		item
+	}
+}
+
+// read_up_to is the highest message id another member has read in a chat.
+fn (mut c Crypto) read_up_to(chat_id int) int {
+	reads := c.api.reads(chat_id) or { return 0 }
+	mut max := 0
+	for r in reads {
+		if r.user_id != c.user_id && r.message_id > max {
+			max = r.message_id
+		}
+	}
+	return max
 }
 
 // msg_item makes a transcript entry from a message and its plaintext,
@@ -747,13 +930,14 @@ fn (mut c Crypto) decrypt_item(m ApiMsg, mut tried map[string]bool) MsgItem {
 fn msg_item(m ApiMsg, text string) MsgItem {
 	file := parse_file_message(text) or { FileInfo{} }
 	return MsgItem{
-		id:      m.id
-		user:    m.user
-		user_id: m.user_id
-		time:    m.time
-		chat_id: m.chat_id
-		text:    if file.id > 0 { file_row_text(file) } else { text }
-		file:    file
+		id:        m.id
+		user:      m.user
+		user_id:   m.user_id
+		time:      m.time
+		chat_id:   m.chat_id
+		text:      if file.id > 0 { file_row_text(file) } else { text }
+		file:      file
+		client_id: m.client_id
 	}
 }
 
@@ -848,7 +1032,10 @@ fn (mut c Crypto) send_with_bridge_text(chat ChatItem, text string, bridge_text 
 			}
 			return err
 		}
-		return msg_item(msg, text)
+		return MsgItem{
+			...msg_item(msg, text)
+			state: .sent
+		}
 	}
 	return error('unreachable')
 }

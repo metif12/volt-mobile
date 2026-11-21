@@ -44,6 +44,7 @@ fn build() ui2.Element {
 		a.viewing = viewing
 		a.notifier.set_viewing(viewing)
 	}
+	send_read_receipt(mut a)
 	platform_set_back_enabled(mut a, a.screen in [.chat, .settings, .unlock]
 		|| (a.screen == .home && a.server.id > 0))
 	// The keyboard coming up shrinks the transcript from below; keep the
@@ -179,6 +180,8 @@ fn on_event(id string) {
 						break
 					}
 				}
+			} else if id.starts_with('resend:') {
+				resend(mut a, id.all_after(':'))
 			} else if id.starts_with('image_retry:') {
 				parts := id.split(':')
 				if parts.len == 3 {
