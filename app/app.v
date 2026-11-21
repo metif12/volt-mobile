@@ -133,6 +133,7 @@ mut:
 	// Platform
 	keyboard_field string
 	back_enabled   bool
+	bottom_inset   f64 // Keyboard or home indicator height last laid out.
 	// Results from workers, applied on the UI thread at the next build.
 	inbox_mu &sync.Mutex = sync.new_mutex()
 	inbox    []fn ()

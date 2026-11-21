@@ -55,6 +55,14 @@ static void volt_android_install_wake(void (*cb)(void)) {
 		volt_looper_cb, NULL);
 }
 
+static void volt_wake(void) {
+	if (volt_wake_fds[1] >= 0) {
+		unsigned char one = 1;
+		ssize_t ignored = write(volt_wake_fds[1], &one, 1);
+		(void)ignored;
+	}
+}
+
 static void volt_input_push(const unsigned char *bytes, int len) {
 	pthread_mutex_lock(&volt_input_mutex);
 	if (volt_input_len + len <= VOLT_INPUT_CAP) {
@@ -62,11 +70,22 @@ static void volt_input_push(const unsigned char *bytes, int len) {
 		volt_input_len += len;
 	}
 	pthread_mutex_unlock(&volt_input_mutex);
-	if (volt_wake_fds[1] >= 0) {
-		unsigned char one = 1;
-		ssize_t ignored = write(volt_wake_fds[1], &one, 1);
-		(void)ignored;
-	}
+	volt_wake();
+}
+
+// Surface pixels at the bottom of the window the keyboard covers.
+static volatile int volt_keyboard_px = 0;
+
+static int volt_android_keyboard_px(void) {
+	return volt_keyboard_px;
+}
+
+JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeOnKeyboard(JNIEnv *env, jclass cls,
+		jint covered) {
+	(void)env;
+	(void)cls;
+	volt_keyboard_px = covered > 0 ? (int)covered : 0;
+	volt_wake();
 }
 
 // volt_android_take_input moves up to cap queued bytes into buf, keeping

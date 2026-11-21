@@ -32,6 +32,13 @@ fn build() ui2.Element {
 	}
 	platform_set_back_enabled(mut a, a.screen in [.chat, .settings, .unlock]
 		|| (a.screen == .home && a.server.id > 0))
+	// The keyboard coming up shrinks the transcript from below; keep the
+	// newest messages in view.
+	inset := bottom_inset()
+	if inset > a.bottom_inset && a.screen == .chat {
+		a.scroll_bottom = 2
+	}
+	a.bottom_inset = inset
 	b := ui2.bounds()
 	top := top_inset()
 	children := match a.screen {

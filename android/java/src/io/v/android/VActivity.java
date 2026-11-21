@@ -4,12 +4,15 @@ package im.volt.android;
 
 import android.app.NativeActivity;
 import android.content.Context;
+import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
+import android.view.WindowInsets;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
@@ -21,7 +24,10 @@ import android.window.OnBackInvokedDispatcher;
 // with an input connection. VActivity adds an invisible one and forwards what
 // the keyboard commits to the native queue. It also hands Back to the app
 // (Android 13+) while the app is not on its root screen; sokol would
-// otherwise close the activity on any Back press.
+// otherwise close the activity on any Back press. And it reports how much of
+// the window the keyboard covers: the native surface keeps its size under
+// adjustResize (sokol ignores content rect changes), so the app has to leave
+// that room at the bottom itself.
 public class VActivity extends NativeActivity {
 	static {
 		System.loadLibrary("v");
@@ -33,16 +39,50 @@ public class VActivity extends NativeActivity {
 
 	static native void nativeOnText(String text);
 	static native void nativeOnKey(int code);
+	static native void nativeOnKeyboard(int coveredPixels);
 
 	private InputView inputView;
 	private Object backCallback;
 	private boolean backEnabled;
+	private int keyboardCovered = -1;
 
 	@Override
 	protected void onCreate(Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
 		inputView = new InputView(this);
 		addContentView(inputView, new ViewGroup.LayoutParams(1, 1));
+		final View decor = getWindow().getDecorView();
+		decor.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
+			public void onGlobalLayout() {
+				reportKeyboard();
+			}
+		});
+		decor.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+			public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+				// The visible frame follows the insets once they are laid out.
+				v.post(new Runnable() {
+					public void run() {
+						reportKeyboard();
+					}
+				});
+				return v.onApplyWindowInsets(insets);
+			}
+		});
+	}
+
+	// reportKeyboard sends the height, in surface pixels, of the part of the
+	// window below what is still visible: the keyboard, when it is up.
+	void reportKeyboard() {
+		View decor = getWindow().getDecorView();
+		Rect visible = new Rect();
+		decor.getWindowVisibleDisplayFrame(visible);
+		int[] origin = new int[2];
+		decor.getLocationOnScreen(origin);
+		int covered = Math.max(0, origin[1] + decor.getHeight() - visible.bottom);
+		if (covered != keyboardCovered) {
+			keyboardCovered = covered;
+			nativeOnKeyboard(covered);
+		}
 	}
 
 	// Called from the render thread through JNI.

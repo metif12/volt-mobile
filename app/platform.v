@@ -21,6 +21,7 @@ fn C.volt_android_show_keyboard(show int)
 fn C.volt_android_set_back_enabled(enabled int)
 fn C.volt_android_take_input(buf &u8, cap int) int
 fn C.volt_android_install_wake(cb fn ())
+fn C.volt_android_keyboard_px() int
 fn C.volt_ios_observe_keyboard(cb fn ())
 fn C.volt_ios_keyboard_height() f64
 fn C.volt_ios_safe_bottom() f64
@@ -53,7 +54,8 @@ fn platform_init() {
 }
 
 // bottom_inset is the height covered at the bottom: the keyboard while it is
-// up, otherwise the home indicator. Android resizes the surface itself.
+// up, otherwise the home indicator. Android's surface keeps its full height
+// under the keyboard, so VActivity reports the covered pixels.
 fn bottom_inset() f64 {
 	$if ios {
 		kb := C.volt_ios_keyboard_height()
@@ -61,6 +63,9 @@ fn bottom_inset() f64 {
 			return kb
 		}
 		return C.volt_ios_safe_bottom()
+	} $else $if android {
+		scale := ui2.scale()
+		return if scale > 0 { f64(C.volt_android_keyboard_px()) / scale } else { 0 }
 	} $else {
 		return 0
 	}
