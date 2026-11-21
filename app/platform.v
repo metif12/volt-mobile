@@ -4,8 +4,9 @@ import os
 import ui2
 
 // Platform glue the shared screens need: where to keep the session, how much
-// of the bottom edge the keyboard or home indicator covers, and Android's
-// soft keyboard, which a NativeActivity does not get on its own.
+// of the bottom edge the keyboard or home indicator covers, Android's soft
+// keyboard, which a NativeActivity does not get on its own, and Android's
+// notifications.
 
 $if android {
 	import sokol.sapp
@@ -31,6 +32,15 @@ fn C.volt_ios_clipboard_has_image() int
 fn C.volt_ios_save_clipboard_image(path &char) int
 fn C.volt_ios_install_paste_command(cb fn ()) int
 fn C.volt_ios_take_paste() int
+fn C.volt_android_notify(chat_id int, server_id int, msg_id int, sender &char, conversation &char, text &char, time_ms i64)
+fn C.volt_android_cancel_chat_notification(chat_id int)
+fn C.volt_android_cancel_all_notifications()
+fn C.volt_android_set_connection_service(run int)
+fn C.volt_android_open_notification_settings()
+fn C.volt_android_is_foreground() int
+fn C.volt_android_take_open_chat(server_id &int) int
+fn C.volt_android_claim_socket() int
+fn C.volt_android_socket_owner() int
 
 // Codes VActivity.java queues for keys that are not text.
 const android_key_backspace = 1
@@ -218,5 +228,98 @@ fn platform_save_clipboard_image(path string) bool {
 		return C.volt_android_save_clipboard_image(&char(path.str)) != 0
 	} $else {
 		return ui2.save_clipboard_image_png(path)
+	}
+}
+
+// platform_has_notifications reports whether the platform posts message
+// notifications.
+fn platform_has_notifications() bool {
+	$if android {
+		return true
+	} $else {
+		return false
+	}
+}
+
+fn platform_notify(n MessageNotification) {
+	$if android {
+		C.volt_android_notify(n.chat_id, n.server_id, n.msg_id, &char(n.sender.str),
+			&char(n.conversation.str), &char(n.text.str), n.time_ms)
+	}
+}
+
+// platform_seen_chat removes a chat's notification once it is opened.
+fn platform_seen_chat(chat_id int) {
+	$if android {
+		C.volt_android_cancel_chat_notification(chat_id)
+	}
+}
+
+fn platform_clear_notifications() {
+	$if android {
+		C.volt_android_cancel_all_notifications()
+	}
+}
+
+// platform_stay_connected keeps the process, and so the socket, alive in the
+// background while signed in: Android's ConnectionService.
+fn platform_stay_connected(run bool) {
+	$if android {
+		C.volt_android_set_connection_service(if run { 1 } else { 0 })
+	}
+}
+
+fn platform_open_notification_settings() {
+	$if android {
+		C.volt_android_open_notification_settings()
+	}
+}
+
+// platform_foreground reports whether the app is on screen. Only Android
+// tells; elsewhere it counts as always on screen.
+fn platform_foreground() bool {
+	$if android {
+		return C.volt_android_is_foreground() != 0
+	} $else {
+		return true
+	}
+}
+
+struct OpenChatRequest {
+	chat_id   int
+	server_id int
+}
+
+// platform_take_open_chat returns the chat of a tapped notification, once.
+fn platform_take_open_chat() ?OpenChatRequest {
+	$if android {
+		mut server_id := 0
+		chat_id := C.volt_android_take_open_chat(&server_id)
+		if chat_id > 0 {
+			return OpenChatRequest{
+				chat_id:   chat_id
+				server_id: server_id
+			}
+		}
+	}
+	return none
+}
+
+// platform_claim_socket makes a new socket the process's only one. Android
+// can run main() again in a process that still has the previous program's
+// socket thread; it closes once another claims the connection.
+fn platform_claim_socket() int {
+	$if android {
+		return C.volt_android_claim_socket()
+	} $else {
+		return 0
+	}
+}
+
+fn platform_socket_owner() int {
+	$if android {
+		return C.volt_android_socket_owner()
+	} $else {
+		return 0
 	}
 }

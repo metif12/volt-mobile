@@ -142,6 +142,11 @@ mut:
 	image_workers int
 	clip_image    bool // The clipboard holds an image, as last checked.
 	clip_checked  i64  // When, in ms; checking is an IPC call on phones.
+	// Notifications
+	notifier     &Notifier = &Notifier{}
+	viewing      int             // Last told to the notifier.
+	pending_open OpenChatRequest // A tapped notification's chat, until it can open.
+	home_loaded  bool
 	// Platform
 	keyboard_field string
 	back_enabled   bool
@@ -365,6 +370,8 @@ fn unlock_with(gen int, api Api, name string, id int, enc EncryptionMe, material
 fn enter_home(mut a App) {
 	a.busy = false
 	a.status = ''
+	a.notifier.set_user(a.user_id, a.username)
+	platform_stay_connected(true)
 	if a.screen != .chat {
 		a.screen = .home
 	}
@@ -375,6 +382,11 @@ fn enter_home(mut a App) {
 fn logout(mut a App, reason string) {
 	a.session_gen++
 	clear_session()
+	a.notifier.set_user(0, '')
+	platform_stay_connected(false)
+	platform_clear_notifications()
+	a.pending_open = OpenChatRequest{}
+	a.home_loaded = false
 	a.keys.clear()
 	a.api = Api{}
 	a.private_key = RsaKey{}
@@ -425,6 +437,9 @@ fn load_home(mut a App) {
 			if a.status == 'Connecting…' {
 				a.status = ''
 			}
+			a.notifier.set_servers(a.servers)
+			a.home_loaded = true
+			try_pending_open(mut a)
 		})
 	}()
 }
@@ -445,6 +460,7 @@ fn open_server(mut a App, server ServerItem) {
 		post(gen, fn [chats, server] (mut a App) {
 			if a.server.id == server.id {
 				a.channels = chats.map(chat_item(it, !server.is_community))
+				try_pending_open(mut a)
 			}
 		})
 	}()
@@ -461,6 +477,7 @@ fn open_chat(mut a App, chat ChatItem) {
 	a.screen = .chat
 	ui2.set_text('composer', '')
 	mark_read(mut a, chat.id)
+	platform_seen_chat(chat.id)
 	gen := a.session_gen
 	c := a.crypto()
 	spawn fn [gen, c, chat] () {
@@ -584,19 +601,78 @@ fn send_current(mut a App) {
 	}()
 }
 
+// open_chat_request opens a tapped notification's chat, now or once the
+// session and its lists are ready.
+fn open_chat_request(mut a App, req OpenChatRequest) {
+	if a.screen in [.login, .unlock] {
+		return
+	}
+	a.pending_open = req
+	try_pending_open(mut a)
+}
+
+fn try_pending_open(mut a App) {
+	req := a.pending_open
+	if req.chat_id == 0 || !a.home_loaded {
+		return
+	}
+	for chat in a.dms {
+		if chat.id == req.chat_id {
+			a.pending_open = OpenChatRequest{}
+			a.tab = .direct
+			open_chat(mut a, chat)
+			return
+		}
+	}
+	if req.server_id > 0 {
+		if a.server.id == req.server_id {
+			for chat in a.channels {
+				if chat.id == req.chat_id {
+					a.pending_open = OpenChatRequest{}
+					a.tab = .servers
+					open_chat(mut a, chat)
+					return
+				}
+			}
+			if a.channels.len == 0 {
+				return // Still loading.
+			}
+		} else {
+			for server in a.servers {
+				if server.id == req.server_id {
+					a.tab = .servers
+					if a.screen == .chat {
+						a.screen = .home
+					}
+					open_server(mut a, server)
+					return
+				}
+			}
+		}
+	}
+	// Gone, or no longer ours.
+	a.pending_open = OpenChatRequest{}
+}
+
 // ── Live updates ──────────────────────────────────────────────────
 
 fn start_socket(mut a App) {
 	gen := a.session_gen
 	c := a.crypto()
 	token := a.api.token
-	spawn fn [gen, c, token] () {
-		run_socket(token, fn [gen] () bool {
-			return app().session_gen == gen
-		}, fn [gen, c] (frame string) {
+	notifier := a.notifier
+	owner := platform_claim_socket()
+	spawn fn [gen, c, token, notifier, owner] () {
+		run_socket(token, fn [gen, owner] () bool {
+			return app().session_gen == gen && platform_socket_owner() == owner
+		}, fn [gen, c, notifier] (frame string) {
 			raw := parse_live_message(frame) or { return }
 			mut cr := c
 			msg := cr.decrypt_item(raw, mut map[string]bool{})
+			mut n := notifier
+			if note := n.notification(raw, msg, platform_foreground()) {
+				platform_notify(note)
+			}
 			post(gen, fn [msg] (mut a App) {
 				add_live_message(mut a, msg)
 			})

@@ -36,6 +36,14 @@ fn build() ui2.Element {
 			paste_image(mut a)
 		}
 	}
+	if req := platform_take_open_chat() {
+		open_chat_request(mut a, req)
+	}
+	viewing := viewing_for(a)
+	if viewing != a.viewing {
+		a.viewing = viewing
+		a.notifier.set_viewing(viewing)
+	}
 	platform_set_back_enabled(mut a, a.screen in [.chat, .settings, .unlock]
 		|| (a.screen == .home && a.server.id > 0))
 	// The keyboard coming up shrinks the transcript from below; keep the
@@ -150,6 +158,9 @@ fn on_event(id string) {
 		}
 		'paste_image' {
 			paste_image(mut a)
+		}
+		'notification_settings' {
+			platform_open_notification_settings()
 		}
 		else {
 			if id.starts_with('chat:') {

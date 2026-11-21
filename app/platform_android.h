@@ -5,12 +5,19 @@
 // that takes the queue. Byte 1 is backspace, byte 2 is enter,
 // byte 3 is Back (Android 13+, while the app has asked to handle it) and
 // byte 4 is Ctrl+V with an image on the clipboard.
+//
+// It also carries notifications: VActivity's static methods post them, called
+// from any thread (the socket's included) through a class reference kept
+// since nativeInit. State here is plain C statics, which outlive the V
+// program: Android can run main() again in the same process when it recreates
+// the activity, while ConnectionService kept the process alive.
 #ifndef VOLT_PLATFORM_ANDROID_H
 #define VOLT_PLATFORM_ANDROID_H
 
 #include <fcntl.h>
 #include <jni.h>
 #include <pthread.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <android/looper.h>
@@ -244,6 +251,217 @@ static int volt_android_save_clipboard_image(const char *path) {
 	(*env)->DeleteLocalRef(env, cls);
 	volt_android_release_env(env, activity, attached);
 	return result ? 1 : 0;
+}
+
+// ── Notifications ─────────────────────────────────────────────────
+
+static JavaVM *volt_vm = NULL;
+static jclass volt_activity_class = NULL;
+static volatile int volt_foreground = 0;
+static pthread_mutex_t volt_open_mutex = PTHREAD_MUTEX_INITIALIZER;
+static int volt_open_chat_id = 0;
+static int volt_open_server_id = 0;
+static pthread_mutex_t volt_socket_mutex = PTHREAD_MUTEX_INITIALIZER;
+static int volt_socket_owner = 0;
+
+JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeInit(JNIEnv *env, jclass cls) {
+	if (volt_activity_class == NULL) {
+		(*env)->GetJavaVM(env, &volt_vm);
+		volt_activity_class = (jclass)(*env)->NewGlobalRef(env, cls);
+	}
+}
+
+JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeOnForeground(JNIEnv *env, jclass cls,
+		jboolean foreground) {
+	(void)env;
+	(void)cls;
+	volt_foreground = foreground ? 1 : 0;
+	volt_wake();
+}
+
+JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeOnOpenChat(JNIEnv *env, jclass cls,
+		jint chat_id, jint server_id) {
+	(void)env;
+	(void)cls;
+	pthread_mutex_lock(&volt_open_mutex);
+	volt_open_chat_id = (int)chat_id;
+	volt_open_server_id = (int)server_id;
+	pthread_mutex_unlock(&volt_open_mutex);
+	volt_wake();
+}
+
+static int volt_android_is_foreground(void) {
+	return volt_foreground;
+}
+
+// volt_android_take_open_chat returns the chat of a tapped notification, once,
+// or 0.
+static int volt_android_take_open_chat(int *server_id) {
+	pthread_mutex_lock(&volt_open_mutex);
+	int chat_id = volt_open_chat_id;
+	*server_id = volt_open_server_id;
+	volt_open_chat_id = 0;
+	volt_open_server_id = 0;
+	pthread_mutex_unlock(&volt_open_mutex);
+	return chat_id;
+}
+
+// volt_android_claim_socket makes the caller's socket the process's only
+// one; a socket whose number is no longer the owner's closes.
+static int volt_android_claim_socket(void) {
+	pthread_mutex_lock(&volt_socket_mutex);
+	int owner = ++volt_socket_owner;
+	pthread_mutex_unlock(&volt_socket_mutex);
+	return owner;
+}
+
+static int volt_android_socket_owner(void) {
+	pthread_mutex_lock(&volt_socket_mutex);
+	int owner = volt_socket_owner;
+	pthread_mutex_unlock(&volt_socket_mutex);
+	return owner;
+}
+
+// volt_static_env returns a JNI environment for the calling thread, attaching
+// it if needed; *attached says whether to detach afterwards.
+static JNIEnv *volt_static_env(int *attached) {
+	*attached = 0;
+	if (volt_vm == NULL || volt_activity_class == NULL) {
+		return NULL;
+	}
+	JNIEnv *env = NULL;
+	if ((*volt_vm)->GetEnv(volt_vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) {
+		if ((*volt_vm)->AttachCurrentThread(volt_vm, &env, NULL) != JNI_OK) {
+			return NULL;
+		}
+		*attached = 1;
+	}
+	return env;
+}
+
+static void volt_static_release(JNIEnv *env, int attached) {
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionClear(env);
+	}
+	if (attached) {
+		(*volt_vm)->DetachCurrentThread(volt_vm);
+	}
+}
+
+// volt_jstring makes a Java string from UTF-8 through UTF-16: NewStringUTF
+// takes modified UTF-8, which has no four-byte sequences (emoji).
+static jstring volt_jstring(JNIEnv *env, const char *utf8) {
+	const unsigned char *s = (const unsigned char *)utf8;
+	size_t len = strlen(utf8);
+	jchar *buf = (jchar *)malloc((len + 1) * sizeof(jchar));
+	if (buf == NULL) {
+		return NULL;
+	}
+	size_t n = 0;
+	size_t i = 0;
+	while (i < len) {
+		unsigned int c = s[i];
+		unsigned int cp = 0xfffd;
+		size_t extra = 0;
+		if (c < 0x80) {
+			cp = c;
+		} else if ((c & 0xe0) == 0xc0) {
+			cp = c & 0x1f;
+			extra = 1;
+		} else if ((c & 0xf0) == 0xe0) {
+			cp = c & 0x0f;
+			extra = 2;
+		} else if ((c & 0xf8) == 0xf0) {
+			cp = c & 0x07;
+			extra = 3;
+		}
+		i++;
+		size_t k = 0;
+		while (k < extra && i < len && (s[i] & 0xc0) == 0x80) {
+			cp = (cp << 6) | (s[i] & 0x3f);
+			i++;
+			k++;
+		}
+		if (k < extra || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) {
+			cp = 0xfffd;
+		}
+		if (cp >= 0x10000) {
+			cp -= 0x10000;
+			buf[n++] = (jchar)(0xd800 + (cp >> 10));
+			buf[n++] = (jchar)(0xdc00 + (cp & 0x3ff));
+		} else {
+			buf[n++] = (jchar)cp;
+		}
+	}
+	jstring out = (*env)->NewString(env, buf, (jsize)n);
+	free(buf);
+	return out;
+}
+
+static void volt_android_notify(int chat_id, int server_id, int msg_id, const char *sender,
+		const char *conversation, const char *text, long long time_ms) {
+	int attached = 0;
+	JNIEnv *env = volt_static_env(&attached);
+	if (env == NULL) {
+		return;
+	}
+	jmethodID method = (*env)->GetStaticMethodID(env, volt_activity_class, "notifyMessage",
+		"(IIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;J)V");
+	jstring jsender = volt_jstring(env, sender);
+	jstring jconversation = volt_jstring(env, conversation);
+	jstring jtext = volt_jstring(env, text);
+	if (method != NULL && jsender != NULL && jconversation != NULL && jtext != NULL) {
+		(*env)->CallStaticVoidMethod(env, volt_activity_class, method, (jint)chat_id,
+			(jint)server_id, (jint)msg_id, jsender, jconversation, jtext, (jlong)time_ms);
+	}
+	if (jsender != NULL) {
+		(*env)->DeleteLocalRef(env, jsender);
+	}
+	if (jconversation != NULL) {
+		(*env)->DeleteLocalRef(env, jconversation);
+	}
+	if (jtext != NULL) {
+		(*env)->DeleteLocalRef(env, jtext);
+	}
+	volt_static_release(env, attached);
+}
+
+// volt_static_call calls a static VActivity method taking one int ("(I)V"),
+// one boolean ("(Z)V") or nothing ("()V").
+static void volt_static_call(const char *name, const char *sig, int value) {
+	int attached = 0;
+	JNIEnv *env = volt_static_env(&attached);
+	if (env == NULL) {
+		return;
+	}
+	jmethodID method = (*env)->GetStaticMethodID(env, volt_activity_class, name, sig);
+	if (method != NULL) {
+		if (strcmp(sig, "(I)V") == 0) {
+			(*env)->CallStaticVoidMethod(env, volt_activity_class, method, (jint)value);
+		} else if (strcmp(sig, "(Z)V") == 0) {
+			(*env)->CallStaticVoidMethod(env, volt_activity_class, method,
+				value ? JNI_TRUE : JNI_FALSE);
+		} else {
+			(*env)->CallStaticVoidMethod(env, volt_activity_class, method);
+		}
+	}
+	volt_static_release(env, attached);
+}
+
+static void volt_android_cancel_chat_notification(int chat_id) {
+	volt_static_call("cancelChatNotification", "(I)V", chat_id);
+}
+
+static void volt_android_cancel_all_notifications(void) {
+	volt_static_call("cancelAllNotifications", "()V", 0);
+}
+
+static void volt_android_set_connection_service(int run) {
+	volt_static_call("setConnectionService", "(Z)V", run);
+}
+
+static void volt_android_open_notification_settings(void) {
+	volt_static_call("openNotificationSettings", "()V", 0);
 }
 
 static void volt_android_show_keyboard(int show) {

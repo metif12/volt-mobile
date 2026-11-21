@@ -2,15 +2,26 @@
 // is Volt's). See mobile/app/platform_android.h for the native side.
 package im.volt.android;
 
+import android.Manifest;
 import android.app.NativeActivity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
 import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.IBinder;
+import android.provider.Settings;
 import android.text.InputType;
 import android.view.KeyEvent;
 import android.view.View;
@@ -26,6 +37,8 @@ import android.window.OnBackInvokedDispatcher;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.HashMap;
 
 // NativeActivity has no text input of its own: the IME needs a focused view
 // with an input connection. VActivity adds an invisible one and forwards what
@@ -34,8 +47,10 @@ import java.io.OutputStream;
 // otherwise close the activity on any Back press. And it reports how much of
 // the window the keyboard covers: the native surface keeps its size under
 // adjustResize (sokol ignores content rect changes), so the app has to leave
-// that room at the bottom itself. Finally, it reads images from the clipboard,
-// which the app pastes into chats.
+// that room at the bottom itself. It reads images from the clipboard, which
+// the app pastes into chats. Finally, it posts message notifications and runs
+// ConnectionService, which keeps the process, and with it the app's
+// WebSocket, alive in the background.
 public class VActivity extends NativeActivity {
 	static {
 		System.loadLibrary("v");
@@ -51,6 +66,27 @@ public class VActivity extends NativeActivity {
 	static native void nativeOnText(String text);
 	static native void nativeOnKey(int code);
 	static native void nativeOnKeyboard(int coveredPixels);
+	static native void nativeInit();
+	static native void nativeOnForeground(boolean foreground);
+	static native void nativeOnOpenChat(int chatId, int serverId);
+
+	static final String CHANNEL_MESSAGES = "messages";
+	static final String CHANNEL_CONNECTION = "connection";
+	static final String EXTRA_CHAT_ID = "im.volt.android.chat_id";
+	static final String EXTRA_SERVER_ID = "im.volt.android.server_id";
+	static final String NOTIFICATION_TAG = "chat";
+	static final int CONNECTION_NOTIFICATION_ID = 1;
+	// Lines a chat's notification shows, newest last.
+	static final int NOTIFICATION_LINES = 6;
+
+	// The application context, for calls from native threads that may run
+	// while no activity exists.
+	static Context appContext;
+	// Per chat: the newest message notified, so a message that arrives twice
+	// (from two sockets while a new activity takes over) alerts once.
+	static final HashMap<Integer, Integer> notifiedIds = new HashMap<Integer, Integer>();
+	// Per chat: the lines its notification shows.
+	static final HashMap<Integer, ArrayList<String[]>> notifiedLines = new HashMap<Integer, ArrayList<String[]>>();
 
 	private InputView inputView;
 	private Object backCallback;
@@ -61,6 +97,14 @@ public class VActivity extends NativeActivity {
 	@Override
 	protected void onCreate(Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
+		appContext = getApplicationContext();
+		nativeInit();
+		createChannels(this);
+		if (Build.VERSION.SDK_INT >= 33
+				&& checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+			requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 1);
+		}
+		openChatFrom(getIntent());
 		// Got on the UI thread: the render thread has no Java looper.
 		clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
 		inputView = new InputView(this);
@@ -82,6 +126,243 @@ public class VActivity extends NativeActivity {
 				return v.onApplyWindowInsets(insets);
 			}
 		});
+	}
+
+	@Override
+	protected void onNewIntent(Intent intent) {
+		super.onNewIntent(intent);
+		setIntent(intent);
+		openChatFrom(intent);
+	}
+
+	@Override
+	protected void onResume() {
+		super.onResume();
+		nativeOnForeground(true);
+	}
+
+	@Override
+	protected void onPause() {
+		nativeOnForeground(false);
+		super.onPause();
+	}
+
+	// openChatFrom hands a tapped notification's chat to the app.
+	void openChatFrom(Intent intent) {
+		if (intent == null) {
+			return;
+		}
+		int chatId = intent.getIntExtra(EXTRA_CHAT_ID, 0);
+		if (chatId > 0) {
+			nativeOnOpenChat(chatId, intent.getIntExtra(EXTRA_SERVER_ID, 0));
+			// Handled once, not again when the activity is recreated.
+			intent.removeExtra(EXTRA_CHAT_ID);
+		}
+	}
+
+	static void createChannels(Context ctx) {
+		if (Build.VERSION.SDK_INT < 26) {
+			return;
+		}
+		NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+		NotificationChannel messages = new NotificationChannel(CHANNEL_MESSAGES, "Messages",
+			NotificationManager.IMPORTANCE_HIGH);
+		messages.setDescription("New direct messages, group chat messages and mentions");
+		nm.createNotificationChannel(messages);
+		NotificationChannel connection = new NotificationChannel(CHANNEL_CONNECTION, "Background connection",
+			NotificationManager.IMPORTANCE_MIN);
+		connection.setDescription("Shown while Volt stays connected to receive messages. It can be turned off here.");
+		connection.setShowBadge(false);
+		nm.createNotificationChannel(connection);
+	}
+
+	static Notification.Builder builder(Context ctx, String channel) {
+		if (Build.VERSION.SDK_INT >= 26) {
+			return new Notification.Builder(ctx, channel);
+		}
+		return new Notification.Builder(ctx);
+	}
+
+	static PendingIntent openIntent(Context ctx, int chatId, int serverId) {
+		Intent intent = new Intent(ctx, VActivity.class);
+		intent.setAction(Intent.ACTION_MAIN);
+		intent.addCategory(Intent.CATEGORY_LAUNCHER);
+		intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+		if (chatId > 0) {
+			// A distinct action per chat keeps their PendingIntents apart.
+			intent.setAction("im.volt.android.OPEN_CHAT." + chatId);
+			intent.putExtra(EXTRA_CHAT_ID, chatId);
+			intent.putExtra(EXTRA_SERVER_ID, serverId);
+		}
+		return PendingIntent.getActivity(ctx, chatId, intent,
+			PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+	}
+
+	// Called from the app's socket thread through JNI: adds a message to its
+	// chat's notification. conversation is empty for direct messages and
+	// names the group or channel otherwise.
+	static void notifyMessage(int chatId, int serverId, int msgId, String sender, String conversation,
+			String text, long timeMs) {
+		Context ctx = appContext;
+		if (ctx == null) {
+			return;
+		}
+		ArrayList<String[]> lines;
+		synchronized (notifiedIds) {
+			Integer last = notifiedIds.get(chatId);
+			if (last != null && last >= msgId) {
+				return;
+			}
+			notifiedIds.put(chatId, msgId);
+			lines = notifiedLines.get(chatId);
+			if (lines == null) {
+				lines = new ArrayList<String[]>();
+				notifiedLines.put(chatId, lines);
+			}
+			lines.add(new String[] {sender, text, Long.toString(timeMs)});
+			while (lines.size() > NOTIFICATION_LINES) {
+				lines.remove(0);
+			}
+			lines = new ArrayList<String[]>(lines);
+		}
+		try {
+			Notification.MessagingStyle style = new Notification.MessagingStyle("You");
+			if (!conversation.isEmpty()) {
+				style.setConversationTitle(conversation);
+				if (Build.VERSION.SDK_INT >= 28) {
+					style.setGroupConversation(true);
+				}
+			}
+			for (String[] line : lines) {
+				style.addMessage(line[1], Long.parseLong(line[2]), line[0]);
+			}
+			Notification.Builder b = builder(ctx, CHANNEL_MESSAGES)
+				.setSmallIcon(R.drawable.ic_notification)
+				.setColor(0xff06a7ff)
+				.setContentTitle(conversation.isEmpty() ? sender : conversation)
+				.setContentText(conversation.isEmpty() ? text : sender + ": " + text)
+				.setStyle(style)
+				.setWhen(timeMs)
+				.setShowWhen(true)
+				.setAutoCancel(true)
+				.setCategory(Notification.CATEGORY_MESSAGE)
+				.setContentIntent(openIntent(ctx, chatId, serverId));
+			if (Build.VERSION.SDK_INT < 26) {
+				b.setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL);
+			}
+			NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+			nm.notify(NOTIFICATION_TAG, chatId, b.build());
+		} catch (Exception e) {
+			// No permission, or the system refused: the message is still in the app.
+		}
+	}
+
+	// Called from the render thread through JNI when a chat is opened: its
+	// messages have been seen.
+	static void cancelChatNotification(int chatId) {
+		Context ctx = appContext;
+		if (ctx == null) {
+			return;
+		}
+		synchronized (notifiedIds) {
+			notifiedLines.remove(chatId);
+		}
+		NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+		nm.cancel(NOTIFICATION_TAG, chatId);
+	}
+
+	// Called from the render thread through JNI on sign out: no notification
+	// of the old account stays behind.
+	static void cancelAllNotifications() {
+		Context ctx = appContext;
+		if (ctx == null) {
+			return;
+		}
+		synchronized (notifiedIds) {
+			notifiedIds.clear();
+			notifiedLines.clear();
+		}
+		NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+		nm.cancelAll();
+	}
+
+	// Called from the render thread through JNI: runs ConnectionService
+	// while signed in. It starts while the app is in the foreground, which
+	// Android 12+ requires of foreground services.
+	static void setConnectionService(boolean run) {
+		Context ctx = appContext;
+		if (ctx == null) {
+			return;
+		}
+		Intent intent = new Intent(ctx, ConnectionService.class);
+		try {
+			if (!run) {
+				ctx.stopService(intent);
+			} else if (Build.VERSION.SDK_INT >= 26) {
+				ctx.startForegroundService(intent);
+			} else {
+				ctx.startService(intent);
+			}
+		} catch (Exception e) {
+			// Not allowed right now; the app works while open regardless.
+		}
+	}
+
+	// Called from the render thread through JNI.
+	static void openNotificationSettings() {
+		Context ctx = appContext;
+		if (ctx == null) {
+			return;
+		}
+		Intent intent;
+		if (Build.VERSION.SDK_INT >= 26) {
+			intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+			intent.putExtra(Settings.EXTRA_APP_PACKAGE, ctx.getPackageName());
+		} else {
+			intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+				Uri.parse("package:" + ctx.getPackageName()));
+		}
+		intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+		try {
+			ctx.startActivity(intent);
+		} catch (Exception e) {
+		}
+	}
+
+	// ConnectionService does no work of its own: as a foreground service it
+	// keeps the process, where the app's socket thread runs, from being
+	// stopped once the app is in the background or its window is closed. It
+	// is not sticky: a process Android does kill restarts without the app,
+	// and so without a socket, until Volt is opened again.
+	public static class ConnectionService extends Service {
+		@Override
+		public int onStartCommand(Intent intent, int flags, int startId) {
+			Notification n = builder(this, CHANNEL_CONNECTION)
+				.setSmallIcon(R.drawable.ic_notification)
+				.setContentTitle("Volt")
+				.setContentText("Connected to receive new messages")
+				.setOngoing(true)
+				.setShowWhen(false)
+				.setPriority(Notification.PRIORITY_MIN)
+				.setContentIntent(openIntent(this, 0, 0))
+				.build();
+			try {
+				if (Build.VERSION.SDK_INT >= 34) {
+					startForeground(CONNECTION_NOTIFICATION_ID, n,
+						ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING);
+				} else {
+					startForeground(CONNECTION_NOTIFICATION_ID, n);
+				}
+			} catch (Exception e) {
+				stopSelf();
+			}
+			return START_NOT_STICKY;
+		}
+
+		@Override
+		public IBinder onBind(Intent intent) {
+			return null;
+		}
 	}
 
 	// reportKeyboard sends the height, in surface pixels, of the part of the
