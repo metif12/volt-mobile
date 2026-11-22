@@ -508,11 +508,25 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		if row.starts_group {
 			top_y := y - 22
 			children << avatar(m.user, pad, top_y + 2, 36, false)
-			name_w := ui2.measure_text_width(m.user, style(0, 15, true)) + 4
-			children << label(m.user, ui2.rect(msg_x, top_y, name_w, 20), style(username_color(m.user),
-				15, true))
-			children << label(clock_time(m.time), ui2.rect(msg_x + name_w + 6, top_y + 2, 120,
-				18), style(c_dim, 12, false))
+			name_style := style(username_color(m.user), 15, true)
+			timestamp := clock_time(m.time)
+			$if android {
+				time_style := ui2.TextStyle{
+					color: c_dim
+					size:  12
+					align: .right
+				}
+				time_w := ui2.measure_text_width(timestamp, time_style) + 4
+				time_x := msg_x + width - time_w
+				children << label(m.user, ui2.rect(msg_x, top_y, width - time_w - 6, 20),
+					name_style)
+				children << label(timestamp, ui2.rect(time_x, top_y + 2, time_w, 18), time_style)
+			} $else {
+				name_w := ui2.measure_text_width(m.user, name_style) + 4
+				children << label(m.user, ui2.rect(msg_x, top_y, name_w, 20), name_style)
+				children << label(timestamp, ui2.rect(msg_x + name_w + 6, top_y + 2, 120, 18),
+					style(c_dim, 12, false))
+			}
 		}
 		if row.image_h > 0 {
 			children << image_message(mut a, m, ui2.rect(msg_x, ty, row.image_w, row.image_h))
