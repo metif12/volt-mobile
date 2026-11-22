@@ -120,7 +120,7 @@ fn test_layout_aligns_outgoing_text_and_images_until_left_alignment_is_enabled()
 	assert layout.rows[3].body_w < width
 	layout.update(msgs, width, true)
 	assert layout.rows.all(!it.right_aligned)
-	assert layout.rows[1].body_w == width - reply_action_w
+	assert layout.rows[1].body_w == width - reply_action_w - reaction_action_w
 	assert layout.rows[3].body_w == width
 	layout.update(msgs, width, false)
 	assert layout.rows[1].right_aligned

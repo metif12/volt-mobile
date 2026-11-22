@@ -92,6 +92,13 @@ struct ApiMsg {
 	reply_to_id int
 	revision    int
 	is_deleted  bool
+	reactions   []ApiReaction
+}
+
+struct ApiReaction {
+	name     string
+	count    int
+	user_ids []int
 }
 
 struct ApiMessageChange {
@@ -213,6 +220,11 @@ fn (api Api) messages(chat_id int, before int) ![]ApiMsg {
 
 fn (api Api) reply_source(chat_id int, message_id int) !ApiMsg {
 	return api.get[ApiMsg]('/chats/${chat_id}/messages/${message_id}?include_deleted=true')
+}
+
+fn (api Api) toggle_reaction(chat_id int, message_id int, emoji string) !ApiMsg {
+	return api.post[ApiMsg]('/chats/${chat_id}/messages/${message_id}/reactions',
+		json2.encode({'emoji': emoji}))
 }
 
 fn (api Api) reads(chat_id int) ![]ApiRead {

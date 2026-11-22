@@ -423,6 +423,7 @@ struct MsgRow {
 	lines         []string
 	image_w       f64 // An image message's box; 0 for text.
 	image_h       f64
+	reactions     []ui2.Rect
 }
 
 struct TranscriptLayout {
@@ -469,14 +470,16 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 			y += 14
 		}
 		y += if starts_group { 22.0 } else { 2.0 }
-		body_width := if m.id > 0 { width - reply_action_w } else { width }
+		body_width := if m.id > 0 { width - reply_action_w - reaction_action_w } else { width }
 		own := m.state != .received
 		right_aligned := own && !messages_left
 		quote_space := if m.reply_to_id > 0 { reply_quote_h + reply_gap } else { 0.0 }
+		reactions := reaction_frames(m.reactions, width, right_aligned)
+		reaction_space := if reactions.len > 0 { reactions.last().y + reaction_chip_h } else { 0.0 }
 		if m.file.shows_inline() {
 			image_width := if right_aligned { body_width - status_w } else { width }
 			w, h := image_display_size(m.file.width, m.file.height, image_width)
-			end := y + h + 4 + quote_space
+			end := y + h + 4 + quote_space + reaction_space
 			layout.rows << MsgRow{
 				y:             y
 				end:           end
@@ -485,6 +488,7 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 				body_w:        if right_aligned { w + status_w } else { body_width }
 				image_w:       w
 				image_h:       h
+				reactions:     reactions
 			}
 			y = end
 			continue
@@ -502,7 +506,8 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 			fitted_width = math.min(body_width, math.ceil(line_width) + non_text_width + 2)
 		}
 		body_line_h := if m.reply_to_id > 0 { reply_line_h } else { line_h }
-		end := y + body_line_h * f64(if lines.len > 0 { lines.len } else { 1 }) + quote_space
+		end := y + body_line_h * f64(if lines.len > 0 { lines.len } else { 1 }) + quote_space +
+			reaction_space
 		layout.rows << MsgRow{
 			y:             y
 			end:           end
@@ -510,6 +515,7 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 			right_aligned: right_aligned
 			body_w:        fitted_width
 			lines:         lines
+			reactions:    reactions
 		}
 		y = end
 	}
@@ -686,6 +692,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		right_edge := b.width - msg_x
 		body_x := if row.right_aligned { right_edge - row.body_w } else { msg_x }
 		reply_x := if row.right_aligned { body_x - reply_action_w } else { body_x + row.body_w }
+		reaction_x := if row.right_aligned { reply_x - reaction_action_w } else { reply_x + reply_action_w }
 		body_line_h := if m.reply_to_id > 0 { reply_line_h } else { line_h }
 		if row.starts_group {
 			top_y := y - 22
@@ -719,12 +726,21 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 				}
 			}
 		}
+		mut body_end := row.end + offset
+		if row.reactions.len > 0 {
+			body_end -= row.reactions.last().y + reaction_chip_h
+			chips_x := if row.right_aligned { right_edge - width } else { msg_x }
+			for j, frame in row.reactions {
+				children << reaction_chip(m, m.reactions[j], a.user_id,
+					ui2.rect(chips_x + frame.x, body_end + frame.y, frame.width, frame.height))
+			}
+		}
 		if m.reply_to_id > 0 {
 			key := if m.id > 0 { m.id.str() } else { m.client_id }
 			quote_w := math.min(reply_quote_max_w, width)
 			quote_x := if row.right_aligned { right_edge - quote_w } else { msg_x }
 			children << reply_quote('quote:${key}', reply_source(a, m.reply_to_id), quote_x,
-				row.end + offset - reply_quote_h, quote_w)
+				body_end - reply_quote_h, quote_w)
 		}
 		if row.image_h > 0 {
 			$if android {
@@ -737,6 +753,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 			children << image_message(mut a, m, ui2.rect(body_x, ty, row.image_w, row.image_h))
 			if m.id > 0 {
 				children << reply_action(m.id, reply_x, y, !row.right_aligned && row.image_w > row.body_w)
+				children << reaction_action(m.id, reaction_x, y, !row.right_aligned && row.image_w > row.body_w + reply_action_w)
 			}
 			if m.state != .received {
 				status_x := body_x + row.image_w + if row.right_aligned { 0.0 } else { 4.0 }
@@ -747,6 +764,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		}
 		if m.id > 0 {
 			children << reply_action(m.id, reply_x, y, false)
+			children << reaction_action(m.id, reaction_x, y, false)
 		}
 		h := body_line_h * f64(if row.lines.len > 0 { row.lines.len } else { 1 })
 		inset := if row.right_aligned { outgoing_pad } else { 0.0 }

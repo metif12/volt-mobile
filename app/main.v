@@ -32,14 +32,14 @@ fn build() ui2.Element {
 	drain_inbox(mut a)
 	voice_media_events(mut a)
 	if input := platform_frame(mut a) {
-		if a.call.phase == .idle && a.call_notice == '' && a.image_viewer.path == ''
+		if a.call.phase == .idle && a.call_notice == '' && a.image_viewer.path == '' && a.reaction_target == 0
 			&& apply_android_input(a.keyboard_field, input) {
 			submit_field(mut a, a.keyboard_field)
 		}
 		if input.back {
 			go_back(mut a)
 		}
-		if input.paste && a.screen == .chat && a.image_viewer.path == '' && a.call.phase == .idle
+		if input.paste && a.screen == .chat && a.image_viewer.path == '' && a.reaction_target == 0 && a.call.phase == .idle
 			&& a.call_notice == '' {
 			paste_image(mut a)
 		}
@@ -85,6 +85,9 @@ fn build() ui2.Element {
 	if a.image_viewer.path != '' {
 		children << image_viewer(a.image_viewer, b, top)
 	}
+	if a.reaction_target > 0 {
+		children << reaction_picker(b, a.bottom_inset)
+	}
 	if a.call.phase != .idle || a.call_notice != '' {
 		children << voice_call_view(a.call, a.call_notice, b)
 	}
@@ -113,6 +116,10 @@ fn go_back(mut a App) {
 		a.image_viewer = ImageViewer{}
 		return
 	}
+	if a.reaction_target > 0 {
+		a.reaction_target = 0
+		return
+	}
 	match a.screen {
 		.chat, .settings {
 			ui2.dismiss_keyboard()
@@ -138,10 +145,18 @@ fn go_back(mut a App) {
 // (platform_ios.h), and Android's keyboard goes through VActivity.
 fn on_key_event(event ui2.KeyEvent) {
 	$if !ios {
+		mut a := app()
+		if a.reaction_target > 0 {
+			if event.code == .escape {
+				go_back(mut a)
+				ui2.consume_key()
+				ui2.refresh()
+			}
+			return
+		}
 		if event.code != .v || !(event.cmd || event.ctrl) || event.shift || event.alt {
 			return
 		}
-		mut a := app()
 		if a.screen != .chat || a.image_viewer.path != '' || !platform_clipboard_has_image() {
 			return
 		}
@@ -163,6 +178,16 @@ fn on_event(id string) {
 			go_back(mut a)
 			ui2.refresh()
 		}
+		return
+	}
+	if a.reaction_target > 0 {
+		if id.starts_with('reaction_choice:') {
+			toggle_reaction(mut a, a.reaction_target, id.all_after(':'))
+			a.reaction_target = 0
+		} else if id == 'close_reaction_picker' || id == 'back' {
+			a.reaction_target = 0
+		}
+		ui2.refresh()
 		return
 	}
 	match id {
@@ -255,6 +280,11 @@ fn on_event(id string) {
 				resend(mut a, id.all_after(':'))
 			} else if id.starts_with('reply:') {
 				begin_reply(mut a, id.all_after(':').int())
+			} else if id.starts_with('reaction_picker:') {
+				begin_reaction(mut a, id.all_after(':').int())
+			} else if id.starts_with('reaction:') {
+				target := id.all_after(':')
+				toggle_reaction(mut a, target.all_before(':').int(), target.all_after(':'))
 			} else if id.starts_with('image_open:') {
 				open_image(mut a, id.all_after(':'))
 			} else if id.starts_with('image_retry:') {

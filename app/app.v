@@ -79,6 +79,7 @@ struct MsgItem {
 	reply_to_id int
 	revision    int
 	is_deleted  bool
+	reactions   []ApiReaction
 }
 
 // Outgoing is a message typed here that the server has not confirmed.
@@ -175,6 +176,8 @@ mut:
 	reply_to_id   int
 	reply_sources map[int]MsgItem
 	reply_scope   int
+	reaction_target int
+	pending_reactions map[string]bool
 	has_more      bool
 	loading_older bool
 	sending       int
@@ -498,6 +501,8 @@ fn logout(mut a App, reason string) {
 	a.msgs = []
 	a.reply_to_id = 0
 	a.reply_sources.clear()
+	a.reaction_target = 0
+	a.pending_reactions.clear()
 	a.transcript_layout = TranscriptLayout{}
 	a.sending = 0
 	a.outbox = []
@@ -577,6 +582,7 @@ fn open_chat(mut a App, chat ChatItem) {
 	a.chat = chat
 	a.reply_to_id = 0
 	a.reply_sources.clear()
+	a.reaction_target = 0
 	a.reply_scope++
 	// Messages still being sent stay at the end of the transcript.
 	a.msgs = a.outbox.filter(it.chat.id == chat.id).map(it.item)
@@ -1160,6 +1166,7 @@ fn msg_item(m ApiMsg, text string) MsgItem {
 		reply_to_id: m.reply_to_id
 		revision:    m.revision
 		is_deleted:  m.is_deleted
+		reactions:   m.reactions
 	}
 }
 

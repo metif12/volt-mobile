@@ -98,6 +98,9 @@ fn apply_message_change(mut a App, msg MsgItem) {
 		if a.reply_to_id == msg.id {
 			a.reply_to_id = 0
 		}
+		if a.reaction_target == msg.id {
+			a.reaction_target = 0
+		}
 		if loaded {
 			a.msgs.delete(i)
 			a.transcript_layout.invalidate_from(i)
