@@ -28,6 +28,7 @@ struct ChatItem {
 	last_msg_time     int
 	is_partner_online bool
 	bridged           bool
+	can_call          bool
 	// DMs and group chats, where pasted images disappear from the server once
 	// every member has a copy. Community channels have no fixed audience.
 	private bool
@@ -42,6 +43,7 @@ fn chat_item(c ApiChat, private bool) ChatItem {
 		last_msg_time:     c.last_msg_time
 		is_partner_online: c.is_partner_online
 		bridged:           c.discord_bridge_id != '' || c.tg_bridge_id != ''
+		can_call:          c.user1_id > 0 && c.user2_id > 0 && c.user1_id != c.user2_id
 		private:           private
 	}
 }
@@ -170,6 +172,9 @@ mut:
 	clip_image    bool // The clipboard holds an image, as last checked.
 	clip_checked  i64  // When, in ms; checking is an IPC call on phones.
 	photo_pick    PhotoPick
+	call            VoiceCall
+	call_generation int
+	call_notice     string
 	// Notifications
 	notifier     &Notifier = &Notifier{}
 	viewing      int             // Last told to the notifier.
@@ -408,6 +413,8 @@ fn enter_home(mut a App) {
 }
 
 fn logout(mut a App, reason string) {
+	finish_voice_call(mut a, '', voice_exit_signal(a.call.phase))
+	a.call_notice = ''
 	a.session_gen++
 	clear_session()
 	a.notifier.set_user(0, '')
@@ -852,6 +859,14 @@ fn start_socket(mut a App) {
 		}, fn [gen] () {
 			post(gen, refresh_read_receipts)
 		}, fn [gen, c, notifier] (frame string) {
+			$if android {
+				if signal := parse_voice_signal(frame) {
+					post(gen, fn [signal] (mut a App) {
+						receive_voice_signal(mut a, signal)
+					})
+					return
+				}
+			}
 			if ev := parse_read_event(frame) {
 				post(gen, fn [ev] (mut a App) {
 					apply_read_event(mut a, ev)

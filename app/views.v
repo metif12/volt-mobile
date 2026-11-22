@@ -527,7 +527,15 @@ fn transcript_height(msgs []MsgItem, width f64) f64 {
 fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	mut out := []ui2.Element{}
 	title := if a.chat.server_id > 0 { '# ${a.chat.name}' } else { a.chat.name }
-	out << header(b.width, top, title, 'back', '‹ Back', '', '')
+	$if android {
+		out << header(b.width, top, title, 'back', '‹ Back', if a.chat.can_call {
+			'call_start'
+		} else {
+			''
+		}, 'Call')
+	} $else {
+		out << header(b.width, top, title, 'back', '‹ Back', '', '')
+	}
 	bottom := bottom_inset()
 	status_h := if a.status != '' { 28.0 } else { 0.0 }
 	list_y := top + header_h

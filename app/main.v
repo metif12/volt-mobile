@@ -25,14 +25,17 @@ fn build() ui2.Element {
 		start(mut a)
 	}
 	drain_inbox(mut a)
+	voice_media_events(mut a)
 	if input := platform_frame(mut a) {
-		if a.image_viewer.path == '' && apply_android_input(a.keyboard_field, input) {
+		if a.call.phase == .idle && a.call_notice == '' && a.image_viewer.path == ''
+			&& apply_android_input(a.keyboard_field, input) {
 			submit_field(mut a, a.keyboard_field)
 		}
 		if input.back {
 			go_back(mut a)
 		}
-		if input.paste && a.screen == .chat && a.image_viewer.path == '' {
+		if input.paste && a.screen == .chat && a.image_viewer.path == '' && a.call.phase == .idle
+			&& a.call_notice == '' {
 			paste_image(mut a)
 		}
 	}
@@ -55,7 +58,8 @@ fn build() ui2.Element {
 		a.notifier.set_viewing(viewing)
 	}
 	send_read_receipt(mut a)
-	platform_set_back_enabled(mut a, a.screen in [.chat, .settings, .unlock]
+	platform_set_back_enabled(mut a, a.call.phase != .idle || a.call_notice != ''
+		|| a.screen in [.chat, .settings, .unlock]
 		|| (a.screen == .home && a.server.id > 0))
 	// The keyboard coming up shrinks the transcript from below; keep the
 	// newest messages in view.
@@ -76,6 +80,9 @@ fn build() ui2.Element {
 	if a.image_viewer.path != '' {
 		children << image_viewer(a.image_viewer, b, top)
 	}
+	if a.call.phase != .idle || a.call_notice != '' {
+		children << voice_call_view(a.call, a.call_notice, b)
+	}
 	return ui2.screen(c_bg, children)
 }
 
@@ -90,6 +97,13 @@ fn submit_field(mut a App, field string) {
 }
 
 fn go_back(mut a App) {
+	if a.call.phase != .idle {
+		return
+	}
+	if a.call_notice != '' {
+		a.call_notice = ''
+		return
+	}
 	if a.image_viewer.path != '' {
 		a.image_viewer = ImageViewer{}
 		return
@@ -133,6 +147,11 @@ fn on_key_event(event ui2.KeyEvent) {
 
 fn on_event(id string) {
 	mut a := app()
+	if a.call.phase != .idle || a.call_notice != '' {
+		voice_action(mut a, id)
+		ui2.refresh()
+		return
+	}
 	if a.image_viewer.path != '' {
 		if id == 'close_image' {
 			go_back(mut a)
@@ -190,6 +209,11 @@ fn on_event(id string) {
 		}
 		'pick_photo' {
 			pick_photo(mut a)
+		}
+		'call_start' {
+			$if android {
+				start_voice_call(mut a)
+			}
 		}
 		'notification_settings' {
 			platform_open_notification_settings()

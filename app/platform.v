@@ -24,6 +24,7 @@ fn C.volt_android_set_back_enabled(enabled int)
 fn C.volt_android_take_input(buf &u8, cap int) int
 fn C.volt_android_install_wake(cb fn ())
 fn C.volt_android_keyboard_px() int
+fn C.volt_android_status_bar_px() int
 fn C.volt_ios_observe_keyboard(cb fn ())
 fn C.volt_ios_keyboard_height() f64
 fn C.volt_ios_safe_bottom() f64
@@ -93,6 +94,10 @@ fn bottom_inset() f64 {
 }
 
 fn top_inset() f64 {
+	$if android {
+		scale := ui2.scale()
+		return if scale > 0 { f64(C.volt_android_status_bar_px()) / scale } else { 0 }
+	}
 	return ui2.safe_area_top()
 }
 

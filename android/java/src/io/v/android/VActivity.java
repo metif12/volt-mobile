@@ -83,11 +83,12 @@ public class VActivity extends NativeActivity {
 
 	static native void nativeOnText(byte[] text);
 	static native void nativeOnKey(int code);
-	static native void nativeOnKeyboard(int coveredPixels);
+	static native void nativeOnInsets(int topPixels, int bottomPixels);
 	static native void nativeInit();
 	static native void nativeOnForeground(boolean foreground);
 	static native void nativeOnOpenChat(int chatId, int serverId);
 	static native void nativeOnPhotoPicked(int request, int status, byte[] bytes, int width, int height);
+	static native void nativeOnVoiceEvent(int generation, String kind, byte[] value);
 
 	static final String CHANNEL_MESSAGES = "messages";
 	static final String CHANNEL_CONNECTION = "connection";
@@ -111,8 +112,10 @@ public class VActivity extends NativeActivity {
 	private Object backCallback;
 	private boolean backEnabled;
 	private int keyboardCovered = -1;
+	private int statusBarCovered = -1;
 	private ClipboardManager clipboard;
 	private int photoRequest;
+	private final VoiceCall voiceCall = new VoiceCall(this);
 
 	@Override
 	protected void onCreate(Bundle savedInstanceState) {
@@ -165,6 +168,34 @@ public class VActivity extends NativeActivity {
 	protected void onPause() {
 		nativeOnForeground(false);
 		super.onPause();
+	}
+
+	@Override
+	protected void onStop() {
+		voiceCall.stop();
+		super.onStop();
+	}
+
+	public void startVoice(final int id, final String script, final String action, final String argument) {
+		runOnUiThread(new Runnable() {
+			public void run() {
+				voiceCall.start(id, script, action, argument);
+			}
+		});
+	}
+
+	public void voiceCommand(final int id, final String action, final String argument) {
+		runOnUiThread(new Runnable() {
+			public void run() {
+				voiceCall.command(id, action, argument);
+			}
+		});
+	}
+
+	@Override
+	public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+		super.onRequestPermissionsResult(requestCode, permissions, results);
+		if (requestCode == VoiceCall.MIC_PERMISSION) voiceCall.permissionResult();
 	}
 
 	@Override
@@ -393,18 +424,19 @@ public class VActivity extends NativeActivity {
 		}
 	}
 
-	// reportKeyboard sends the height, in surface pixels, of the part of the
-	// window below what is still visible: the keyboard, when it is up.
+	// Report where the status bar and keyboard overlap the native surface.
 	void reportKeyboard() {
 		View decor = getWindow().getDecorView();
 		Rect visible = new Rect();
 		decor.getWindowVisibleDisplayFrame(visible);
 		int[] origin = new int[2];
 		decor.getLocationOnScreen(origin);
+		int top = Math.max(0, visible.top - origin[1]);
 		int covered = Math.max(0, origin[1] + decor.getHeight() - visible.bottom);
-		if (covered != keyboardCovered) {
+		if (top != statusBarCovered || covered != keyboardCovered) {
+			statusBarCovered = top;
 			keyboardCovered = covered;
-			nativeOnKeyboard(covered);
+			nativeOnInsets(top, covered);
 		}
 	}
 

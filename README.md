@@ -40,6 +40,9 @@ ui2 must be linked into `~/.vmodules/ui2`.
   (**Paste** on Android) when the clipboard holds an image. The limit is 4 MB.
 - On Android, tap **Photos** beside the composer and select a photo to send
   it to the open chat. Volt prepares it as a JPEG within the 4 MB limit.
+- On Android, tap **Call** in a direct message to start a voice call with
+  another Android or web client. Volt asks for microphone permission on the
+  first call. Keep Volt open while ringing or talking.
 - Notifications on Android: direct messages, group chats, and community
   channel messages that mention you (`@name`), for any chat not on screen.
   Tapping one opens its chat; opening a chat clears its notification.

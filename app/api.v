@@ -57,6 +57,8 @@ struct ChatEncryptionInfo {
 struct ApiChat {
 	id                int
 	server_id         int
+	user1_id          int
+	user2_id          int
 	name              string
 	nr_unread         int
 	last_msg_time     int

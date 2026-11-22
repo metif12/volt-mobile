@@ -81,18 +81,24 @@ static void volt_input_push(const unsigned char *bytes, int len) {
 	volt_wake();
 }
 
-// Surface pixels at the bottom of the window the keyboard covers.
+// Surface pixels covered by the status bar and by the keyboard.
+static volatile int volt_status_bar_px = 0;
 static volatile int volt_keyboard_px = 0;
+
+static int volt_android_status_bar_px(void) {
+	return volt_status_bar_px;
+}
 
 static int volt_android_keyboard_px(void) {
 	return volt_keyboard_px;
 }
 
-JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeOnKeyboard(JNIEnv *env, jclass cls,
-		jint covered) {
+JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeOnInsets(JNIEnv *env, jclass cls,
+		jint top, jint bottom) {
 	(void)env;
 	(void)cls;
-	volt_keyboard_px = covered > 0 ? (int)covered : 0;
+	volt_status_bar_px = (int)top;
+	volt_keyboard_px = (int)bottom;
 	volt_wake();
 }
 
@@ -532,6 +538,99 @@ static void volt_android_reset_composer_input(void) {
 static void volt_android_set_back_enabled(int enabled) {
 	jvalue args[] = {{.z = enabled != 0}};
 	volt_android_call_activity("setBackEnabled", "(Z)V", args);
+}
+
+// WebView events are sent from a Java thread and consumed at the next build.
+struct VoltVoiceEvent {
+	int generation;
+	char *kind;
+	char *value;
+	struct VoltVoiceEvent *next;
+};
+
+static pthread_mutex_t volt_voice_mutex = PTHREAD_MUTEX_INITIALIZER;
+static struct VoltVoiceEvent *volt_voice_head;
+static struct VoltVoiceEvent *volt_voice_tail;
+
+JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeOnVoiceEvent(JNIEnv *env, jclass cls,
+		jint generation, jstring kind, jbyteArray value) {
+	(void)cls;
+	jsize len = (*env)->GetArrayLength(env, value);
+	struct VoltVoiceEvent *event = calloc(1, sizeof(*event));
+	if (event == NULL) return;
+	const char *event_kind = (*env)->GetStringUTFChars(env, kind, NULL);
+	event->kind = event_kind != NULL ? strdup(event_kind) : NULL;
+	if (event_kind != NULL) (*env)->ReleaseStringUTFChars(env, kind, event_kind);
+	event->value = malloc((size_t)len + 1);
+	if (event->kind == NULL || event->value == NULL) {
+		free(event->kind);
+		free(event->value);
+		free(event);
+		return;
+	}
+	(*env)->GetByteArrayRegion(env, value, 0, len, (jbyte *)event->value);
+	event->value[len] = '\0';
+	event->generation = generation;
+	pthread_mutex_lock(&volt_voice_mutex);
+	if (volt_voice_tail != NULL) {
+		volt_voice_tail->next = event;
+	} else {
+		volt_voice_head = event;
+	}
+	volt_voice_tail = event;
+	pthread_mutex_unlock(&volt_voice_mutex);
+	volt_wake();
+}
+
+static char *volt_android_take_voice_event(int *generation, char **kind) {
+	pthread_mutex_lock(&volt_voice_mutex);
+	struct VoltVoiceEvent *event = volt_voice_head;
+	if (event != NULL) {
+		volt_voice_head = event->next;
+		if (volt_voice_head == NULL) volt_voice_tail = NULL;
+	}
+	pthread_mutex_unlock(&volt_voice_mutex);
+	if (event == NULL) return NULL;
+	*generation = event->generation;
+	*kind = event->kind;
+	char *value = event->value;
+	free(event);
+	return value;
+}
+
+static void volt_android_call_voice(int generation, const char *script, const char *action,
+		const char *argument) {
+	const ANativeActivity *activity = NULL;
+	int attached = 0;
+	JNIEnv *env = volt_android_env(&activity, &attached);
+	if (env == NULL) return;
+	jclass cls = (*env)->GetObjectClass(env, activity->clazz);
+	jmethodID method = script != NULL
+		? (*env)->GetMethodID(env, cls, "startVoice", "(ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V")
+		: (*env)->GetMethodID(env, cls, "voiceCommand", "(ILjava/lang/String;Ljava/lang/String;)V");
+	if (method != NULL) {
+		jstring jaction = volt_jstring(env, action);
+		jstring jargument = volt_jstring(env, argument);
+		if (script != NULL) {
+			jstring jscript = volt_jstring(env, script);
+			(*env)->CallVoidMethod(env, activity->clazz, method, generation, jscript, jaction, jargument);
+			(*env)->DeleteLocalRef(env, jscript);
+		} else {
+			(*env)->CallVoidMethod(env, activity->clazz, method, generation, jaction, jargument);
+		}
+		(*env)->DeleteLocalRef(env, jargument);
+		(*env)->DeleteLocalRef(env, jaction);
+	}
+	(*env)->DeleteLocalRef(env, cls);
+	volt_android_release_env(env, activity, attached);
+}
+
+static void volt_android_start_voice(int generation, const char *script, const char *action, const char *argument) {
+	volt_android_call_voice(generation, script, action, argument);
+}
+
+static void volt_android_voice_command(int generation, const char *action, const char *argument) {
+	volt_android_call_voice(generation, NULL, action, argument);
 }
 
 #endif
