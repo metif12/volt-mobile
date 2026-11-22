@@ -60,7 +60,7 @@ fn build() ui2.Element {
 	viewing := viewing_for(a)
 	if viewing != a.viewing {
 		a.viewing = viewing
-		a.notifier.set_viewing(viewing)
+		platform_set_viewing(viewing)
 	}
 	send_read_receipt(mut a)
 	platform_set_back_enabled(mut a, a.call.phase != .idle || a.call_notice != ''
@@ -222,6 +222,9 @@ fn on_event(id string) {
 		}
 		'notification_settings' {
 			platform_open_notification_settings()
+		}
+		'battery_settings' {
+			platform_open_battery_settings()
 		}
 		else {
 			if id.starts_with('chat:') {

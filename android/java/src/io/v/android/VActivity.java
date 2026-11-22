@@ -8,7 +8,6 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
-import android.app.Service;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipDescription;
@@ -16,7 +15,6 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -28,7 +26,8 @@ import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.IBinder;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.ext.SdkExtensions;
 import android.provider.MediaStore;
 import android.provider.Settings;
@@ -61,9 +60,8 @@ import java.util.HashMap;
 // the window the keyboard covers: the native surface keeps its size under
 // adjustResize (sokol ignores content rect changes), so the app has to leave
 // that room at the bottom itself. It reads images from the clipboard and
-// opens the system photo picker. Finally, it posts message notifications and runs
-// ConnectionService, which keeps the process, and with it the app's
-// WebSocket, alive in the background.
+// opens the system photo picker. ConnectionService owns the WebSocket in
+// a separate process and forwards live events to this activity.
 public class VActivity extends NativeActivity {
 	static {
 		System.loadLibrary("v");
@@ -89,6 +87,8 @@ public class VActivity extends NativeActivity {
 	static native void nativeOnOpenChat(int chatId, int serverId);
 	static native void nativeOnPhotoPicked(int request, int status, byte[] bytes, int width, int height);
 	static native void nativeOnVoiceEvent(int generation, String kind, byte[] value);
+	static native boolean nativeStartConnection(String path, int generation);
+	static native void nativeStopConnection();
 
 	static final String CHANNEL_MESSAGES = "messages";
 	static final String CHANNEL_CONNECTION = "connection";
@@ -102,8 +102,7 @@ public class VActivity extends NativeActivity {
 	// The application context, for calls from native threads that may run
 	// while no activity exists.
 	static Context appContext;
-	// Per chat: the newest message notified, so a message that arrives twice
-	// (from two sockets while a new activity takes over) alerts once.
+	// Per chat: the newest message notified, so duplicate messages alert once.
 	static final HashMap<Integer, Integer> notifiedIds = new HashMap<Integer, Integer>();
 	// Per chat: the lines its notification shows.
 	static final HashMap<Integer, ArrayList<String[]>> notifiedLines = new HashMap<Integer, ArrayList<String[]>>();
@@ -116,11 +115,14 @@ public class VActivity extends NativeActivity {
 	private ClipboardManager clipboard;
 	private int photoRequest;
 	private final VoiceCall voiceCall = new VoiceCall(this);
+	private static final Handler mainHandler = new Handler(Looper.getMainLooper());
+	private static volatile ConnectionClient connection;
 
 	@Override
 	protected void onCreate(Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
 		appContext = getApplicationContext();
+		connection = new ConnectionClient(this);
 		nativeInit();
 		createChannels(this);
 		if (Build.VERSION.SDK_INT >= 33
@@ -161,11 +163,14 @@ public class VActivity extends NativeActivity {
 	@Override
 	protected void onResume() {
 		super.onResume();
+		ConnectionService.start(this);
+		connection.setForeground(true);
 		nativeOnForeground(true);
 	}
 
 	@Override
 	protected void onPause() {
+		connection.setForeground(false);
 		nativeOnForeground(false);
 		super.onPause();
 	}
@@ -200,6 +205,7 @@ public class VActivity extends NativeActivity {
 
 	@Override
 	protected void onDestroy() {
+		connection.detach();
 		if (photoRequest != 0) {
 			nativeOnPhotoPicked(photoRequest, PHOTO_OK, null, 0, 0);
 		}
@@ -228,9 +234,10 @@ public class VActivity extends NativeActivity {
 			NotificationManager.IMPORTANCE_HIGH);
 		messages.setDescription("New direct messages, group chat messages and mentions");
 		nm.createNotificationChannel(messages);
+		ConnectionService.createCallChannel(nm);
 		NotificationChannel connection = new NotificationChannel(CHANNEL_CONNECTION, "Background connection",
 			NotificationManager.IMPORTANCE_MIN);
-		connection.setDescription("Shown while Volt stays connected to receive messages. It can be turned off here.");
+		connection.setDescription("Shown while Volt stays connected for calls and messages.");
 		connection.setShowBadge(false);
 		nm.createNotificationChannel(connection);
 	}
@@ -260,7 +267,18 @@ public class VActivity extends NativeActivity {
 	// Called from the app's socket thread through JNI: adds a message to its
 	// chat's notification. conversation is empty for direct messages and
 	// names the group or channel otherwise.
-	static void notifyMessage(int chatId, int serverId, int msgId, String sender, String conversation,
+	static void notifyMessage(final int generation, final int chatId, final int serverId, final int msgId,
+			final String sender, final String conversation, final String text, final long timeMs) {
+		mainHandler.post(new Runnable() {
+			public void run() {
+				if (ConnectionService.isRunning(generation)) {
+					showMessageNotification(chatId, serverId, msgId, sender, conversation, text, timeMs);
+				}
+			}
+		});
+	}
+
+	private static void showMessageNotification(int chatId, int serverId, int msgId, String sender, String conversation,
 			String text, long timeMs) {
 		Context ctx = appContext;
 		if (ctx == null) {
@@ -318,11 +336,15 @@ public class VActivity extends NativeActivity {
 
 	// Called from the render thread through JNI when a chat is opened: its
 	// messages have been seen.
-	static void cancelChatNotification(int chatId) {
+	static void cancelChatNotification(final int chatId) {
 		Context ctx = appContext;
 		if (ctx == null) {
 			return;
 		}
+		final ConnectionClient client = connection;
+		if (client != null) mainHandler.post(new Runnable() {
+			public void run() { client.seenChat(chatId); }
+		});
 		synchronized (notifiedIds) {
 			notifiedLines.remove(chatId);
 		}
@@ -337,34 +359,53 @@ public class VActivity extends NativeActivity {
 		if (ctx == null) {
 			return;
 		}
-		synchronized (notifiedIds) {
-			notifiedIds.clear();
-			notifiedLines.clear();
-		}
+		clearMessageNotificationHistory();
 		NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
 		nm.cancelAll();
 	}
 
-	// Called from the render thread through JNI: runs ConnectionService
-	// while signed in. It starts while the app is in the foreground, which
-	// Android 12+ requires of foreground services.
-	static void setConnectionService(boolean run) {
-		Context ctx = appContext;
-		if (ctx == null) {
-			return;
+	static void clearMessageNotificationHistory() {
+		synchronized (notifiedIds) {
+			notifiedIds.clear();
+			notifiedLines.clear();
 		}
-		Intent intent = new Intent(ctx, ConnectionService.class);
-		try {
-			if (!run) {
-				ctx.stopService(intent);
-			} else if (Build.VERSION.SDK_INT >= 26) {
-				ctx.startForegroundService(intent);
-			} else {
-				ctx.startService(intent);
-			}
-		} catch (Exception e) {
-			// Not allowed right now; the app works while open regardless.
+	}
+
+	static void setConnectionService(final boolean run, int session) {
+		final ConnectionClient client = connection;
+		if (client != null) {
+			client.setEnabled(run, session);
+			mainHandler.post(new Runnable() {
+				public void run() { client.connect(run); }
+			});
 		}
+	}
+
+	static void setViewing(final int viewing) {
+		final ConnectionClient client = connection;
+		if (client != null) mainHandler.post(new Runnable() {
+			public void run() { client.setViewing(viewing); }
+		});
+	}
+
+	static void clearCallRing(final String id) {
+		final ConnectionClient client = connection;
+		if (client != null) mainHandler.post(new Runnable() {
+			public void run() { client.clearRing(id); }
+		});
+	}
+
+	static byte[] nextSocketFrame(int session) {
+		ConnectionClient client = connection;
+		return client == null ? null : client.nextFrame(session);
+	}
+
+	static int serviceViewing() {
+		return ConnectionService.currentViewing();
+	}
+
+	static void deliverSocketFrame(int generation, byte[] frame, String id, String caller, int kind, long expiresAt) {
+		ConnectionService.deliver(generation, frame, id, caller, kind, expiresAt);
 	}
 
 	// Called from the render thread through JNI.
@@ -388,39 +429,14 @@ public class VActivity extends NativeActivity {
 		}
 	}
 
-	// ConnectionService does no work of its own: as a foreground service it
-	// keeps the process, where the app's socket thread runs, from being
-	// stopped once the app is in the background or its window is closed. It
-	// is not sticky: a process Android does kill restarts without the app,
-	// and so without a socket, until Volt is opened again.
-	public static class ConnectionService extends Service {
-		@Override
-		public int onStartCommand(Intent intent, int flags, int startId) {
-			Notification n = builder(this, CHANNEL_CONNECTION)
-				.setSmallIcon(R.drawable.ic_notification)
-				.setContentTitle("Volt")
-				.setContentText("Connected to receive new messages")
-				.setOngoing(true)
-				.setShowWhen(false)
-				.setPriority(Notification.PRIORITY_MIN)
-				.setContentIntent(openIntent(this, 0, 0))
-				.build();
-			try {
-				if (Build.VERSION.SDK_INT >= 34) {
-					startForeground(CONNECTION_NOTIFICATION_ID, n,
-						ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING);
-				} else {
-					startForeground(CONNECTION_NOTIFICATION_ID, n);
-				}
-			} catch (Exception e) {
-				stopSelf();
-			}
-			return START_NOT_STICKY;
-		}
-
-		@Override
-		public IBinder onBind(Intent intent) {
-			return null;
+	static void openBatterySettings() {
+		Context ctx = appContext;
+		if (ctx == null) return;
+		Intent intent = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+			.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+		try {
+			ctx.startActivity(intent);
+		} catch (ActivityNotFoundException e) {
 		}
 	}
 

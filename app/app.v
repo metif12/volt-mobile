@@ -198,8 +198,7 @@ mut:
 	call_generation int
 	call_notice     string
 	// Notifications
-	notifier     &Notifier = &Notifier{}
-	viewing      int             // Last told to the notifier.
+	viewing      int             // Last told to the Android service.
 	pending_open OpenChatRequest // A tapped notification's chat, until it can open.
 	home_loaded  bool
 	// Platform
@@ -425,8 +424,6 @@ fn unlock_with(gen int, api Api, name string, id int, enc EncryptionMe, material
 fn enter_home(mut a App) {
 	a.busy = false
 	a.status = ''
-	a.notifier.set_user(a.user_id, a.username)
-	platform_stay_connected(true)
 	if a.screen != .chat {
 		a.screen = .home
 	}
@@ -439,8 +436,7 @@ fn logout(mut a App, reason string) {
 	a.call_notice = ''
 	a.session_gen++
 	clear_session()
-	a.notifier.set_user(0, '')
-	platform_stay_connected(false)
+	platform_stay_connected(false, a.session_gen)
 	platform_clear_notifications()
 	a.pending_open = OpenChatRequest{}
 	a.home_loaded = false
@@ -501,7 +497,6 @@ fn load_home(mut a App) {
 			if a.status == 'Connecting…' {
 				a.status = ''
 			}
-			a.notifier.set_servers(a.servers)
 			a.home_loaded = true
 			try_pending_open(mut a)
 		})
@@ -898,40 +893,40 @@ fn start_socket(mut a App) {
 	gen := a.session_gen
 	c := a.crypto()
 	token := a.api.token
-	notifier := a.notifier
-	owner := platform_claim_socket()
-	spawn fn [gen, c, token, notifier, owner] () {
-		run_socket(token, fn [gen, owner] () bool {
-			return app().session_gen == gen && platform_socket_owner() == owner
-		}, fn [gen] () {
-			post(gen, refresh_read_receipts)
-		}, fn [gen, c, notifier] (frame string) {
-			$if android {
-				if signal := parse_voice_signal(frame) {
-					post(gen, fn [signal] (mut a App) {
-						receive_voice_signal(mut a, signal)
-					})
-					return
-				}
-			}
-			if ev := parse_read_event(frame) {
-				post(gen, fn [ev] (mut a App) {
-					apply_read_event(mut a, ev)
+	alive := fn [gen] () bool {
+		return app().session_gen == gen
+	}
+	on_open := fn [gen] () {
+		post(gen, refresh_read_receipts)
+	}
+	on_frame := fn [gen, c] (frame string) {
+		$if android {
+			if signal := parse_voice_signal(frame) {
+				post(gen, fn [signal] (mut a App) {
+					receive_voice_signal(mut a, signal)
 				})
 				return
 			}
-			raw := parse_live_message(frame) or { return }
-			mut cr := c
-			msg := cr.decrypt_item(raw, mut map[string]bool{})
-			mut n := notifier
-			if note := n.notification(raw, msg, platform_foreground()) {
-				platform_notify(note)
-			}
-			post(gen, fn [msg] (mut a App) {
-				add_live_message(mut a, msg)
+		}
+		if ev := parse_read_event(frame) {
+			post(gen, fn [ev] (mut a App) {
+				apply_read_event(mut a, ev)
 			})
+			return
+		}
+		raw := parse_live_message(frame) or { return }
+		mut cr := c
+		msg := cr.decrypt_item(raw, mut map[string]bool{})
+		post(gen, fn [msg] (mut a App) {
+			add_live_message(mut a, msg)
 		})
-	}()
+	}
+	$if android {
+		platform_stay_connected(true, gen)
+		spawn read_android_socket(gen, alive, on_open, on_frame)
+	} $else {
+		spawn run_socket(token, alive, on_open, on_frame)
+	}
 }
 
 fn add_live_message(mut a App, msg MsgItem) {

@@ -20,7 +20,11 @@ fn session_path() string {
 }
 
 fn load_session() ?Session {
-	text := os.read_file(session_path()) or { return none }
+	return load_session_file(session_path())
+}
+
+fn load_session_file(path string) ?Session {
+	text := os.read_file(path) or { return none }
 	s := json2.decode[Session](text) or { return none }
 	if s.token == '' || s.host != base_url {
 		return none

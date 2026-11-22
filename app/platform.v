@@ -37,15 +37,15 @@ fn C.volt_ios_clipboard_has_image() int
 fn C.volt_ios_save_clipboard_image(path &char) int
 fn C.volt_ios_install_paste_command(cb fn ()) int
 fn C.volt_ios_take_paste() int
-fn C.volt_android_notify(chat_id int, server_id int, msg_id int, sender &char, conversation &char, text &char, time_ms i64)
 fn C.volt_android_cancel_chat_notification(chat_id int)
 fn C.volt_android_cancel_all_notifications()
-fn C.volt_android_set_connection_service(run int)
+fn C.volt_android_set_connection_service(run int, session int)
 fn C.volt_android_open_notification_settings()
+fn C.volt_android_open_battery_settings()
 fn C.volt_android_is_foreground() int
 fn C.volt_android_take_open_chat(server_id &int) int
-fn C.volt_android_claim_socket() int
-fn C.volt_android_socket_owner() int
+fn C.volt_android_set_viewing(viewing int)
+fn C.volt_android_clear_call_ring(id &char)
 
 // Codes VActivity.java queues for keys that are not text.
 const android_key_backspace = 1
@@ -355,13 +355,6 @@ fn platform_has_notifications() bool {
 	}
 }
 
-fn platform_notify(n MessageNotification) {
-	$if android {
-		C.volt_android_notify(n.chat_id, n.server_id, n.msg_id, &char(n.sender.str),
-			&char(n.conversation.str), &char(n.text.str), n.time_ms)
-	}
-}
-
 // platform_seen_chat removes a chat's notification once it is opened.
 fn platform_seen_chat(chat_id int) {
 	$if android {
@@ -375,17 +368,34 @@ fn platform_clear_notifications() {
 	}
 }
 
-// platform_stay_connected keeps the process, and so the socket, alive in the
-// background while signed in: Android's ConnectionService.
-fn platform_stay_connected(run bool) {
+// The Android service owns the signed-in socket independently of the window.
+fn platform_stay_connected(run bool, session int) {
 	$if android {
-		C.volt_android_set_connection_service(if run { 1 } else { 0 })
+		C.volt_android_set_connection_service(if run { 1 } else { 0 }, session)
+	}
+}
+
+fn platform_set_viewing(viewing int) {
+	$if android {
+		C.volt_android_set_viewing(viewing)
+	}
+}
+
+fn platform_clear_call_ring(id string) {
+	$if android {
+		C.volt_android_clear_call_ring(&char(id.str))
 	}
 }
 
 fn platform_open_notification_settings() {
 	$if android {
 		C.volt_android_open_notification_settings()
+	}
+}
+
+fn platform_open_battery_settings() {
+	$if android {
+		C.volt_android_open_battery_settings()
 	}
 }
 
@@ -417,23 +427,4 @@ fn platform_take_open_chat() ?OpenChatRequest {
 		}
 	}
 	return none
-}
-
-// platform_claim_socket makes a new socket the process's only one. Android
-// can run main() again in a process that still has the previous program's
-// socket thread; it closes once another claims the connection.
-fn platform_claim_socket() int {
-	$if android {
-		return C.volt_android_claim_socket()
-	} $else {
-		return 0
-	}
-}
-
-fn platform_socket_owner() int {
-	$if android {
-		return C.volt_android_socket_owner()
-	} $else {
-		return 0
-	}
 }

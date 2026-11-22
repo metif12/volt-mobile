@@ -1,8 +1,11 @@
 module main
 
 import rand
+import time
 import ui2
 import x.json2
+
+const voice_ring_seconds = 45
 
 struct VoiceSignal {
 	call_type     string
@@ -10,6 +13,7 @@ struct VoiceSignal {
 	chat_id       int
 	from_username string
 	description   string
+	expires_at    i64
 }
 
 fn parse_voice_signal(frame string) ?VoiceSignal {
@@ -67,7 +71,8 @@ fn start_voice_call(mut a App) {
 
 fn receive_voice_signal(mut a App, signal VoiceSignal) {
 	if signal.call_type == 'ring' {
-		if !platform_foreground() || a.call.id == signal.call_id {
+		remaining := signal.expires_at - time.now().unix_milli()
+		if remaining <= 0 || a.call.id == signal.call_id {
 			return
 		}
 		if a.call.phase != .idle {
@@ -88,7 +93,7 @@ fn receive_voice_signal(mut a App, signal VoiceSignal) {
 		}
 		a.call_notice = ''
 		ui2.dismiss_keyboard()
-		set_voice_deadline(mut a, 45, 'Missed call', '')
+		set_voice_deadline(mut a, f64(remaining) / 1000, 'Missed call', '')
 		return
 	}
 	if a.call.id != signal.call_id || a.call.chat_id != signal.chat_id {
@@ -118,6 +123,7 @@ fn voice_action(mut a App, action string) {
 	match action {
 		'call_accept' {
 			if a.call.phase == .incoming {
+				platform_clear_call_ring(a.call.id)
 				a.call.phase = .answering
 				set_voice_deadline(mut a, 25, 'Could not connect the call', 'reject')
 				platform_start_voice(a.call.generation, 'answer', a.call.offer)
@@ -169,6 +175,9 @@ fn finish_voice_call(mut a App, message string, signal string) {
 		return
 	}
 	ui2.cancel_timer(call.deadline)
+	if call.phase == .incoming {
+		platform_clear_call_ring(call.id)
+	}
 	platform_voice_command(call.generation, 'close', '')
 	a.call = VoiceCall{}
 	a.call_notice = message
@@ -224,7 +233,7 @@ fn voice_media_events(mut a App) {
 				match a.call.phase {
 					.preparing {
 						a.call.phase = .outgoing
-						set_voice_deadline(mut a, 45, 'No answer', 'hangup')
+						set_voice_deadline(mut a, voice_ring_seconds, 'No answer', 'hangup')
 						publish_voice_description(mut a, 'ring', event.value)
 					}
 					.answering {

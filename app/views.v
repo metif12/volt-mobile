@@ -800,6 +800,9 @@ fn settings_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 		out << ui2.button('notification_settings', 'Notifications  ›', ui2.rect(pad, y, b.width - 2 * pad,
 			48), box(c_panel, 10), centered(c_text, 16, false))
 		y += 56
+		out << ui2.button('battery_settings', 'Battery optimization  ›', ui2.rect(pad, y, b.width - 2 * pad,
+			48), box(c_panel, 10), centered(c_text, 16, false))
+		y += 56
 	}
 	y += 16
 	out << ui2.button('logout', 'Sign out', ui2.rect(pad, y, b.width - 2 * pad, 48), box(c_panel,

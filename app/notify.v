@@ -3,11 +3,8 @@ module main
 import sync
 import time
 
-// Message notifications. The socket thread decides for each live message
-// whether to notify, so this works while no frames are built: in the
-// background, or after Android closed the window while ConnectionService kept
-// the process alive. Android posts them (VActivity.notifyMessage); the other
-// platforms have no notifications yet.
+// The Android connection service decides which live messages to notify about
+// and posts them even while the activity is closed.
 
 // Viewing values besides a chat id: what is on screen when no chat is.
 const viewing_nothing = 0
@@ -20,8 +17,7 @@ struct NotifyServer {
 	is_community bool
 }
 
-// Notifier is what the socket thread reads to decide; the UI thread keeps it
-// current.
+// Notifier uses the account, visible screen and server list to filter alerts.
 @[heap]
 struct Notifier {
 mut:

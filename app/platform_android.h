@@ -7,16 +7,14 @@
 // byte 4 is Ctrl+V with an image on the clipboard.
 //
 // It also carries notifications: VActivity's static methods post them, called
-// from any thread (the socket's included) through a class reference kept
-// since nativeInit. State here is plain C statics, which outlive the V
-// program: Android can run main() again in the same process when it recreates
-// the activity, while ConnectionService kept the process alive.
+// from the socket process through a class reference kept since nativeInit.
 #ifndef VOLT_PLATFORM_ANDROID_H
 #define VOLT_PLATFORM_ANDROID_H
 
 #include <fcntl.h>
 #include <jni.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -323,8 +321,7 @@ static volatile int volt_foreground = 0;
 static pthread_mutex_t volt_open_mutex = PTHREAD_MUTEX_INITIALIZER;
 static int volt_open_chat_id = 0;
 static int volt_open_server_id = 0;
-static pthread_mutex_t volt_socket_mutex = PTHREAD_MUTEX_INITIALIZER;
-static int volt_socket_owner = 0;
+static _Atomic int volt_connection_generation = 0;
 
 JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeInit(JNIEnv *env, jclass cls) {
 	if (volt_activity_class == NULL) {
@@ -366,22 +363,6 @@ static int volt_android_take_open_chat(int *server_id) {
 	volt_open_server_id = 0;
 	pthread_mutex_unlock(&volt_open_mutex);
 	return chat_id;
-}
-
-// volt_android_claim_socket makes the caller's socket the process's only
-// one; a socket whose number is no longer the owner's closes.
-static int volt_android_claim_socket(void) {
-	pthread_mutex_lock(&volt_socket_mutex);
-	int owner = ++volt_socket_owner;
-	pthread_mutex_unlock(&volt_socket_mutex);
-	return owner;
-}
-
-static int volt_android_socket_owner(void) {
-	pthread_mutex_lock(&volt_socket_mutex);
-	int owner = volt_socket_owner;
-	pthread_mutex_unlock(&volt_socket_mutex);
-	return owner;
 }
 
 // volt_static_env returns a JNI environment for the calling thread, attaching
@@ -460,7 +441,7 @@ static jstring volt_jstring(JNIEnv *env, const char *utf8) {
 	return out;
 }
 
-static void volt_android_notify(int chat_id, int server_id, int msg_id, const char *sender,
+static void volt_android_notify(int generation, int chat_id, int server_id, int msg_id, const char *sender,
 		const char *conversation, const char *text, long long time_ms) {
 	int attached = 0;
 	JNIEnv *env = volt_static_env(&attached);
@@ -468,12 +449,12 @@ static void volt_android_notify(int chat_id, int server_id, int msg_id, const ch
 		return;
 	}
 	jmethodID method = (*env)->GetStaticMethodID(env, volt_activity_class, "notifyMessage",
-		"(IIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;J)V");
+		"(IIIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;J)V");
 	jstring jsender = volt_jstring(env, sender);
 	jstring jconversation = volt_jstring(env, conversation);
 	jstring jtext = volt_jstring(env, text);
 	if (method != NULL && jsender != NULL && jconversation != NULL && jtext != NULL) {
-		(*env)->CallStaticVoidMethod(env, volt_activity_class, method, (jint)chat_id,
+		(*env)->CallStaticVoidMethod(env, volt_activity_class, method, (jint)generation, (jint)chat_id,
 			(jint)server_id, (jint)msg_id, jsender, jconversation, jtext, (jlong)time_ms);
 	}
 	if (jsender != NULL) {
@@ -518,12 +499,139 @@ static void volt_android_cancel_all_notifications(void) {
 	volt_static_call("cancelAllNotifications", "()V", 0);
 }
 
-static void volt_android_set_connection_service(int run) {
-	volt_static_call("setConnectionService", "(Z)V", run);
+static void volt_android_set_connection_service(int run, int session) {
+	int attached = 0;
+	JNIEnv *env = volt_static_env(&attached);
+	if (env == NULL) {
+		return;
+	}
+	jmethodID method = (*env)->GetStaticMethodID(env, volt_activity_class, "setConnectionService", "(ZI)V");
+	if (method != NULL) {
+		(*env)->CallStaticVoidMethod(env, volt_activity_class, method, run ? JNI_TRUE : JNI_FALSE, (jint)session);
+	}
+	volt_static_release(env, attached);
+}
+
+static void volt_android_set_viewing(int viewing) {
+	volt_static_call("setViewing", "(I)V", viewing);
+}
+
+static void volt_android_clear_call_ring(const char *id) {
+	int attached = 0;
+	JNIEnv *env = volt_static_env(&attached);
+	if (env == NULL) {
+		return;
+	}
+	jmethodID method = (*env)->GetStaticMethodID(env, volt_activity_class, "clearCallRing", "(Ljava/lang/String;)V");
+	jstring call_id = volt_jstring(env, id);
+	if (method != NULL && call_id != NULL) {
+		(*env)->CallStaticVoidMethod(env, volt_activity_class, method, call_id);
+	}
+	if (call_id != NULL) {
+		(*env)->DeleteLocalRef(env, call_id);
+	}
+	volt_static_release(env, attached);
+}
+
+// The service's process has no NativeActivity to initialize the V runtime.
+// Its main looper calls this before any of the V workers are spawned.
+extern void _vinit(void);
+extern int volt_connection_start(char *path, int generation);
+
+JNIEXPORT jboolean JNICALL Java_im_volt_android_VActivity_nativeStartConnection(JNIEnv *env, jclass cls,
+		jstring path, jint generation) {
+	static pthread_once_t runtime = PTHREAD_ONCE_INIT;
+	pthread_once(&runtime, _vinit);
+	char *filename = (char *)(*env)->GetStringUTFChars(env, path, NULL);
+	if (filename == NULL) {
+		return JNI_FALSE;
+	}
+	atomic_store(&volt_connection_generation, generation);
+	int started = volt_connection_start(filename, generation);
+	(*env)->ReleaseStringUTFChars(env, path, filename);
+	return started ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeStopConnection(JNIEnv *env, jclass cls) {
+	atomic_store(&volt_connection_generation, 0);
+}
+
+static int volt_android_connection_alive(int generation) {
+	return atomic_load(&volt_connection_generation) == generation;
+}
+
+static int volt_android_service_viewing(void) {
+	int attached = 0;
+	JNIEnv *env = volt_static_env(&attached);
+	if (env == NULL) {
+		return 0;
+	}
+	jmethodID method = (*env)->GetStaticMethodID(env, volt_activity_class, "serviceViewing", "()I");
+	jint viewing = method != NULL ? (*env)->CallStaticIntMethod(env, volt_activity_class, method) : 0;
+	volt_static_release(env, attached);
+	return viewing;
+}
+
+static void volt_android_deliver_socket_frame(int generation, const unsigned char *frame, int size,
+		const char *call_id, const char *caller, int kind, long long expires_at) {
+	int attached = 0;
+	JNIEnv *env = volt_static_env(&attached);
+	if (env == NULL) {
+		return;
+	}
+	jmethodID method = (*env)->GetStaticMethodID(env, volt_activity_class, "deliverSocketFrame",
+		"(I[BLjava/lang/String;Ljava/lang/String;IJ)V");
+	jbyteArray bytes = (*env)->NewByteArray(env, (jsize)size);
+	jstring id = volt_jstring(env, call_id);
+	jstring name = volt_jstring(env, caller);
+	if (method != NULL && bytes != NULL && id != NULL && name != NULL) {
+		if (size != 0) {
+			(*env)->SetByteArrayRegion(env, bytes, 0, (jsize)size, (const jbyte *)frame);
+		}
+		(*env)->CallStaticVoidMethod(env, volt_activity_class, method, (jint)generation, bytes, id, name,
+			(jint)kind, (jlong)expires_at);
+	}
+	if (bytes != NULL) {
+		(*env)->DeleteLocalRef(env, bytes);
+	}
+	if (id != NULL) {
+		(*env)->DeleteLocalRef(env, id);
+	}
+	if (name != NULL) {
+		(*env)->DeleteLocalRef(env, name);
+	}
+	volt_static_release(env, attached);
+}
+
+static char *volt_android_next_socket_frame(int session, int *size) {
+	int attached = 0;
+	JNIEnv *env = volt_static_env(&attached);
+	if (env == NULL) {
+		return NULL;
+	}
+	jmethodID method = (*env)->GetStaticMethodID(env, volt_activity_class, "nextSocketFrame", "(I)[B");
+	jbyteArray bytes = method != NULL
+		? (jbyteArray)(*env)->CallStaticObjectMethod(env, volt_activity_class, method, (jint)session) : NULL;
+	char *frame = NULL;
+	if (bytes != NULL) {
+		*size = (*env)->GetArrayLength(env, bytes);
+		frame = malloc((size_t)*size + 1);
+		if (frame != NULL) {
+			(*env)->GetByteArrayRegion(env, bytes, 0, (jsize)*size, (jbyte *)frame);
+			frame[*size] = '\0';
+		}
+		(*env)->DeleteLocalRef(env, bytes);
+	}
+	volt_static_release(env, attached);
+	return frame;
 }
 
 static void volt_android_open_notification_settings(void) {
 	volt_static_call("openNotificationSettings", "()V", 0);
+}
+
+static void volt_android_open_battery_settings(void) {
+	volt_static_call("openBatterySettings", "()V", 0);
 }
 
 static void volt_android_show_keyboard(int show, int multiline) {

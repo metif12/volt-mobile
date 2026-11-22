@@ -63,18 +63,31 @@ fn run_socket(token string, alive fn () bool, on_open fn (), on_frame fn (string
 		})
 		if _ := ws.connect() {
 			delay = 1
-			on_open()
-			spawn fn [mut ws, alive] () {
+			stop_ping := chan bool{cap: 1}
+			pinger := spawn fn [mut ws, alive, stop_ping] () {
 				for alive() && ws.get_state() == .open {
-					time.sleep(ws_ping_seconds * time.second)
+					select {
+						_ := <-stop_ping {
+							return
+						}
+						ws_ping_seconds * time.second {
+						}
+					}
+					if !alive() {
+						break
+					}
 					ws.write_string('ping') or { break }
 				}
 				if !alive() {
 					ws.close(1000, 'bye') or {}
 				}
 			}()
+			on_open()
 			ws.listen() or {}
+			stop_ping <- true
+			pinger.wait()
 		}
+		ws.dispose()
 		if !alive() {
 			break
 		}

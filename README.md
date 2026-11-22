@@ -42,7 +42,8 @@ ui2 must be linked into `~/.vmodules/ui2`.
   it to the open chat. Volt prepares it as a JPEG within the 4 MB limit.
 - On Android, tap **Call** in a direct message to start a voice call with
   another Android or web client. Volt asks for microphone permission on the
-  first call. Keep Volt open while ringing or talking.
+  first call. Tap an incoming call notification to open Volt and answer.
+  Keep Volt open while talking.
 - Notifications on Android: direct messages, group chats, and community
   channel messages that mention you (`@name`), for any chat not on screen.
   Tapping one opens its chat; opening a chat clears its notification.
@@ -84,14 +85,17 @@ invisible view with an input connection and queues what the IME commits,
 composing text included; a pipe on the render thread's looper wakes ui2 to take
 it. On Android 13+ Back goes back a screen; sokol would otherwise close the app.
 
-The server has no push service, so notifications come from the app's own
-WebSocket. While signed in, `VActivity.ConnectionService` runs as a foreground
-service (type `remoteMessaging`) that keeps the process, and the socket, alive
-in the background and after the app is swiped away; it shows a minimal
-"Background connection" notification, which can be hidden in the system's
-notification settings (Settings → Notifications in the app opens them). If
-Android kills the process anyway, notifications resume once Volt is opened.
-Android 13+ asks for the notification permission on first launch.
+While signed in, Volt's foreground connection service owns the WebSocket and
+sends presence heartbeats. It runs in a separate process, so going Home or
+swiping Volt out of Recents leaves the connection active. Android can restart
+the service after process death or a reboot. Signing out stops it.
+
+Android 13+ requires notification permission for incoming call and message
+alerts. The **Incoming calls** and **Background connection** channels are in
+**Settings → Notifications**. Volt uses its own socket for delivery. For
+locked-screen availability during Doze, open **Settings → Battery optimization**
+and exempt Volt from optimization. This uses more battery. Android stops the
+connection if you force-stop Volt.
 
 ## iOS
 
