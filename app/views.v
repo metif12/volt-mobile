@@ -383,7 +383,7 @@ fn transcript_width() f64 {
 }
 
 fn same_group(prev MsgItem, m MsgItem) bool {
-	return prev.user_id == m.user_id && prev.user == m.user && m.time - prev.time < 300
+	return prev.user_id == m.user_id && prev.user == m.user && m.time - prev.time < 600
 }
 
 // layout_transcript places every message, Discord style: an avatar, name and
