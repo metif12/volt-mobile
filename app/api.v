@@ -291,7 +291,7 @@ fn (api Api) file_seen(chat_id int, file_id int) !bool {
 // ── Live updates ──────────────────────────────────────────────────
 
 // run_socket (in the transport files) keeps a WebSocket open until `alive`
-// reports false, handing every text frame to on_frame and reconnecting with a
+// reports false, calling on_open on each connection and reconnecting with a
 // growing delay.
 
 // parse_read_event picks `read` events out of the socket's frames.

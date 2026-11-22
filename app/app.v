@@ -530,16 +530,8 @@ fn open_chat(mut a App, chat ChatItem) {
 			a.has_more = items.len >= 100
 			a.transcript_gen++
 			a.scroll_bottom = 2
+			refresh_read_receipts(mut a)
 		})
-		if chat.private {
-			// After the history, so it does not wait for the read cursors.
-			read_up_to := cr.read_up_to(chat.id)
-			post(gen, fn [chat, read_up_to] (mut a App) {
-				if a.chat.id == chat.id && read_up_to > a.read_up_to {
-					a.read_up_to = read_up_to
-				}
-			})
-		}
 	}()
 }
 
@@ -743,9 +735,39 @@ fn send_read_receipt(mut a App) {
 	}
 	a.my_read_id = last
 	api := a.api
+	gen := a.session_gen
 	chat_id := a.chat.id
-	spawn fn [api, chat_id, last] () {
-		api.mark_read(chat_id, last) or { eprintln('read receipt: ${err}') }
+	spawn fn [api, gen, chat_id, last] () {
+		api.mark_read(chat_id, last) or {
+			eprintln('read receipt: ${err}')
+			if err.code() >= 400 && err.code() < 500 && err.code() != 429 {
+				return
+			}
+			time.sleep(2 * time.second)
+			post(gen, fn [chat_id, last] (mut a App) {
+				if a.chat.id == chat_id && a.my_read_id == last {
+					a.my_read_id = 0
+				}
+			})
+		}
+	}()
+}
+
+fn refresh_read_receipts(mut a App) {
+	if a.screen != .chat || !a.chat.private {
+		return
+	}
+	gen := a.session_gen
+	chat_id := a.chat.id
+	c := a.crypto()
+	spawn fn [gen, chat_id, c] () {
+		mut cr := c
+		read_up_to := cr.read_up_to(chat_id)
+		post(gen, fn [chat_id, read_up_to] (mut a App) {
+			if a.chat.id == chat_id && read_up_to > a.read_up_to {
+				a.read_up_to = read_up_to
+			}
+		})
 	}()
 }
 
@@ -819,6 +841,8 @@ fn start_socket(mut a App) {
 	spawn fn [gen, c, token, notifier, owner] () {
 		run_socket(token, fn [gen, owner] () bool {
 			return app().session_gen == gen && platform_socket_owner() == owner
+		}, fn [gen] () {
+			post(gen, refresh_read_receipts)
 		}, fn [gen, c, notifier] (frame string) {
 			if ev := parse_read_event(frame) {
 				post(gen, fn [ev] (mut a App) {

@@ -40,7 +40,7 @@ fn http_request(method string, url string, cookie string, body string) !HttpResu
 	}
 }
 
-fn run_socket(token string, alive fn () bool, on_frame fn (string)) {
+fn run_socket(token string, alive fn () bool, on_open fn (), on_frame fn (string)) {
 	mut delay := 1
 	for alive() {
 		// The socket's own logger would print the URL, token included.
@@ -63,6 +63,7 @@ fn run_socket(token string, alive fn () bool, on_frame fn (string)) {
 		})
 		if _ := ws.connect() {
 			delay = 1
+			on_open()
 			spawn fn [mut ws, alive] () {
 				for alive() && ws.get_state() == .open {
 					time.sleep(ws_ping_seconds * time.second)

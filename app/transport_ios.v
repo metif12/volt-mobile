@@ -51,7 +51,7 @@ fn http_request(method string, url string, cookie string, body string) !HttpResu
 	}
 }
 
-fn run_socket(token string, alive fn () bool, on_frame fn (string)) {
+fn run_socket(token string, alive fn () bool, on_open fn (), on_frame fn (string)) {
 	mut delay := 1
 	for alive() {
 		url := '${ws_url}/?token=${token}'
@@ -61,6 +61,8 @@ fn run_socket(token string, alive fn () bool, on_frame fn (string)) {
 			continue
 		}
 		mut got_frame := false
+		// The reply confirms the handshake even when the chat has no live traffic.
+		C.volt_ios_ws_send(handle, c'ping')
 		for alive() {
 			mut out := &u8(unsafe { nil })
 			mut out_len := 0
@@ -75,7 +77,10 @@ fn run_socket(token string, alive fn () bool, on_frame fn (string)) {
 			if state != ws_frame {
 				continue
 			}
-			got_frame = true
+			if !got_frame {
+				got_frame = true
+				on_open()
+			}
 			text := take_c_string(out, out_len)
 			if text != 'pong' {
 				on_frame(text)
