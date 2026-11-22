@@ -159,6 +159,7 @@ mut:
 	// A new transcript id when history first arrives: ui2 opens a new scroll
 	// view at its end in the same frame, with no jump from the top.
 	transcript_gen int
+	image_viewer   ImageViewer
 	// Images by image_key: what each shows and whether its copy was acked.
 	images        map[string]ImageState
 	image_queue   []ImageJob
@@ -422,6 +423,7 @@ fn logout(mut a App, reason string) {
 	a.server = ServerItem{}
 	a.channels = []
 	a.chat = ChatItem{}
+	a.image_viewer = ImageViewer{}
 	a.msgs = []
 	a.sending = 0
 	a.outbox = []
@@ -497,6 +499,7 @@ fn open_server(mut a App, server ServerItem) {
 // ── Messages ──────────────────────────────────────────────────────
 
 fn open_chat(mut a App, chat ChatItem) {
+	a.image_viewer = ImageViewer{}
 	a.chat = chat
 	// Messages still being sent stay at the end of the transcript.
 	a.msgs = a.outbox.filter(it.chat.id == chat.id).map(it.item)

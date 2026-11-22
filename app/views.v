@@ -366,6 +366,41 @@ fn home_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 
 // ── Conversation ──────────────────────────────────────────────────
 
+struct ImageViewer {
+	path string
+	size ui2.ImageSize
+}
+
+fn open_image(mut a App, key string) {
+	st := a.images[key] or { return }
+	if a.screen != .chat || st.status != .ready {
+		return
+	}
+	ui2.dismiss_keyboard()
+	a.image_viewer = ImageViewer{
+		path: st.path
+		size: ui2.image_natural_size(st.path) or { ui2.ImageSize{} }
+	}
+}
+
+fn image_viewer(image ImageViewer, b ui2.Rect, top f64) ui2.Element {
+	frame := ui2.image_fit_rect(.contain, b.width, b.height, image.size.width, image.size.height,
+		0.5, 0.5)
+	return ui2.view('image_viewer', b, ui2.BoxStyle{ transparent: true }, [
+		ui2.Element{
+			...ui2.button('image_viewer_backdrop', '', ui2.rect(0, 0, b.width, b.height), box(0x000000,
+				0), ui2.TextStyle{})
+			accessibility_role: 'presentation'
+		},
+		ui2.image('full_image', image.path, frame),
+		ui2.Element{
+			...ui2.button('close_image', '×', ui2.rect(b.width - 56, top + 12, 44, 44), box(c_panel,
+				22), centered(0xffffff, 26, false))
+			accessibility_label: 'Close image'
+		},
+	])
+}
+
 struct MsgRow {
 	y            f64 // Where the body starts, below a group's name line.
 	starts_group bool
@@ -434,7 +469,13 @@ fn image_message(mut a App, m MsgItem, frame ui2.Rect) ui2.Element {
 		if m.file.ephemeral && !st.acked && a.screen == .chat && a.chat.id == m.chat_id {
 			ack_image(mut a, m.chat_id, m.file.id)
 		}
-		return ui2.image('image:${m.chat_id}:${m.file.id}', st.path, frame)
+		thumbnail := ui2.button_view('image:${m.id}', frame, ui2.BoxStyle{ transparent: true }, [
+			ui2.Element{
+				...ui2.image('', st.path, ui2.rect(0, 0, frame.width, frame.height))
+				accessibility_label: m.file.name
+			},
+		])
+		return ui2.with_action(thumbnail, 'image_open:${image_key(m.chat_id, m.file.id)}')
 	}
 	note := match st.status {
 		.loading { 'Loading image…' }
@@ -570,7 +611,10 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 			32, b.width)
 	}
 	transcript_id := 'transcript_${a.chat.id}_${a.transcript_gen}'
-	out << ui2.scroll(transcript_id, ui2.rect(0, list_y, b.width, list_h), c_bg, children)
+	out << ui2.Element{
+		...ui2.scroll(transcript_id, ui2.rect(0, list_y, b.width, list_h), c_bg, children)
+		enabled: a.image_viewer.path == ''
+	}
 	if a.keep_offset > 0 {
 		a.scroll_target = ui2.scroll_offset(transcript_id) + a.keep_offset
 		a.scroll_builds = 2

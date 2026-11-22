@@ -26,17 +26,18 @@ fn build() ui2.Element {
 	}
 	drain_inbox(mut a)
 	if input := platform_frame(mut a) {
-		if apply_android_input(a.keyboard_field, input) {
+		if a.image_viewer.path == '' && apply_android_input(a.keyboard_field, input) {
 			submit_field(mut a, a.keyboard_field)
 		}
 		if input.back {
 			go_back(mut a)
 		}
-		if input.paste && a.screen == .chat {
+		if input.paste && a.screen == .chat && a.image_viewer.path == '' {
 			paste_image(mut a)
 		}
 	}
 	if req := platform_take_open_chat() {
+		a.image_viewer = ImageViewer{}
 		open_chat_request(mut a, req)
 	}
 	if photo := platform_take_photo() {
@@ -59,12 +60,15 @@ fn build() ui2.Element {
 	a.bottom_inset = inset
 	b := ui2.bounds()
 	top := top_inset()
-	children := match a.screen {
+	mut children := match a.screen {
 		.login { login_screen(a, b, top) }
 		.unlock { unlock_screen(a, b, top) }
 		.home { home_screen(a, b, top) }
 		.chat { chat_screen(mut a, b, top) }
 		.settings { settings_screen(a, b, top) }
+	}
+	if a.image_viewer.path != '' {
+		children << image_viewer(a.image_viewer, b, top)
 	}
 	return ui2.screen(c_bg, children)
 }
@@ -81,6 +85,10 @@ fn submit_field(mut a App, field string) {
 }
 
 fn go_back(mut a App) {
+	if a.image_viewer.path != '' {
+		a.image_viewer = ImageViewer{}
+		return
+	}
 	match a.screen {
 		.chat, .settings {
 			ui2.dismiss_keyboard()
@@ -109,7 +117,7 @@ fn on_key_event(event ui2.KeyEvent) {
 			return
 		}
 		mut a := app()
-		if a.screen != .chat || !platform_clipboard_has_image() {
+		if a.screen != .chat || a.image_viewer.path != '' || !platform_clipboard_has_image() {
 			return
 		}
 		ui2.consume_key()
@@ -120,6 +128,13 @@ fn on_key_event(event ui2.KeyEvent) {
 
 fn on_event(id string) {
 	mut a := app()
+	if a.image_viewer.path != '' {
+		if id == 'close_image' {
+			go_back(mut a)
+			ui2.refresh()
+		}
+		return
+	}
 	match id {
 		'login_next' {
 			ui2.focus('login_pass')
@@ -188,6 +203,8 @@ fn on_event(id string) {
 				}
 			} else if id.starts_with('resend:') {
 				resend(mut a, id.all_after(':'))
+			} else if id.starts_with('image_open:') {
+				open_image(mut a, id.all_after(':'))
 			} else if id.starts_with('image_retry:') {
 				parts := id.split(':')
 				if parts.len == 3 {
