@@ -455,7 +455,6 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64) f64 {
 		layout.width = width
 		layout.exact = exact
 	}
-	body := style(c_text, text_size, false)
 	mut y := if layout.rows.len == 0 { 8.0 } else { layout.rows.last().end }
 	for i in layout.rows.len .. msgs.len {
 		m := msgs[i]
@@ -479,12 +478,13 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64) f64 {
 			y = end
 			continue
 		}
-		lines := ui2.wrap_text_to_width(m.text, body, if m.state == .received {
+		lines := ui2.wrap_text_to_width(m.text, message_text_style(m, c_text), if m.state == .received {
 			body_width
 		} else {
 			body_width - status_w
 		})
-		end := y + line_h * f64(if lines.len > 0 { lines.len } else { 1 }) + quote_space
+		body_line_h := if m.reply_to_id > 0 { reply_line_h } else { line_h }
+		end := y + body_line_h * f64(if lines.len > 0 { lines.len } else { 1 }) + quote_space
 		layout.rows << MsgRow{
 			y:            y
 			end:          end
@@ -664,6 +664,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		y := row.y + offset
 		mut ty := y
 		body_width := if m.id > 0 { width - reply_action_w } else { width }
+		body_line_h := if m.reply_to_id > 0 { reply_line_h } else { line_h }
 		if row.starts_group {
 			top_y := y - 22
 			children << avatar(m.user, pad, top_y + 2, 36, false)
@@ -715,11 +716,11 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		}
 		if m.state == .failed {
 			// The whole message retries on tap.
-			h := line_h * f64(if row.lines.len > 0 { row.lines.len } else { 1 })
+			h := body_line_h * f64(if row.lines.len > 0 { row.lines.len } else { 1 })
 			mut inner := []ui2.Element{}
 			for j, line in row.lines {
-				inner << label(line, ui2.rect(0, line_h * j, width - status_w, line_h), style(c_dim,
-					text_size, false))
+				inner << label(line, ui2.rect(0, body_line_h * j, width - status_w, body_line_h),
+					message_text_style(m, c_dim))
 			}
 			inner << send_status(a, m, ui2.rect(width - status_w, h - line_h, status_w, line_h))
 			children << ui2.button_view('resend:${m.client_id}', ui2.rect(msg_x, ty, width, h),
@@ -728,10 +729,10 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		}
 		for line in row.lines {
 			if line != '' {
-				children << label(line, ui2.rect(msg_x, ty, body_width, line_h), style(c_text,
-					text_size, false))
+				children << label(line, ui2.rect(msg_x, ty, body_width, body_line_h),
+					message_text_style(m, c_text))
 			}
-			ty += line_h
+			ty += body_line_h
 		}
 		if m.state != .received {
 			children << send_status(a, m, ui2.rect(msg_x + body_width - status_w, ty - line_h, status_w,

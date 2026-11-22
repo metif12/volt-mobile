@@ -4,10 +4,18 @@ import math
 import ui2
 
 const reply_quote_h = 80.0
+const reply_line_h = 36.0
 const reply_gap = 4.0
 const reply_action_w = 32.0
 const reply_olive = u32(0x657726)
 const reply_pale = u32(0xf1f2eb)
+
+fn message_text_style(msg MsgItem, color u32) ui2.TextStyle {
+	if msg.reply_to_id > 0 {
+		return ui2.TextStyle{ color: color, font_family: 'monospace', size: 24 }
+	}
+	return style(color, text_size, false)
+}
 
 fn reply_action(id int, x f64, y f64, over_image bool) ui2.Element {
 	background := if over_image { box(c_panel, 6) } else { ui2.BoxStyle{ transparent: true } }
@@ -141,7 +149,7 @@ fn reply_quote(id string, source MsgItem, x f64, y f64, width f64) ui2.Element {
 		color: 0
 	}
 	return ui2.view(id, ui2.rect(x, y, w, reply_quote_h), bg, [
-		label(author, ui2.rect(18, 4, w - 30, 36), name_style),
-		label(text, ui2.rect(18, 40, w - 30, 36), text_style),
+		label(author, ui2.rect(18, 4, w - 30, reply_line_h), name_style),
+		label(text, ui2.rect(18, 4 + reply_line_h, w - 30, reply_line_h), text_style),
 	])
 }
