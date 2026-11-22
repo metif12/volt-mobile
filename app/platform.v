@@ -18,7 +18,8 @@ $if ios {
 	#include "@DIR/platform_ios.h"
 }
 
-fn C.volt_android_show_keyboard(show int)
+fn C.volt_android_show_keyboard(show int, multiline int)
+fn C.volt_android_reset_composer_input()
 fn C.volt_android_set_back_enabled(enabled int)
 fn C.volt_android_take_input(buf &u8, cap int) int
 fn C.volt_android_install_wake(cb fn ())
@@ -127,54 +128,70 @@ fn platform_frame(mut app App) ?PlatformInput {
 		focused := ui2.focused_id()
 		if focused != app.keyboard_field {
 			app.keyboard_field = focused
-			C.volt_android_show_keyboard(if focused != '' { 1 } else { 0 })
+			C.volt_android_show_keyboard(if focused != '' { 1 } else { 0 }, if focused == 'composer' {
+				1
+			} else {
+				0
+			})
 		}
 		C.volt_android_install_wake(fn () {
 			ui2.request_refresh()
 		})
-		mut buf := [4096]u8{}
+		mut buf := [16384]u8{}
 		n := C.volt_android_take_input(&buf[0], buf.len)
 		if n <= 0 {
 			return none
 		}
-		mut text := []u8{}
-		mut backspace := 0
-		mut enter := false
-		mut back := false
-		mut paste := false
-		for i in 0 .. n {
-			c := buf[i]
-			if c == android_key_back {
-				back = true
-			} else if c == android_key_paste_image {
-				paste = true
-			} else if c == android_key_backspace {
+		return decode_android_input(buf[..n], focused == 'composer')
+	} $else {
+		return none
+	}
+}
+
+fn decode_android_input(bytes []u8, multiline bool) PlatformInput {
+	mut text := []u8{cap: bytes.len}
+	mut backspace := 0
+	mut enter := false
+	mut back := false
+	mut paste := false
+	for c in bytes {
+		match c {
+			android_key_back { back = true }
+			android_key_paste_image { paste = true }
+			android_key_backspace {
 				if text.len > 0 {
 					// Drop a whole UTF-8 sequence.
 					for text.len > 0 {
-						last := text.pop()
-						if last & 0xc0 != 0x80 {
+						if text.pop() & 0xc0 != 0x80 {
 							break
 						}
 					}
 				} else {
 					backspace++
 				}
-			} else if c == android_key_enter {
-				enter = true
-			} else {
-				text << c
 			}
+			android_key_enter {
+				if multiline {
+					text << `\n`
+				} else {
+					enter = true
+				}
+			}
+			else { text << c }
 		}
-		return PlatformInput{
-			text:      text.bytestr()
-			backspace: backspace
-			enter:     enter
-			back:      back
-			paste:     paste
-		}
-	} $else {
-		return none
+	}
+	return PlatformInput{
+		text:      text.bytestr()
+		backspace: backspace
+		enter:     enter
+		back:      back
+		paste:     paste
+	}
+}
+
+fn platform_reset_composer_input() {
+	$if android {
+		C.volt_android_reset_composer_input()
 	}
 }
 
@@ -197,6 +214,12 @@ fn apply_android_input(field string, input PlatformInput) bool {
 	if field == '' {
 		return false
 	}
+	$if android {
+		if field == 'composer' {
+			apply_android_composer_input(field, input)
+			return false
+		}
+	}
 	mut value := ui2.text(field).runes()
 	for _ in 0 .. input.backspace {
 		if value.len > 0 {
@@ -208,6 +231,24 @@ fn apply_android_input(field string, input PlatformInput) bool {
 		ui2.set_text(field, updated)
 	}
 	return input.enter
+}
+
+fn apply_android_composer_input(field string, input PlatformInput) {
+	mut backspaces := input.backspace
+	if backspaces > 0 && ui2.text_area_selection_length(field) > 0 {
+		ui2.insert_text_area_text(field, '')
+		backspaces--
+	}
+	if backspaces > 0 {
+		value := ui2.text(field)
+		caret := ui2.code_editor_selection_from_native(value, ui2.text_area_caret(field), 0).caret
+		anchor := if caret > backspaces { caret - backspaces } else { 0 }
+		location, length := ui2.code_editor_selection_to_native(value, ui2.TextSelection{anchor, caret})
+		ui2.text_area_set_selection(field, location, length)
+	}
+	if backspaces > 0 || input.text != '' {
+		ui2.insert_text_area_text(field, input.text)
+	}
 }
 
 // platform_clipboard_has_image reports whether the clipboard holds an image.

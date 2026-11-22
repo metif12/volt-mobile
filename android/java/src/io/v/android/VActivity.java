@@ -49,6 +49,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 
@@ -80,7 +81,7 @@ public class VActivity extends NativeActivity {
 	static final int PHOTO_PICKER_FAILED = 1;
 	static final int PHOTO_READ_FAILED = 2;
 
-	static native void nativeOnText(String text);
+	static native void nativeOnText(byte[] text);
 	static native void nativeOnKey(int code);
 	static native void nativeOnKeyboard(int coveredPixels);
 	static native void nativeInit();
@@ -408,17 +409,29 @@ public class VActivity extends NativeActivity {
 	}
 
 	// Called from the render thread through JNI.
-	public void showKeyboard(final boolean show) {
+	public void showKeyboard(final boolean show, final boolean multiline) {
 		runOnUiThread(new Runnable() {
 			public void run() {
 				InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
 				if (show) {
+					inputView.multiline = multiline;
 					inputView.setFocusableInTouchMode(true);
 					inputView.requestFocus();
 					imm.restartInput(inputView);
 					imm.showSoftInput(inputView, InputMethodManager.SHOW_IMPLICIT);
 				} else {
 					imm.hideSoftInputFromWindow(inputView.getWindowToken(), 0);
+				}
+			}
+		});
+	}
+
+	public void resetComposerInput() {
+		runOnUiThread(new Runnable() {
+			public void run() {
+				if (inputView.multiline && inputView.hasFocus()) {
+					InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+					imm.restartInput(inputView);
 				}
 			}
 		});
@@ -677,8 +690,8 @@ public class VActivity extends NativeActivity {
 		}
 	}
 
-	// Sends text one code point at a time: JNI's modified UTF-8 would split
-	// characters outside the BMP (emoji) into surrogate halves otherwise.
+	// Queue UTF-8 a code point at a time so the native input queue can keep
+	// supplementary characters (such as emoji) whole.
 	static void sendText(CharSequence text) {
 		String s = text.toString();
 		int i = 0;
@@ -688,13 +701,15 @@ public class VActivity extends NativeActivity {
 			if (cp == '\n') {
 				nativeOnKey(KEY_ENTER);
 			} else if (cp >= 0x20) {
-				nativeOnText(new String(Character.toChars(cp)));
+				nativeOnText(new String(Character.toChars(cp)).getBytes(StandardCharsets.UTF_8));
 			}
 			i += n;
 		}
 	}
 
 	static class InputView extends View {
+		boolean multiline;
+
 		InputView(Context context) {
 			super(context);
 			setFocusable(true);
@@ -710,8 +725,13 @@ public class VActivity extends NativeActivity {
 		public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
 			outAttrs.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
 				| InputType.TYPE_TEXT_FLAG_CAP_SENTENCES;
-			outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_ACTION_SEND
-				| EditorInfo.IME_FLAG_NO_FULLSCREEN;
+			outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN;
+			if (multiline) {
+				outAttrs.inputType |= InputType.TYPE_TEXT_FLAG_MULTI_LINE;
+				outAttrs.imeOptions |= EditorInfo.IME_FLAG_NO_ENTER_ACTION | EditorInfo.IME_ACTION_NONE;
+			} else {
+				outAttrs.imeOptions |= EditorInfo.IME_ACTION_SEND;
+			}
 			return new BaseInputConnection(this, false) {
 				// Keyboards with suggestions type into composing text and commit
 				// it at the end of a word. The field shows it as it is typed:
@@ -757,6 +777,11 @@ public class VActivity extends NativeActivity {
 						nativeOnKey(KEY_BACKSPACE);
 					}
 					return true;
+				}
+
+				@Override
+				public boolean deleteSurroundingTextInCodePoints(int beforeLength, int afterLength) {
+					return deleteSurroundingText(beforeLength, afterLength);
 				}
 
 				@Override

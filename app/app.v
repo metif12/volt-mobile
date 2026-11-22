@@ -160,6 +160,9 @@ mut:
 	// view at its end in the same frame, with no jump from the top.
 	transcript_gen int
 	image_viewer   ImageViewer
+	// The Android draft's layout and Send tap are processed on the UI thread.
+	composer_layout ComposerLayout
+	send_pressed    bool
 	// Images by image_key: what each shows and whether its copy was acked.
 	images        map[string]ImageState
 	image_queue   []ImageJob
@@ -510,6 +513,7 @@ fn open_chat(mut a App, chat ChatItem) {
 	a.status = ''
 	a.screen = .chat
 	ui2.set_text('composer', '')
+	platform_reset_composer_input()
 	mark_read(mut a, chat.id)
 	platform_seen_chat(chat.id)
 	gen := a.session_gen
@@ -630,6 +634,7 @@ fn send_current(mut a App) {
 		return
 	}
 	ui2.set_text('composer', '')
+	platform_reset_composer_input()
 	a.status = ''
 	item := MsgItem{
 		user:      a.username

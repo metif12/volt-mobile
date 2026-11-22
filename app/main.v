@@ -36,6 +36,12 @@ fn build() ui2.Element {
 			paste_image(mut a)
 		}
 	}
+	if a.send_pressed {
+		a.send_pressed = false
+		if a.screen == .chat {
+			send_current(mut a)
+		}
+	}
 	if req := platform_take_open_chat() {
 		a.image_viewer = ImageViewer{}
 		open_chat_request(mut a, req)
@@ -79,7 +85,6 @@ fn submit_field(mut a App, field string) {
 		'login_user' { ui2.focus('login_pass') }
 		'login_pass' { do_login(mut a) }
 		'unlock_key' { do_unlock(mut a) }
-		'composer' { send_current(mut a) }
 		else {}
 	}
 }
@@ -170,7 +175,12 @@ fn on_event(id string) {
 			}
 		}
 		'send' {
-			send_current(mut a)
+			$if android {
+				// The IME can have text queued when the user taps Send.
+				a.send_pressed = true
+			} $else {
+				send_current(mut a)
+			}
 		}
 		'older' {
 			load_older(mut a)

@@ -114,35 +114,14 @@ static int volt_android_take_input(unsigned char *buf, int cap) {
 }
 
 JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeOnText(JNIEnv *env, jclass cls,
-		jstring text) {
+		jbyteArray text) {
 	(void)cls;
-	if (text == NULL) {
-		return;
+	jsize len = (*env)->GetArrayLength(env, text);
+	unsigned char utf[4];
+	if (len > 0 && len <= sizeof(utf)) {
+		(*env)->GetByteArrayRegion(env, text, 0, len, (jbyte *)utf);
+		volt_input_push(utf, len);
 	}
-	const char *utf = (*env)->GetStringUTFChars(env, text, NULL);
-	if (utf == NULL) {
-		return;
-	}
-	// Modified UTF-8 only differs for NUL and supplementary characters; the
-	// latter are fixed up on the Java side by sending them one at a time.
-	int len = (int)strlen(utf);
-	unsigned char clean[1024];
-	int out = 0;
-	for (int i = 0; i < len; i++) {
-		unsigned char c = (unsigned char)utf[i];
-		if (c >= 1 && c <= 4) {
-			continue;
-		}
-		clean[out++] = c;
-		if (out == (int)sizeof(clean)) {
-			volt_input_push(clean, out);
-			out = 0;
-		}
-	}
-	if (out > 0) {
-		volt_input_push(clean, out);
-	}
-	(*env)->ReleaseStringUTFChars(env, text, utf);
 }
 
 JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeOnKey(JNIEnv *env, jclass cls,
@@ -185,9 +164,8 @@ static void volt_android_release_env(JNIEnv *env, const ANativeActivity *activit
 	}
 }
 
-// volt_android_call_bool calls a `void name(boolean)` method of VActivity
-// from the render thread.
-static void volt_android_call_bool(const char *name, int value) {
+// Call a void method of VActivity from the render thread.
+static void volt_android_call_activity(const char *name, const char *signature, const jvalue *args) {
 	const ANativeActivity *activity = NULL;
 	int attached = 0;
 	JNIEnv *env = volt_android_env(&activity, &attached);
@@ -195,9 +173,9 @@ static void volt_android_call_bool(const char *name, int value) {
 		return;
 	}
 	jclass cls = (*env)->GetObjectClass(env, activity->clazz);
-	jmethodID method = (*env)->GetMethodID(env, cls, name, "(Z)V");
+	jmethodID method = (*env)->GetMethodID(env, cls, name, signature);
 	if (method != NULL) {
-		(*env)->CallVoidMethod(env, activity->clazz, method, value ? JNI_TRUE : JNI_FALSE);
+		(*env)->CallVoidMethodA(env, activity->clazz, method, args);
 	}
 	(*env)->DeleteLocalRef(env, cls);
 	volt_android_release_env(env, activity, attached);
@@ -542,12 +520,18 @@ static void volt_android_open_notification_settings(void) {
 	volt_static_call("openNotificationSettings", "()V", 0);
 }
 
-static void volt_android_show_keyboard(int show) {
-	volt_android_call_bool("showKeyboard", show);
+static void volt_android_show_keyboard(int show, int multiline) {
+	jvalue args[] = {{.z = show != 0}, {.z = multiline != 0}};
+	volt_android_call_activity("showKeyboard", "(ZZ)V", args);
+}
+
+static void volt_android_reset_composer_input(void) {
+	volt_android_call_activity("resetComposerInput", "()V", NULL);
 }
 
 static void volt_android_set_back_enabled(int enabled) {
-	volt_android_call_bool("setBackEnabled", enabled);
+	jvalue args[] = {{.z = enabled != 0}};
+	volt_android_call_activity("setBackEnabled", "(Z)V", args);
 }
 
 #endif

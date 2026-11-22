@@ -1,5 +1,6 @@
 module main
 
+import math
 import time
 import ui2
 
@@ -18,7 +19,8 @@ const c_line = u32(0x3f4147)
 const header_h = 52.0
 const tabs_h = 44.0
 const row_h = 64.0
-const composer_h = 56.0
+const composer_button_h = 40.0
+const composer_pad = 8.0
 const pad = 16.0
 const line_h = 20.0
 const text_size = 15.0
@@ -529,7 +531,16 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	bottom := bottom_inset()
 	status_h := if a.status != '' { 28.0 } else { 0.0 }
 	list_y := top + header_h
-	list_h := b.height - list_y - composer_h - bottom - status_h
+	send_w := 72.0
+	// Touch screens have no Cmd+V: offer the clipboard's image as a button.
+	paste_w := if clipboard_image(mut a) { 64.0 } else { 0.0 }
+	photo_w := if platform_has_photo_picker() { 70.0 } else { 0.0 }
+	field_w := b.width - 10 - send_w - 14 - paste_w - photo_w
+	available_h := b.height - list_y - bottom - status_h
+	previous_field_h := a.composer_layout.height
+	field, field_h := chat_composer(mut a, 'Message ${title}', field_w, available_h - 2 * composer_pad)
+	composer_h := field_h + 2 * composer_pad
+	list_h := math.max(0.0, available_h - composer_h)
 	width := transcript_width()
 	rows, content_h := layout_transcript(a.msgs, width)
 	offset := if a.has_more { 48.0 } else { 0.0 }
@@ -611,6 +622,11 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 			32, b.width)
 	}
 	transcript_id := 'transcript_${a.chat.id}_${a.transcript_gen}'
+	if field_h > previous_field_h && previous_field_h > 0
+		&& ui2.scroll_offset(transcript_id) + list_h + field_h - previous_field_h >= content_h + offset - 2 * line_h {
+		// Keep the newest messages visible when the composer grows at the end.
+		a.scroll_bottom = 2
+	}
 	out << ui2.Element{
 		...ui2.scroll(transcript_id, ui2.rect(0, list_y, b.width, list_h), c_bg, children)
 		enabled: a.image_viewer.path == ''
@@ -640,26 +656,23 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		])
 		y += status_h
 	}
-	send_w := 72.0
-	// Touch screens have no Cmd+V: offer the clipboard's image as a button.
-	paste_w := if clipboard_image(mut a) { 64.0 } else { 0.0 }
-	photo_w := if platform_has_photo_picker() { 70.0 } else { 0.0 }
+	button_y := composer_pad + field_h - composer_button_h
 	mut bar := [
-		ui2.text_field_with_submit('composer', 'send', 'Message ${title}', '', ui2.rect(10,
-			8, b.width - 10 - send_w - 14 - paste_w - photo_w, 40), field_box(), style(c_text,
-			16, false), ui2.keyboard_default),
+		field,
 		primary_button('send', if a.sending > 0 { '…' } else { 'Send' }, ui2.rect(b.width - send_w - 10,
-			8, send_w, 40), true),
+			button_y, send_w, composer_button_h), true),
 	]
 	if paste_w > 0 {
 		bar << ui2.button('paste_image', if photo_w > 0 { 'Paste' } else { 'Image' }, ui2.rect(b.width - send_w - 10 - paste_w,
-			8, paste_w - 4, 40), box(c_input, 8), centered(c_accent, 14, true))
+			button_y, paste_w - 4, composer_button_h), box(c_input, 8), centered(c_accent, 14,
+			true))
 	}
 	if photo_w > 0 {
 		picking := a.photo_pick.request != 0
 		bar << ui2.Element{
 			...ui2.button('pick_photo', if picking { '…' } else { 'Photos' }, ui2.rect(b.width - send_w - 10 - paste_w - photo_w,
-				8, photo_w - 4, 40), box(c_input, 8), centered(c_accent, 14, true))
+				button_y, photo_w - 4, composer_button_h), box(c_input, 8), centered(c_accent,
+				14, true))
 			enabled: !picking
 		}
 	}
