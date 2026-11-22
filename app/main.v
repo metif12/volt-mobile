@@ -32,7 +32,7 @@ fn build() ui2.Element {
 	drain_inbox(mut a)
 	voice_media_events(mut a)
 	if input := platform_frame(mut a) {
-		if a.call.phase == .idle && a.call_notice == '' && a.image_viewer.path == '' && a.reaction_target == 0
+		if a.call.phase == .idle && a.call_notice == '' && a.image_viewer.path == '' && a.reaction_target == 0 && a.pending_image.bytes.len == 0
 			&& apply_android_input(a.keyboard_field, input) {
 			submit_field(mut a, a.keyboard_field)
 		}
@@ -46,7 +46,7 @@ fn build() ui2.Element {
 	}
 	if a.send_pressed {
 		a.send_pressed = false
-		if a.screen == .chat {
+		if a.screen == .chat && a.pending_image.bytes.len == 0 {
 			send_current(mut a)
 		}
 	}
@@ -88,6 +88,9 @@ fn build() ui2.Element {
 	if a.reaction_target > 0 {
 		children << reaction_picker(b, a.bottom_inset)
 	}
+	if a.pending_image.bytes.len > 0 {
+		children << send_image_dialog(b, a.bottom_inset)
+	}
 	if a.call.phase != .idle || a.call_notice != '' {
 		children << voice_call_view(a.call, a.call_notice, b)
 	}
@@ -114,6 +117,10 @@ fn go_back(mut a App) {
 	}
 	if a.image_viewer.path != '' {
 		a.image_viewer = ImageViewer{}
+		return
+	}
+	if a.pending_image.bytes.len > 0 {
+		discard_pending_image(mut a)
 		return
 	}
 	if a.reaction_target > 0 {
@@ -146,7 +153,7 @@ fn go_back(mut a App) {
 fn on_key_event(event ui2.KeyEvent) {
 	$if !ios {
 		mut a := app()
-		if a.reaction_target > 0 {
+		if a.reaction_target > 0 || a.pending_image.bytes.len > 0 {
 			if event.code == .escape {
 				go_back(mut a)
 				ui2.consume_key()
@@ -178,6 +185,17 @@ fn on_event(id string) {
 			go_back(mut a)
 			ui2.refresh()
 		}
+		return
+	}
+	if a.pending_image.bytes.len > 0 {
+		match id {
+			'send_normal_image', 'send_blurred_image' {
+				send_image(mut a, id == 'send_blurred_image')
+			}
+			'cancel_image', 'cancel_image_backdrop', 'back' { discard_pending_image(mut a) }
+			else {}
+		}
+		ui2.refresh()
 		return
 	}
 	if a.reaction_target > 0 {
@@ -287,6 +305,8 @@ fn on_event(id string) {
 				toggle_reaction(mut a, target.all_before(':').int(), target.all_after(':'))
 			} else if id.starts_with('image_open:') {
 				open_image(mut a, id.all_after(':'))
+			} else if id.starts_with('image_reveal:') {
+				a.revealed_images[id.all_after(':').int()] = true
 			} else if id.starts_with('image_retry:') {
 				parts := id.split(':')
 				if parts.len == 3 {

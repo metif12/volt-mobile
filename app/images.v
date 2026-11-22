@@ -257,8 +257,13 @@ struct PhotoPick {
 	session_gen int
 }
 
+struct PendingImage {
+	bytes    []u8
+	manifest FileManifest
+}
+
 fn pick_photo(mut a App) {
-	if a.screen != .chat || a.chat.id == 0 || a.photo_pick.request != 0 {
+	if a.screen != .chat || a.chat.id == 0 || a.photo_pick.request != 0 || a.pending_image.bytes.len > 0 {
 		return
 	}
 	ui2.dismiss_keyboard()
@@ -287,7 +292,7 @@ fn finish_photo_pick(mut a App, photo PhotoResult) {
 	if photo.problem != '' {
 		a.status = photo.problem
 	} else if photo.bytes.len > 0 {
-		send_image(mut a, photo.bytes, 'image/jpeg', photo.width, photo.height, 'photo')
+		choose_image_visibility(mut a, photo.bytes, 'image/jpeg', photo.width, photo.height, 'photo')
 	}
 }
 
@@ -302,9 +307,9 @@ fn clipboard_image(mut a App) bool {
 	return a.clip_image
 }
 
-// paste_image sends the clipboard's image to the open chat.
+// paste_image prepares the clipboard's image for the open chat.
 fn paste_image(mut a App) {
-	if a.chat.id == 0 {
+	if a.chat.id == 0 || a.pending_image.bytes.len > 0 {
 		return
 	}
 	dir := images_dir()
@@ -331,10 +336,40 @@ fn paste_image(mut a App) {
 		a.status = 'The clipboard image is not PNG, JPEG, GIF or WebP'
 		return
 	}
-	send_image(mut a, bytes, mime, int(natural.width), int(natural.height), 'pasted-image')
+	choose_image_visibility(mut a, bytes, mime, int(natural.width), int(natural.height), 'pasted-image')
 }
 
-fn send_image(mut a App, bytes []u8, mime string, width int, height int, name string) {
+fn choose_image_visibility(mut a App, bytes []u8, mime string, width int, height int, name string) {
+	ui2.dismiss_keyboard()
+	discard_pending_image(mut a)
+	a.pending_image = PendingImage{
+		bytes:    bytes
+		manifest: FileManifest{
+			name:      '${name}.${mime_ext(mime)}'
+			size:      bytes.len
+			width:     width
+			height:    height
+			mime:      mime
+			ephemeral: a.chat.private
+		}
+	}
+}
+
+fn discard_pending_image(mut a App) {
+	$if ios {
+		if a.pending_image.bytes.len > 0 {
+			unsafe { a.pending_image.bytes.free() }
+		}
+	}
+	a.pending_image = PendingImage{}
+}
+
+fn send_image(mut a App, blurred bool) {
+	if a.screen != .chat || a.pending_image.bytes.len == 0 {
+		return
+	}
+	pending := a.pending_image
+	a.pending_image = PendingImage{}
 	a.sending++
 	a.status = ''
 	gen := a.session_gen
@@ -344,16 +379,19 @@ fn send_image(mut a App, bytes []u8, mime string, width int, height int, name st
 	reply_scope := a.reply_scope
 	a.reply_to_id = 0
 	manifest := FileManifest{
-		name:      '${name}.${mime_ext(mime)}'
-		size:      bytes.len
-		width:     width
-		height:    height
-		is_image:  true
-		mime:      mime
-		ephemeral: chat.private
+		...pending.manifest
+		// Older clients show a file row and keep the image out of the transcript.
+		is_image: !blurred
+		blurred:  blurred
 	}
 	client_id := rand.uuid_v4()
+	bytes := pending.bytes
 	spawn fn [gen, c, chat, bytes, manifest, client_id, reply_to_id, reply_scope] () {
+		defer {
+			$if ios {
+				unsafe { bytes.free() }
+			}
+		}
 		mut cr := c
 		msg := cr.send_image(chat, bytes, manifest, client_id, reply_to_id) or {
 			reason := err.msg()

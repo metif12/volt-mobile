@@ -1,6 +1,7 @@
 module main
 
 import os
+import ui2
 
 fn test_parse_file_message_reads_the_manifest() {
 	info := parse_file_message('volt:file:v1:{"id":12,"name":"pasted-image.png","size":2048,"width":640,"height":480,"is_image":true,"mime":"image/png","ephemeral":true}') or {
@@ -81,6 +82,23 @@ fn test_msg_item_recognizes_file_messages() {
 	plain := msg_item(ApiMsg{ id: 2 }, 'just text')
 	assert plain.file.id == 0
 	assert plain.text == 'just text'
+}
+
+fn test_blurred_image_manifest_stays_covered_until_revealed() {
+	text := file_message_text(FileManifest{ id: 9, name: 'photo.png', mime: 'image/png', blurred: true })
+	m := msg_item(ApiMsg{ id: 1, chat_id: 7 }, text)
+	assert m.file.shows_inline()
+	assert m.file.blurred && !m.file.is_image
+	assert m.text == '[Blurred image]'
+	mut a := App{ screen: .chat, chat: ChatItem{ id: 7 } }
+	frame := ui2.rect(0, 0, 180, 120)
+	covered := image_message(mut a, m, frame)
+	assert covered.id == 'image_reveal:9'
+	assert a.images.len == 0
+	a.images['7:9'] = ImageState{ status: .ready, path: 'photo.png' }
+	assert image_message(mut a, m, frame).id == covered.id
+	a.revealed_images[9] = true
+	assert image_message(mut a, m, frame).id == 'image:1'
 }
 
 fn test_sniff_image_mime() {

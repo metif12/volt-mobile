@@ -414,6 +414,29 @@ fn image_viewer(image ImageViewer, b ui2.Rect, top f64) ui2.Element {
 	])
 }
 
+fn send_image_dialog(b ui2.Rect, bottom f64) ui2.Element {
+	width := math.min(300.0, b.width - 2 * pad)
+	height := 206.0
+	button_w := width - 24
+	return ui2.view('send_image_dialog', b, ui2.BoxStyle{ transparent: true }, [
+		ui2.Element{
+			...ui2.button('cancel_image_backdrop', '', b, ui2.BoxStyle{ transparent: true },
+				ui2.TextStyle{})
+			accessibility_role: 'presentation'
+		},
+		ui2.view('send_image_options', ui2.rect((b.width - width) / 2,
+			math.max(pad, (b.height - bottom - height) / 2), width, height), box(c_panel, 12), [
+			label('Send image?', ui2.rect(12, 8, button_w, 36), centered(c_text, 17, true)),
+			ui2.button('send_blurred_image', 'Send blurred', ui2.rect(12, 50, button_w, 44),
+				box(c_input, 8), centered(c_accent, 15, true)),
+			ui2.button('send_normal_image', 'Send image', ui2.rect(12, 100, button_w, 44),
+				box(c_input, 8), centered(c_text, 15, true)),
+			ui2.button('cancel_image', 'Cancel', ui2.rect(12, 150, button_w, 44),
+				box(c_panel, 8), centered(c_dim, 15, false)),
+		]),
+	])
+}
+
 struct MsgRow {
 	y             f64 // Where the body starts, below a group's name line.
 	end           f64
@@ -478,7 +501,11 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 		reaction_space := if reactions.len > 0 { reactions.last().y + reaction_chip_h } else { 0.0 }
 		if m.file.shows_inline() {
 			image_width := if right_aligned { body_width - status_w } else { width }
-			w, h := image_display_size(m.file.width, m.file.height, image_width)
+			mut w, mut h := image_display_size(m.file.width, m.file.height, image_width)
+			if m.file.blurred {
+				w = math.max(w, math.min(image_width, 122.0))
+				h = math.max(h, 44.0)
+			}
 			end := y + h + 4 + quote_space + reaction_space
 			layout.rows << MsgRow{
 				y:             y
@@ -551,6 +578,10 @@ fn scroll_extent(height f64) ui2.Element {
 // image_message draws an image message: the local copy once there is one,
 // otherwise a box saying what is happening. A failed one retries on tap.
 fn image_message(mut a App, m MsgItem, frame ui2.Rect) ui2.Element {
+	if m.file.blurred && !a.revealed_images[m.file.id] {
+		return ui2.button('image_reveal:${m.file.id}', 'Reveal image', frame, box(c_panel, 8),
+			centered(c_accent, 13, true))
+	}
 	st := image_state(mut a, m.chat_id, m.file)
 	if st.status == .ready {
 		// Shown in the open chat: this device now keeps the image, so an

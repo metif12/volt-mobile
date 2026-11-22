@@ -207,6 +207,8 @@ mut:
 	clip_image      bool // The clipboard holds an image, as last checked.
 	clip_checked    i64  // When, in ms; checking is an IPC call on phones.
 	photo_pick      PhotoPick
+	pending_image   PendingImage
+	revealed_images map[int]bool
 	call            VoiceCall
 	call_generation int
 	call_notice     string
@@ -498,6 +500,8 @@ fn logout(mut a App, reason string) {
 	a.channels = []
 	a.chat = ChatItem{}
 	a.image_viewer = ImageViewer{}
+	discard_pending_image(mut a)
+	a.revealed_images.clear()
 	a.msgs = []
 	a.reply_to_id = 0
 	a.reply_sources.clear()
@@ -579,6 +583,8 @@ fn open_server(mut a App, server ServerItem) {
 
 fn open_chat(mut a App, chat ChatItem) {
 	a.image_viewer = ImageViewer{}
+	discard_pending_image(mut a)
+	a.revealed_images.clear()
 	a.chat = chat
 	a.reply_to_id = 0
 	a.reply_sources.clear()

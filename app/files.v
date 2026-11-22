@@ -32,6 +32,7 @@ struct FileInfo {
 	mime      string
 	ephemeral bool
 	chunked   bool
+	blurred   bool
 }
 
 // FileManifest is what this app writes, in the web client's field order.
@@ -44,6 +45,7 @@ struct FileManifest {
 	is_image  bool
 	mime      string
 	ephemeral bool
+	blurred   bool @[omitempty]
 }
 
 fn parse_file_message(text string) ?FileInfo {
@@ -64,7 +66,7 @@ fn file_message_text(m FileManifest) string {
 // shows_inline is whether a file message is drawn as an image rather than a
 // "[File: name]" row.
 fn (f FileInfo) shows_inline() bool {
-	if f.id <= 0 || !f.is_image || f.chunked {
+	if f.id <= 0 || (!f.is_image && !f.blurred) || f.chunked {
 		return false
 	}
 	mime := f.declared_mime()
@@ -90,7 +92,7 @@ fn (f FileInfo) declared_mime() string {
 // image, the file's name otherwise.
 fn file_row_text(f FileInfo) string {
 	if f.shows_inline() {
-		return '[Image]'
+		return if f.blurred { '[Blurred image]' } else { '[Image]' }
 	}
 	name := if f.name.trim_space() != '' { f.name } else { 'file' }
 	return '[File: ${name}]'
