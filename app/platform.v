@@ -233,21 +233,23 @@ fn apply_android_input(field string, input PlatformInput) bool {
 	return input.enter
 }
 
-fn apply_android_composer_input(field string, input PlatformInput) {
-	mut backspaces := input.backspace
-	if backspaces > 0 && ui2.text_area_selection_length(field) > 0 {
-		ui2.insert_text_area_text(field, '')
-		backspaces--
-	}
-	if backspaces > 0 {
-		value := ui2.text(field)
-		caret := ui2.code_editor_selection_from_native(value, ui2.text_area_caret(field), 0).caret
-		anchor := if caret > backspaces { caret - backspaces } else { 0 }
-		location, length := ui2.code_editor_selection_to_native(value, ui2.TextSelection{anchor, caret})
-		ui2.text_area_set_selection(field, location, length)
-	}
-	if backspaces > 0 || input.text != '' {
-		ui2.insert_text_area_text(field, input.text)
+$if android {
+	fn apply_android_composer_input(field string, input PlatformInput) {
+		mut backspaces := input.backspace
+		if backspaces > 0 && ui2.text_area_selection_length(field) > 0 {
+			ui2.insert_text_area_text(field, '')
+			backspaces--
+		}
+		if backspaces > 0 {
+			value := ui2.text(field)
+			caret := ui2.code_editor_selection_from_native(value, ui2.text_area_caret(field), 0).caret
+			anchor := if caret > backspaces { caret - backspaces } else { 0 }
+			location, length := ui2.code_editor_selection_to_native(value, ui2.TextSelection{anchor, caret})
+			ui2.text_area_set_selection(field, location, length)
+		}
+		if backspaces > 0 || input.text != '' {
+			ui2.insert_text_area_text(field, input.text)
+		}
 	}
 }
 
