@@ -16,6 +16,8 @@ struct ComposerLayout {
 	caret   int
 	focused bool
 	reveal  bool
+	exact   bool
+	rows    []ComposerRow
 }
 
 struct ComposerRow {
@@ -94,9 +96,15 @@ fn chat_composer(mut a App, placeholder string, width f64, available_height f64)
 
 fn multiline_composer(mut a App, placeholder string, width f64, available_height f64, text_style ui2.TextStyle) (ui2.Element, f64) {
 	value := ui2.text('composer')
-	runes := value.runes()
+	previous := a.composer_layout
+	exact := ui2.text_measurement_exact()
 	text_width := math.max(1.0, width - composer_text_inset - composer_scroll_gutter)
-	rows := composer_rows(runes, text_width, text_style)
+	rows := if value == previous.text && width == previous.width && exact == previous.exact
+		&& previous.rows.len > 0 {
+		previous.rows
+	} else {
+		composer_rows(value.runes(), text_width, text_style)
+	}
 	content_height := f64(rows.len) * composer_line_height + 2 * composer_text_inset
 	max_height := math.min(available_height, composer_max_rows * composer_line_height + 2 * composer_text_inset)
 	height := math.max(composer_button_h, math.min(content_height, max_height))
@@ -112,9 +120,8 @@ fn multiline_composer(mut a App, placeholder string, width f64, available_height
 	}
 	row_y := f64(row_index) * composer_line_height
 	mut offset := math.min(ui2.scroll_offset('composer'), math.max(0.0, content_height - height))
-	previous := a.composer_layout
 	changed := value != previous.text || caret != previous.caret || width != previous.width
-		|| height != previous.height || focused != previous.focused
+		|| height != previous.height || focused != previous.focused || exact != previous.exact
 	mut reveal := false
 	if focused && (changed || previous.reveal) {
 		visible_height := height - 2 * composer_text_inset
@@ -130,7 +137,16 @@ fn multiline_composer(mut a App, placeholder string, width f64, available_height
 			}
 		}
 	}
-	a.composer_layout = ComposerLayout{value, width, height, caret, focused, reveal}
+	a.composer_layout = ComposerLayout{
+		text:    value
+		width:   width
+		height:  height
+		caret:   caret
+		focused: focused
+		reveal:  reveal
+		exact:   exact
+		rows:    rows
+	}
 	mut children := [
 		ui2.Element{
 			...ui2.text_area('composer', '', ui2.rect(0, 0, width, height), field_box(), text_style)
@@ -146,7 +162,7 @@ fn multiline_composer(mut a App, placeholder string, width f64, available_height
 	// insertion point over it, using the wrapped row and live scroll offset.
 	if focused && ui2.text_area_selection_length('composer') == 0 {
 		row := rows[row_index]
-		prefix := runes[row.start..math.min(caret, row.end)].string()
+		prefix := value.runes()[row.start..math.min(caret, row.end)].string()
 		x := composer_text_inset + math.min(ui2.measure_text_width(prefix, text_style), text_width - 1)
 		y := composer_text_inset + row_y - offset + 2
 		top := math.max(y, composer_text_inset)

@@ -24,6 +24,7 @@ const composer_pad = 8.0
 const pad = 16.0
 const line_h = 20.0
 const text_size = 15.0
+const older_h = 48.0
 
 const username_colors = [u32(0x368ad1), 0x3fa91f, 0xff8700, 0x8e6bff, 0xd600ff, 0xff009f, 0xc7518b]
 
@@ -283,11 +284,28 @@ fn home_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 	if a.status != '' && !a.busy {
 		status_h = 52
 	}
-	list_h := b.height - list_y - bottom_inset() - status_h
+	list_h := b.height - list_y - a.bottom_inset - status_h
+	id, count, row_y := if a.tab == .direct {
+		'list_direct', a.dms.len, 0.0
+	} else if a.server.id == 0 {
+		'list_servers', a.servers.len, 0.0
+	} else {
+		'list_channels_${a.server.id}', a.channels.len, 48.0
+	}
 	mut rows := []ui2.Element{}
-	mut y := 0.0
+	mut first_row := 0
+	mut end := count
+	$if android || (macos && ui2_custom_rendering ?) {
+		if count > 0 {
+			layout := ui2.virtual_list_fixed(count, row_h, 0) or { panic(err) }
+			range := layout.range(math.max(0.0, list_h), ui2.scroll_offset(id) - row_y, 4)
+			first_row, end = range.start, range.end
+			rows << scroll_extent(row_y + range.total)
+		}
+	}
 	if a.tab == .direct {
-		for chat in a.dms {
+		for i in first_row .. end {
+			chat := a.dms[i]
 			subtitle := if chat.is_partner_online {
 				'online'
 			} else if chat.last_msg_time > 0 {
@@ -295,27 +313,26 @@ fn home_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 			} else {
 				''
 			}
-			rows << list_row('chat:${chat.id}', y, b.width, chat.name, subtitle, if chat.is_partner_online {
+			rows << list_row('chat:${chat.id}', row_h * i, b.width, chat.name, subtitle, if chat.is_partner_online {
 				c_online
 			} else {
 				c_dim
 			}, chat.nr_unread, false, chat.is_partner_online)
-			y += row_h
 		}
 		if a.dms.len == 0 {
 			rows << empty_note(if a.busy { 'Loading…' } else { 'No conversations yet' }, 32,
 				b.width)
 		}
 	} else if a.server.id == 0 {
-		for server in a.servers {
+		for i in first_row .. end {
+			server := a.servers[i]
 			subtitle := if server.long_name != '' && server.long_name != server.name {
 				server.long_name
 			} else {
 				'Server'
 			}
-			rows << list_row('server:${server.id}', y, b.width, server.name, subtitle, c_dim,
+			rows << list_row('server:${server.id}', row_h * i, b.width, server.name, subtitle, c_dim,
 				server.nr_unread, true, false)
-			y += row_h
 		}
 		if a.servers.len == 0 {
 			rows << empty_note(if a.busy { 'Loading…' } else { 'You have not joined any servers' },
@@ -331,26 +348,19 @@ fn home_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 				align: .right
 			}),
 		])
-		y = 48
-		for chat in a.channels {
-			rows << list_row('channel:${chat.id}', y, b.width, '# ${chat.name}', if chat.nr_unread > 0 {
+		for i in first_row .. end {
+			chat := a.channels[i]
+			rows << list_row('channel:${chat.id}', row_y + row_h * i, b.width, '# ${chat.name}', if chat.nr_unread > 0 {
 				'${chat.nr_unread} new'
 			} else {
 				''
 			}, c_dim, chat.nr_unread, true, false)
-			y += row_h
 		}
 		if a.channels.len == 0 {
-			rows << empty_note('Loading channels…', y + 24, b.width)
+			rows << empty_note('Loading channels…', row_y + 24, b.width)
 		}
 	}
-	out << ui2.scroll(if a.tab == .direct {
-		'list_direct'
-	} else if a.server.id == 0 {
-		'list_servers'
-	} else {
-		'list_channels_${a.server.id}'
-	}, ui2.rect(0, list_y, b.width, list_h), c_bg, rows)
+	out << ui2.scroll(id, ui2.rect(0, list_y, b.width, list_h), c_bg, rows)
 	if status_h > 0 {
 		sy := list_y + list_h
 		out << ui2.view('status', ui2.rect(0, sy, b.width, status_h), box(c_panel, 0), [
@@ -405,10 +415,18 @@ fn image_viewer(image ImageViewer, b ui2.Rect, top f64) ui2.Element {
 
 struct MsgRow {
 	y            f64 // Where the body starts, below a group's name line.
+	end          f64
 	starts_group bool
 	lines        []string
 	image_w      f64 // An image message's box; 0 for text.
 	image_h      f64
+}
+
+struct TranscriptLayout {
+mut:
+	width f64
+	exact bool
+	rows  []MsgRow
 }
 
 const msg_x = 64.0
@@ -423,13 +441,24 @@ fn same_group(prev MsgItem, m MsgItem) bool {
 	return prev.user_id == m.user_id && prev.user == m.user && m.time - prev.time < 600
 }
 
-// layout_transcript places every message, Discord style: an avatar, name and
-// time start a group; following messages of the same author continue it.
-fn layout_transcript(msgs []MsgItem, width f64) ([]MsgRow, f64) {
+// Keep the unchanged prefix when messages are appended or confirmed.
+fn (mut layout TranscriptLayout) invalidate_from(index int) {
+	if index < layout.rows.len {
+		layout.rows.trim(index)
+	}
+}
+
+fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64) f64 {
+	exact := ui2.text_measurement_exact()
+	if width != layout.width || exact != layout.exact {
+		layout.rows.clear()
+		layout.width = width
+		layout.exact = exact
+	}
 	body := style(c_text, text_size, false)
-	mut rows := []MsgRow{cap: msgs.len}
-	mut y := 8.0
-	for i, m in msgs {
+	mut y := if layout.rows.len == 0 { 8.0 } else { layout.rows.last().end }
+	for i in layout.rows.len .. msgs.len {
+		m := msgs[i]
 		starts_group := i == 0 || !same_group(msgs[i - 1], m)
 		if starts_group && i > 0 {
 			y += 14
@@ -437,13 +466,15 @@ fn layout_transcript(msgs []MsgItem, width f64) ([]MsgRow, f64) {
 		y += if starts_group { 22.0 } else { 2.0 }
 		if m.file.shows_inline() {
 			w, h := image_display_size(m.file.width, m.file.height, width)
-			rows << MsgRow{
+			end := y + h + 4
+			layout.rows << MsgRow{
 				y:            y
+				end:          end
 				starts_group: starts_group
 				image_w:      w
 				image_h:      h
 			}
-			y += h + 4
+			y = end
 			continue
 		}
 		lines := ui2.wrap_text_to_width(m.text, body, if m.state == .received {
@@ -451,14 +482,42 @@ fn layout_transcript(msgs []MsgItem, width f64) ([]MsgRow, f64) {
 		} else {
 			width - status_w
 		})
-		rows << MsgRow{
+		end := y + line_h * f64(if lines.len > 0 { lines.len } else { 1 })
+		layout.rows << MsgRow{
 			y:            y
+			end:          end
 			starts_group: starts_group
 			lines:        lines
 		}
-		y += line_h * f64(if lines.len > 0 { lines.len } else { 1 })
+		y = end
 	}
-	return rows, y + 12
+	return y + 12
+}
+
+// Include part of the next screen above and below so small scroll updates
+// can still paint the retained elements before the next build.
+fn transcript_range(rows []MsgRow, scroll f64, height f64) (int, int) {
+	top := scroll - height / 2
+	bottom := scroll + height * 1.5
+	mut lo := 0
+	mut hi := rows.len
+	for lo < hi {
+		mid := lo + (hi - lo) / 2
+		if rows[mid].end <= top {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	mut end := lo
+	for end < rows.len && rows[end].y - 22 < bottom {
+		end++
+	}
+	return lo, end
+}
+
+fn scroll_extent(height f64) ui2.Element {
+	return ui2.view('', ui2.rect(0, 0, 0, height), ui2.BoxStyle{ transparent: true }, [])
 }
 
 // image_message draws an image message: the local copy once there is one,
@@ -519,11 +578,6 @@ fn send_status(a &App, m MsgItem, frame ui2.Rect) ui2.Element {
 	})
 }
 
-fn transcript_height(msgs []MsgItem, width f64) f64 {
-	_, h := layout_transcript(msgs, width)
-	return h
-}
-
 fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	mut out := []ui2.Element{}
 	title := if a.chat.server_id > 0 { '# ${a.chat.name}' } else { a.chat.name }
@@ -536,7 +590,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	} $else {
 		out << header(b.width, top, title, 'back', '‹ Back', '', '')
 	}
-	bottom := bottom_inset()
+	bottom := a.bottom_inset
 	status_h := if a.status != '' { 28.0 } else { 0.0 }
 	list_y := top + header_h
 	send_w := 72.0
@@ -550,10 +604,50 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	composer_h := field_h + 2 * composer_pad
 	list_h := math.max(0.0, available_h - composer_h)
 	width := transcript_width()
-	rows, content_h := layout_transcript(a.msgs, width)
-	offset := if a.has_more { 48.0 } else { 0.0 }
+	content_h := a.transcript_layout.update(a.msgs, width)
+	offset := if a.has_more { older_h } else { 0.0 }
+	transcript_id := 'transcript_${a.chat.id}_${a.transcript_gen}'
+	old_scroll := ui2.scroll_offset(transcript_id)
+	if field_h > previous_field_h && previous_field_h > 0
+		&& old_scroll + list_h + field_h - previous_field_h >= content_h + offset - 2 * line_h {
+		// Keep the newest messages visible when the composer grows at the end.
+		a.scroll_bottom = 2
+	}
+	mut scroll := old_scroll
+	if a.keep_offset != 0 {
+		a.scroll_target = old_scroll + a.keep_offset
+		a.scroll_builds = 2
+		a.keep_offset = 0
+	}
+	if a.scroll_bottom > 0 {
+		a.scroll_target = content_h + offset
+		a.scroll_builds = a.scroll_bottom
+		a.scroll_bottom = 0
+	}
+	if a.scroll_builds > 0 {
+		ui2.scroll_to_offset(transcript_id, a.scroll_target)
+		scroll = ui2.scroll_offset(transcript_id)
+		if a.transcript_new {
+			// The fresh scroll view will apply the requested position as it mounts.
+			scroll = a.scroll_target
+		}
+		a.scroll_builds--
+		if a.scroll_builds > 0 {
+			// Clamped to the old range now, the next build reaches the new end.
+			ui2.after(0, fn () {})
+		}
+	}
+	a.transcript_new = false
 	mut children := []ui2.Element{}
-	if a.has_more {
+	mut first_row := 0
+	mut end := a.msgs.len
+	$if android || (macos && ui2_custom_rendering ?) {
+		scroll = math.clamp(scroll, 0.0, math.max(0.0, content_h + offset - list_h))
+		first_row, end = transcript_range(a.transcript_layout.rows, scroll - offset, list_h)
+		// Keep the same full scroll range when only the visible rows are mounted.
+		children << scroll_extent(content_h + offset - 12)
+	}
+	if a.has_more && first_row == 0 {
 		children << ui2.button('older', if a.loading_older {
 			'Loading…'
 		} else {
@@ -561,8 +655,9 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		}, ui2.rect(pad, 8, b.width - 2 * pad, 36), box(c_panel, 8), centered(c_accent,
 			14, false))
 	}
-	for i, m in a.msgs {
-		row := rows[i]
+	for i in first_row .. end {
+		m := a.msgs[i]
+		row := a.transcript_layout.rows[i]
 		y := row.y + offset
 		mut ty := y
 		if row.starts_group {
@@ -629,33 +724,9 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		},
 			32, b.width)
 	}
-	transcript_id := 'transcript_${a.chat.id}_${a.transcript_gen}'
-	if field_h > previous_field_h && previous_field_h > 0
-		&& ui2.scroll_offset(transcript_id) + list_h + field_h - previous_field_h >= content_h + offset - 2 * line_h {
-		// Keep the newest messages visible when the composer grows at the end.
-		a.scroll_bottom = 2
-	}
 	out << ui2.Element{
 		...ui2.scroll(transcript_id, ui2.rect(0, list_y, b.width, list_h), c_bg, children)
 		enabled: a.image_viewer.path == ''
-	}
-	if a.keep_offset > 0 {
-		a.scroll_target = ui2.scroll_offset(transcript_id) + a.keep_offset
-		a.scroll_builds = 2
-		a.keep_offset = 0
-	}
-	if a.scroll_bottom > 0 {
-		a.scroll_target = content_h + offset
-		a.scroll_builds = a.scroll_bottom
-		a.scroll_bottom = 0
-	}
-	if a.scroll_builds > 0 {
-		ui2.scroll_to_offset(transcript_id, a.scroll_target)
-		a.scroll_builds--
-		if a.scroll_builds > 0 {
-			// Clamped to the old range now, the next build reaches the new end.
-			ui2.after(0, fn () {})
-		}
 	}
 	mut y := list_y + list_h
 	if status_h > 0 {

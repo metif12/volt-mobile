@@ -64,7 +64,9 @@ fn test_layout_transcript_reserves_image_height() {
 			}
 		},
 	]
-	rows, height := layout_transcript(msgs, 300)
+	mut layout := TranscriptLayout{}
+	height := layout.update(msgs, 300)
+	rows := layout.rows
 	// 560 x 400 shrinks to the 280-point limit: 280 x 200.
 	assert rows[0].image_w == 280 && rows[0].image_h == 200
 	assert rows[0].starts_group && !rows[1].starts_group
@@ -102,6 +104,58 @@ fn test_merge_messages_keeps_unsent_last_and_replaces_confirmed() {
 	// The REST reply after the socket echo changes nothing.
 	again := merge_messages(msgs, [msgs[2]])
 	assert again.map(it.id) == [4, 9, 10, 0]
+}
+
+fn test_live_message_reconciles_pending_send_and_ignores_duplicate_confirmation() {
+	mut a := App{
+		screen:  .chat
+		user_id: 29
+		chat:    ChatItem{ id: 42 }
+		msgs:    [
+			MsgItem{ id: 3, text: 'first' },
+			MsgItem{ id: 11, text: 'later' },
+			MsgItem{ user_id: 29, client_id: 'local', text: 'pending', state: .pending },
+			MsgItem{ user_id: 29, client_id: 'next', text: 'next', state: .pending },
+		]
+	}
+	a.transcript_layout.update(a.msgs, 280)
+	msg := MsgItem{
+		id:        9
+		chat_id:   42
+		user_id:   29
+		client_id: 'local'
+		text:      'pending'
+		state:     .sent
+	}
+	add_live_message(mut a, msg)
+	assert a.msgs.map(it.id) == [3, 9, 11, 0]
+	assert a.msgs.last().client_id == 'next'
+	assert a.transcript_layout.rows.len == 1
+	a.transcript_layout.update(a.msgs, 280)
+	a.scroll_bottom = 0
+	add_live_message(mut a, msg)
+	assert a.msgs.map(it.id) == [3, 9, 11, 0]
+	assert a.transcript_layout.rows.len == 4
+	assert a.scroll_bottom == 0
+}
+
+fn test_transcript_range_keeps_group_headers_and_limits_rows_for_long_history() {
+	msgs := []MsgItem{len: 1000, init: MsgItem{ user_id: index % 2 + 1, text: 'Message' }}
+	mut layout := TranscriptLayout{}
+	height := layout.update(msgs, 280)
+	assert height > 50_000
+	assert layout.update(msgs, 280) == height
+	i := 500
+	// The next group's name is already visible even though its body is below
+	// the overscan window.
+	offset := layout.rows[i].y - 10 - 600
+	first, end := transcript_range(layout.rows, offset, 400)
+	assert first < i
+	assert end == i + 1
+	assert end - first < 20
+	last_start, last_end := transcript_range(layout.rows, height - 400, 400)
+	assert last_start > 980
+	assert last_end == msgs.len
 }
 
 fn test_parse_read_event() {

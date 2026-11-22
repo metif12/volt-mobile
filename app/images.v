@@ -120,6 +120,7 @@ fn image_loaded(mut a App, job ImageJob, res ImageResult) {
 						height: res.height
 					}
 				}
+				a.transcript_layout.invalidate_from(i)
 			}
 		}
 	}
@@ -366,13 +367,16 @@ fn send_image(mut a App, bytes []u8, mime string, width int, height int, name st
 fn (mut c Crypto) send_image(chat ChatItem, bytes []u8, manifest FileManifest, client_id string) !MsgItem {
 	mut file_id := 0
 	for attempt := 0; file_id == 0; attempt++ {
-		key, epoch := c.current_key(chat.id)!
+		key, epoch := c.current_key(chat)!
 		mut envelope := encrypt_file_data(bytes, key, epoch)!
 		id := c.api.upload_file(chat.id, envelope, manifest.ephemeral)
 		unsafe { envelope.free() }
 		file_id = id or {
-			if err.code() == 409 && attempt < 2 {
-				continue
+			if err.code() == 409 {
+				c.keys.forget_send_epoch(chat.id, epoch)
+				if attempt < 2 {
+					continue
+				}
 			}
 			return err
 		}

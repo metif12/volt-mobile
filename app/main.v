@@ -9,6 +9,11 @@ import ui2
 const app_version = '0.3.0'
 
 fn main() {
+	$if android || (macos && ui2_custom_rendering ?) {
+		// ui2 rebuilds on scroll when a handler is registered. The lists
+		// need that rebuild to mount rows entering the viewport.
+		ui2.on_scroll(fn (_ string) {})
+	}
 	$if !ios {
 		ui2.on_key_event(on_key_event)
 	}

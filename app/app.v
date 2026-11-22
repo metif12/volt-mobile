@@ -88,8 +88,9 @@ struct Outgoing {
 @[heap]
 struct KeyCache {
 mut:
-	mu   &sync.Mutex = sync.new_mutex()
-	keys map[string][]u8
+	mu          &sync.Mutex = sync.new_mutex()
+	keys        map[string][]u8
+	send_epochs map[int]int
 }
 
 fn (mut kc KeyCache) get(id string) ?[]u8 {
@@ -106,9 +107,27 @@ fn (mut kc KeyCache) set(id string, key []u8) {
 	kc.mu.unlock()
 }
 
-fn (mut kc KeyCache) clear() {
+fn (mut kc KeyCache) send_epoch(chat_id int) ?int {
 	kc.mu.lock()
-	kc.keys.clear()
+	defer {
+		kc.mu.unlock()
+	}
+	return kc.send_epochs[chat_id] or { return none }
+}
+
+fn (mut kc KeyCache) remember_send_epoch(chat_id int, epoch int) {
+	kc.mu.lock()
+	if epoch >= kc.send_epochs[chat_id] {
+		kc.send_epochs[chat_id] = epoch
+	}
+	kc.mu.unlock()
+}
+
+fn (mut kc KeyCache) forget_send_epoch(chat_id int, epoch int) {
+	kc.mu.lock()
+	if kc.send_epochs[chat_id] == epoch {
+		kc.send_epochs.delete(chat_id)
+	}
 	kc.mu.unlock()
 }
 
@@ -150,28 +169,31 @@ mut:
 	loading_older bool
 	sending       int
 	// Typed messages not yet confirmed, sent one at a time in order.
-	outbox        []Outgoing
-	outbox_busy   bool
-	read_up_to    int // The highest message id another member read in the open chat.
-	my_read_id    int // The last read receipt this device sent for the open chat.
-	scroll_bottom int // Builds that should pin the transcript to its end.
-	keep_offset   f64 // Height added above the transcript by a history load.
-	scroll_target f64
-	scroll_builds int
+	outbox          []Outgoing
+	outbox_busy     bool
+	read_up_to      int // The highest message id another member read in the open chat.
+	my_read_id      int // The last read receipt this device sent for the open chat.
+	latest_incoming int
+	scroll_bottom   int // Builds that should pin the transcript to its end.
+	keep_offset     f64 // Height added above the transcript by a history load.
+	scroll_target   f64
+	scroll_builds   int
 	// A new transcript id when history first arrives: ui2 opens a new scroll
 	// view at its end in the same frame, with no jump from the top.
-	transcript_gen int
-	image_viewer   ImageViewer
+	transcript_gen    int
+	transcript_new    bool
+	transcript_layout TranscriptLayout
+	image_viewer      ImageViewer
 	// The Android draft's layout and Send tap are processed on the UI thread.
 	composer_layout ComposerLayout
 	send_pressed    bool
 	// Images by image_key: what each shows and whether its copy was acked.
-	images        map[string]ImageState
-	image_queue   []ImageJob
-	image_workers int
-	clip_image    bool // The clipboard holds an image, as last checked.
-	clip_checked  i64  // When, in ms; checking is an IPC call on phones.
-	photo_pick    PhotoPick
+	images          map[string]ImageState
+	image_queue     []ImageJob
+	image_workers   int
+	clip_image      bool // The clipboard holds an image, as last checked.
+	clip_checked    i64  // When, in ms; checking is an IPC call on phones.
+	photo_pick      PhotoPick
 	call            VoiceCall
 	call_generation int
 	call_notice     string
@@ -422,7 +444,7 @@ fn logout(mut a App, reason string) {
 	platform_clear_notifications()
 	a.pending_open = OpenChatRequest{}
 	a.home_loaded = false
-	a.keys.clear()
+	a.keys = &KeyCache{}
 	a.api = Api{}
 	a.private_key = RsaKey{}
 	a.wrap_key = []
@@ -435,11 +457,13 @@ fn logout(mut a App, reason string) {
 	a.chat = ChatItem{}
 	a.image_viewer = ImageViewer{}
 	a.msgs = []
+	a.transcript_layout = TranscriptLayout{}
 	a.sending = 0
 	a.outbox = []
 	a.outbox_busy = false
 	a.read_up_to = 0
 	a.my_read_id = 0
+	a.latest_incoming = 0
 	a.images = map[string]ImageState{}
 	a.image_queue = []
 	a.image_workers = 0
@@ -513,8 +537,15 @@ fn open_chat(mut a App, chat ChatItem) {
 	a.chat = chat
 	// Messages still being sent stay at the end of the transcript.
 	a.msgs = a.outbox.filter(it.chat.id == chat.id).map(it.item)
+	a.transcript_layout.invalidate_from(0)
+	a.transcript_gen++
+	a.transcript_new = true
+	a.keep_offset = 0
+	a.scroll_builds = 0
+	a.scroll_bottom = 0
 	a.read_up_to = 0
 	a.my_read_id = 0
+	a.latest_incoming = 0
 	a.has_more = false
 	a.loading_older = true
 	a.status = ''
@@ -524,25 +555,29 @@ fn open_chat(mut a App, chat ChatItem) {
 	mark_read(mut a, chat.id)
 	platform_seen_chat(chat.id)
 	gen := a.session_gen
+	transcript_gen := a.transcript_gen
 	c := a.crypto()
-	spawn fn [gen, c, chat] () {
+	spawn fn [gen, c, chat, transcript_gen] () {
 		mut cr := c
 		items := cr.fetch(chat.id, 0) or {
 			msg := err.msg()
-			post(gen, fn [msg] (mut a App) {
-				a.loading_older = false
-				a.status = msg
+			post(gen, fn [msg, transcript_gen] (mut a App) {
+				if a.transcript_gen == transcript_gen {
+					a.loading_older = false
+					a.status = msg
+				}
 			})
 			return
 		}
-		post(gen, fn [items, chat] (mut a App) {
-			if a.chat.id != chat.id {
+		post(gen, fn [items, transcript_gen] (mut a App) {
+			if a.transcript_gen != transcript_gen {
 				return
 			}
 			a.loading_older = false
-			a.msgs = merge_messages(a.msgs, items)
+			merge_history(mut a, items)
 			a.has_more = items.len >= 100
 			a.transcript_gen++
+			a.transcript_new = true
 			a.scroll_bottom = 2
 			refresh_read_receipts(mut a)
 		})
@@ -555,28 +590,45 @@ fn load_older(mut a App) {
 	}
 	a.loading_older = true
 	gen := a.session_gen
+	transcript_gen := a.transcript_gen
 	c := a.crypto()
 	chat_id := a.chat.id
 	before := a.msgs[0].id
-	spawn fn [gen, c, chat_id, before] () {
+	spawn fn [gen, c, chat_id, before, transcript_gen] () {
 		mut cr := c
 		items := cr.fetch(chat_id, before) or {
-			post(gen, fn (mut a App) {
-				a.loading_older = false
+			post(gen, fn [transcript_gen] (mut a App) {
+				if a.transcript_gen == transcript_gen {
+					a.loading_older = false
+				}
 			})
 			return
 		}
-		post(gen, fn [items, chat_id] (mut a App) {
-			if a.chat.id != chat_id {
+		post(gen, fn [items, transcript_gen] (mut a App) {
+			if a.transcript_gen != transcript_gen {
 				return
 			}
-			before_h := transcript_height(a.msgs, transcript_width())
-			a.msgs = merge_messages(a.msgs, items)
-			a.keep_offset = transcript_height(a.msgs, transcript_width()) - before_h
+			width := transcript_width()
+			before_h := a.transcript_layout.update(a.msgs, width)
+			merge_history(mut a, items)
 			a.has_more = items.len >= 100
+			a.keep_offset = a.transcript_layout.update(a.msgs, width) - before_h
+			if !a.has_more {
+				a.keep_offset -= older_h
+			}
 			a.loading_older = false
 		})
 	}()
+}
+
+fn merge_history(mut a App, items []MsgItem) {
+	a.msgs = merge_messages(a.msgs, items)
+	a.transcript_layout.invalidate_from(0)
+	for msg in items {
+		if msg.user_id != a.user_id && msg.id > a.latest_incoming {
+			a.latest_incoming = msg.id
+		}
+	}
 }
 
 // merge_messages orders confirmed messages by id, with the ones still being
@@ -586,7 +638,7 @@ fn merge_messages(existing []MsgItem, incoming []MsgItem) []MsgItem {
 	mut seen := map[int]bool{}
 	mut confirmed := map[string]bool{}
 	for m in incoming {
-		if m.id > 0 && m.client_id != '' {
+		if m.id > 0 && m.state == .sent && m.client_id != '' {
 			confirmed[m.client_id] = true
 		}
 	}
@@ -713,12 +765,14 @@ fn set_send_state(mut a App, client_id string, state SendState) {
 			}
 		}
 	}
-	for i, m in a.msgs {
-		if m.id == 0 && m.client_id == client_id {
+	for i := a.msgs.len - 1; i >= 0 && a.msgs[i].id == 0; i-- {
+		m := a.msgs[i]
+		if m.client_id == client_id {
 			a.msgs[i] = MsgItem{
 				...m
 				state: state
 			}
+			break
 		}
 	}
 }
@@ -737,14 +791,7 @@ fn send_read_receipt(mut a App) {
 	if a.screen != .chat || !a.chat.private {
 		return
 	}
-	mut last := 0
-	for i := a.msgs.len - 1; i >= 0; i-- {
-		m := a.msgs[i]
-		if m.id > 0 && m.user_id != a.user_id {
-			last = m.id
-			break
-		}
-	}
+	last := a.latest_incoming
 	if last <= a.my_read_id || !platform_foreground() {
 		return
 	}
@@ -888,12 +935,26 @@ fn start_socket(mut a App) {
 }
 
 fn add_live_message(mut a App, msg MsgItem) {
-	if msg.client_id != '' {
+	if msg.id <= 0 {
+		return
+	}
+	own := msg.user_id == a.user_id
+	if own && msg.client_id != '' {
 		// The confirmation of a message this device sent: REST reply or echo.
-		a.outbox = a.outbox.filter(it.item.client_id != msg.client_id)
+		for i, pending in a.outbox {
+			if pending.item.client_id == msg.client_id {
+				a.outbox.delete(i)
+				break
+			}
+		}
 	}
 	if a.screen == .chat && a.chat.id == msg.chat_id {
-		a.msgs = merge_messages(a.msgs, [msg])
+		if !insert_live_message(mut a, msg, own) {
+			return
+		}
+		if !own && msg.id > a.latest_incoming {
+			a.latest_incoming = msg.id
+		}
 		a.scroll_bottom = 2
 		return
 	}
@@ -925,6 +986,46 @@ fn add_live_message(mut a App, msg MsgItem) {
 		// A conversation we have not listed yet, such as a new DM.
 		load_home(mut a)
 	}
+}
+
+// Confirmed messages are ordered by id, followed by the local outbox.
+fn insert_live_message(mut a App, msg MsgItem, own bool) bool {
+	mut lo := 0
+	mut hi := a.msgs.len
+	for lo < hi {
+		mid := lo + (hi - lo) / 2
+		id := a.msgs[mid].id
+		if id > 0 && id < msg.id {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	exists := lo < a.msgs.len && a.msgs[lo].id == msg.id
+	if own && msg.client_id != '' {
+		for i := a.msgs.len - 1; i >= lo && a.msgs[i].id == 0; i-- {
+			if a.msgs[i].client_id == msg.client_id {
+				if exists {
+					a.msgs.delete(i)
+					a.transcript_layout.invalidate_from(i)
+					return true
+				}
+				if i == lo {
+					a.msgs[i] = msg
+					a.transcript_layout.invalidate_from(lo)
+					return true
+				}
+				a.msgs.delete(i)
+				break
+			}
+		}
+	}
+	if exists {
+		return false
+	}
+	a.msgs.insert(lo, msg)
+	a.transcript_layout.invalidate_from(lo)
+	return true
 }
 
 // ── Crypto on workers ─────────────────────────────────────────────
@@ -1020,7 +1121,13 @@ fn (mut c Crypto) chat_key(chat_id int, epoch int, mut tried map[string]bool) ![
 
 // current_key returns the chat's key for new messages, creating it for every
 // member when the chat has none yet and sharing it with members who lack it.
-fn (mut c Crypto) current_key(chat_id int) !([]u8, int) {
+fn (mut c Crypto) current_key(chat ChatItem) !([]u8, int) {
+	chat_id := chat.id
+	if epoch := c.keys.send_epoch(chat_id) {
+		if key := c.keys.get('${chat_id}:${epoch}') {
+			return key, epoch
+		}
+	}
 	me := '${c.user_id}'
 	for attempt in 0 .. 3 {
 		info := c.api.chat_encryption(chat_id)!
@@ -1029,13 +1136,13 @@ fn (mut c Crypto) current_key(chat_id int) !([]u8, int) {
 		} else {
 			info.enc_keys
 		}) or { map[string]string{} }
-		mut raw := []u8{}
-		if wrapped := key_map[me] {
-			raw = rsa_unwrap(c.key, wrapped)!
+		cache_id := '${chat_id}:${info.enc_epoch}'
+		raw := if wrapped := key_map[me] {
+			c.keys.get(cache_id) or { rsa_unwrap(c.key, wrapped)! }
 		} else if key_map.len > 0 {
 			return error('this conversation has not shared its key with you yet')
 		} else {
-			raw = random_bytes(32)
+			random_bytes(32)
 		}
 		mut changed := false
 		for user in info.users {
@@ -1057,7 +1164,13 @@ fn (mut c Crypto) current_key(chat_id int) !([]u8, int) {
 				return err
 			}
 		}
-		c.keys.set('${chat_id}:${info.enc_epoch}', raw)
+		c.keys.set(cache_id, raw)
+		// A one-to-one DM has two fixed recipients. Once both have a
+		// wrapped key, sending can go straight to the epoch-validated POST.
+		// In groups, keep checking for members who need a copy of the key.
+		if chat.can_call && chat.server_id == 0 && key_map.len == 2 {
+			c.keys.remember_send_epoch(chat_id, info.enc_epoch)
+		}
 		return raw, info.enc_epoch
 	}
 	return error('chat keys changed, try again')
@@ -1071,12 +1184,15 @@ fn (mut c Crypto) send(chat ChatItem, text string, client_id string) !MsgItem {
 // bridge_text. A 409 means the chat's key changed in between: encrypt again.
 fn (mut c Crypto) send_with_bridge_text(chat ChatItem, text string, bridge_text string, client_id string) !MsgItem {
 	for attempt := 0; true; attempt++ {
-		key, epoch := c.current_key(chat.id)!
+		key, epoch := c.current_key(chat)!
 		body := encrypt_message(text, key, epoch)!
 		resp := post_chat_message(c.api, chat, body, bridge_text, client_id)
 		msg := resp or {
-			if err.code() == 409 && attempt < 2 {
-				continue
+			if err.code() == 409 {
+				c.keys.forget_send_epoch(chat.id, epoch)
+				if attempt < 2 {
+					continue
+				}
 			}
 			return err
 		}
