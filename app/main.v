@@ -181,6 +181,10 @@ fn on_event(id string) {
 		'settings' {
 			a.status = ''
 			a.screen = .settings
+			update_message_alignment(mut a, none)
+		}
+		'mobile_messages_left' {
+			update_message_alignment(mut a, !a.mobile_messages_left)
 		}
 		'back', 'servers_back' {
 			go_back(mut a)

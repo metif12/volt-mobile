@@ -15,6 +15,7 @@ const c_accent = u32(0x05a7fc)
 const c_danger = u32(0xf23f42)
 const c_online = u32(0x23a55a)
 const c_line = u32(0x3f4147)
+const c_outgoing = u32(0x304558)
 
 const header_h = 52.0
 const tabs_h = 44.0
@@ -414,24 +415,28 @@ fn image_viewer(image ImageViewer, b ui2.Rect, top f64) ui2.Element {
 }
 
 struct MsgRow {
-	y            f64 // Where the body starts, below a group's name line.
-	end          f64
-	starts_group bool
-	lines        []string
-	image_w      f64 // An image message's box; 0 for text.
-	image_h      f64
+	y             f64 // Where the body starts, below a group's name line.
+	end           f64
+	starts_group  bool
+	right_aligned bool
+	body_w        f64
+	lines         []string
+	image_w       f64 // An image message's box; 0 for text.
+	image_h       f64
 }
 
 struct TranscriptLayout {
 mut:
-	width f64
-	exact bool
-	rows  []MsgRow
+	width         f64
+	exact         bool
+	messages_left bool
+	rows          []MsgRow
 }
 
 const msg_x = 64.0
 // Room at the end of the user's own messages for the clock or checks.
 const status_w = 26.0
+const outgoing_pad = 8.0
 
 fn transcript_width() f64 {
 	return ui2.bounds().width - msg_x - pad
@@ -448,12 +453,13 @@ fn (mut layout TranscriptLayout) invalidate_from(index int) {
 	}
 }
 
-fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64) f64 {
+fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left bool) f64 {
 	exact := ui2.text_measurement_exact()
-	if width != layout.width || exact != layout.exact {
+	if width != layout.width || exact != layout.exact || messages_left != layout.messages_left {
 		layout.rows.clear()
 		layout.width = width
 		layout.exact = exact
+		layout.messages_left = messages_left
 	}
 	mut y := if layout.rows.len == 0 { 8.0 } else { layout.rows.last().end }
 	for i in layout.rows.len .. msgs.len {
@@ -464,32 +470,46 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64) f64 {
 		}
 		y += if starts_group { 22.0 } else { 2.0 }
 		body_width := if m.id > 0 { width - reply_action_w } else { width }
+		own := m.state != .received
+		right_aligned := own && !messages_left
 		quote_space := if m.reply_to_id > 0 { reply_quote_h + reply_gap } else { 0.0 }
 		if m.file.shows_inline() {
-			w, h := image_display_size(m.file.width, m.file.height, width)
+			image_width := if right_aligned { body_width - status_w } else { width }
+			w, h := image_display_size(m.file.width, m.file.height, image_width)
 			end := y + h + 4 + quote_space
 			layout.rows << MsgRow{
-				y:            y
-				end:          end
-				starts_group: starts_group
-				image_w:      w
-				image_h:      h
+				y:             y
+				end:           end
+				starts_group:  starts_group
+				right_aligned: right_aligned
+				body_w:        if right_aligned { w + status_w } else { body_width }
+				image_w:       w
+				image_h:       h
 			}
 			y = end
 			continue
 		}
-		lines := ui2.wrap_text_to_width(m.text, message_text_style(m, c_text), if m.state == .received {
-			body_width
-		} else {
-			body_width - status_w
-		})
+		horizontal_padding := if right_aligned { 2 * outgoing_pad } else { 0.0 }
+		non_text_width := horizontal_padding + if own { status_w } else { 0.0 }
+		text_style := message_text_style(m, c_text)
+		lines := ui2.wrap_text_to_width(m.text, text_style, body_width - non_text_width)
+		mut fitted_width := body_width
+		if right_aligned {
+			mut line_width := 0.0
+			for line in lines {
+				line_width = math.max(line_width, ui2.measure_text_width(line, text_style))
+			}
+			fitted_width = math.min(body_width, math.ceil(line_width) + non_text_width + 2)
+		}
 		body_line_h := if m.reply_to_id > 0 { reply_line_h } else { line_h }
 		end := y + body_line_h * f64(if lines.len > 0 { lines.len } else { 1 }) + quote_space
 		layout.rows << MsgRow{
-			y:            y
-			end:          end
-			starts_group: starts_group
-			lines:        lines
+			y:             y
+			end:           end
+			starts_group:  starts_group
+			right_aligned: right_aligned
+			body_w:        fitted_width
+			lines:         lines
 		}
 		y = end
 	}
@@ -607,7 +627,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	composer_h := field_h + 2 * composer_pad
 	list_h := math.max(0.0, available_h - composer_h)
 	width := transcript_width()
-	content_h := a.transcript_layout.update(a.msgs, width)
+	content_h := a.transcript_layout.update(a.msgs, width, a.mobile_messages_left)
 	offset := if a.has_more { older_h } else { 0.0 }
 	transcript_id := 'transcript_${a.chat.id}_${a.transcript_gen}'
 	old_scroll := ui2.scroll_offset(transcript_id)
@@ -663,35 +683,48 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		row := a.transcript_layout.rows[i]
 		y := row.y + offset
 		mut ty := y
-		body_width := if m.id > 0 { width - reply_action_w } else { width }
+		right_edge := b.width - msg_x
+		body_x := if row.right_aligned { right_edge - row.body_w } else { msg_x }
+		reply_x := if row.right_aligned { body_x - reply_action_w } else { body_x + row.body_w }
 		body_line_h := if m.reply_to_id > 0 { reply_line_h } else { line_h }
 		if row.starts_group {
 			top_y := y - 22
-			children << avatar(m.user, pad, top_y + 2, 36, false)
+			avatar_x := if row.right_aligned { b.width - pad - 36 } else { pad }
+			children << avatar(m.user, avatar_x, top_y + 2, 36, false)
 			name_style := style(username_color(m.user), 15, true)
 			timestamp := clock_time(m.time)
-			$if android {
-				time_style := ui2.TextStyle{
-					color: c_dim
-					size:  12
-					align: .right
-				}
+			if row.right_aligned {
+				time_style := style(c_dim, 12, false)
 				time_w := ui2.measure_text_width(timestamp, time_style) + 4
-				time_x := msg_x + width - time_w
-				children << label(m.user, ui2.rect(msg_x, top_y, width - time_w - 6, 20),
+				time_x := right_edge - time_w
+				name_w := math.min(ui2.measure_text_width(m.user, name_style) + 4, width - time_w - 6)
+				children << label(m.user, ui2.rect(time_x - name_w - 6, top_y, name_w, 20),
 					name_style)
 				children << label(timestamp, ui2.rect(time_x, top_y + 2, time_w, 18), time_style)
-			} $else {
-				name_w := ui2.measure_text_width(m.user, name_style) + 4
-				children << label(m.user, ui2.rect(msg_x, top_y, name_w, 20), name_style)
-				children << label(timestamp, ui2.rect(msg_x + name_w + 6, top_y + 2, 120, 18),
-					style(c_dim, 12, false))
+			} else {
+				$if android {
+					time_style := ui2.TextStyle{
+						color: c_dim
+						size: 12
+						align: .right
+					}
+					time_w := ui2.measure_text_width(timestamp, time_style) + 4
+					time_x := msg_x + width - time_w
+					children << label(m.user, ui2.rect(msg_x, top_y, width - time_w - 6, 20), name_style)
+					children << label(timestamp, ui2.rect(time_x, top_y + 2, time_w, 18), time_style)
+				} $else {
+					name_w := ui2.measure_text_width(m.user, name_style) + 4
+					children << label(m.user, ui2.rect(msg_x, top_y, name_w, 20), name_style)
+					children << label(timestamp, ui2.rect(msg_x + name_w + 6, top_y + 2, 120, 18), style(c_dim, 12, false))
+				}
 			}
 		}
 		if m.reply_to_id > 0 {
 			key := if m.id > 0 { m.id.str() } else { m.client_id }
-			children << reply_quote('quote:${key}', reply_source(a, m.reply_to_id), msg_x,
-				row.end + offset - reply_quote_h, width)
+			quote_w := math.min(reply_quote_max_w, width)
+			quote_x := if row.right_aligned { right_edge - quote_w } else { msg_x }
+			children << reply_quote('quote:${key}', reply_source(a, m.reply_to_id), quote_x,
+				row.end + offset - reply_quote_h, quote_w)
 		}
 		if row.image_h > 0 {
 			$if android {
@@ -701,41 +734,49 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 					continue
 				}
 			}
-			children << image_message(mut a, m, ui2.rect(msg_x, ty, row.image_w, row.image_h))
+			children << image_message(mut a, m, ui2.rect(body_x, ty, row.image_w, row.image_h))
 			if m.id > 0 {
-				children << reply_action(m.id, msg_x + body_width, y, row.image_w > body_width)
+				children << reply_action(m.id, reply_x, y, !row.right_aligned && row.image_w > row.body_w)
 			}
 			if m.state != .received {
-				children << send_status(a, m, ui2.rect(msg_x + row.image_w + 4, ty + row.image_h - line_h,
+				status_x := body_x + row.image_w + if row.right_aligned { 0.0 } else { 4.0 }
+				children << send_status(a, m, ui2.rect(status_x, ty + row.image_h - line_h,
 					status_w, line_h))
 			}
 			continue
 		}
 		if m.id > 0 {
-			children << reply_action(m.id, msg_x + body_width, y, false)
+			children << reply_action(m.id, reply_x, y, false)
 		}
+		h := body_line_h * f64(if row.lines.len > 0 { row.lines.len } else { 1 })
+		inset := if row.right_aligned { outgoing_pad } else { 0.0 }
+		status_x := row.body_w - inset - status_w
+		text_w := if m.state != .received { status_x - inset } else { row.body_w }
+		bubble_frame := ui2.rect(body_x, y, row.body_w, h)
+		bubble_style := if row.right_aligned { box(c_outgoing, 8) } else { box(c_bg, 0) }
 		if m.state == .failed {
 			// The whole message retries on tap.
-			h := body_line_h * f64(if row.lines.len > 0 { row.lines.len } else { 1 })
 			mut inner := []ui2.Element{}
 			for j, line in row.lines {
-				inner << label(line, ui2.rect(0, body_line_h * j, width - status_w, body_line_h),
+				inner << label(line, ui2.rect(inset, body_line_h * j, text_w, body_line_h),
 					message_text_style(m, c_dim))
 			}
-			inner << send_status(a, m, ui2.rect(width - status_w, h - line_h, status_w, line_h))
-			children << ui2.button_view('resend:${m.client_id}', ui2.rect(msg_x, ty, width, h),
-				box(c_bg, 0), inner)
+			inner << send_status(a, m, ui2.rect(status_x, h - line_h, status_w, line_h))
+			children << ui2.button_view('resend:${m.client_id}', bubble_frame, bubble_style, inner)
 			continue
+		}
+		if row.right_aligned {
+			children << ui2.view('', bubble_frame, bubble_style, [])
 		}
 		for line in row.lines {
 			if line != '' {
-				children << label(line, ui2.rect(msg_x, ty, body_width, body_line_h),
+				children << label(line, ui2.rect(body_x + inset, ty, text_w, body_line_h),
 					message_text_style(m, c_text))
 			}
 			ty += body_line_h
 		}
 		if m.state != .received {
-			children << send_status(a, m, ui2.rect(msg_x + body_width - status_w, ty - line_h, status_w,
+			children << send_status(a, m, ui2.rect(body_x + status_x, y + h - line_h, status_w,
 				line_h))
 		}
 	}
@@ -798,23 +839,45 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 // ── Settings ──────────────────────────────────────────────────────
 
 fn settings_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
-	mut out := []ui2.Element{}
-	out << header(b.width, top, 'Settings', 'back', '‹ Back', '', '')
-	mut y := top + header_h + 24
-	out << avatar(a.username, (b.width - 72) / 2, y, 72, false)
+	mut content := []ui2.Element{}
+	mut y := 24.0
+	content << avatar(a.username, (b.width - 72) / 2, y, 72, false)
 	y += 84
-	out << label(a.username, ui2.rect(pad, y, b.width - 2 * pad, 26), centered(c_text, 20,
+	content << label(a.username, ui2.rect(pad, y, b.width - 2 * pad, 26), centered(c_text, 20,
 		true))
 	y += 30
-	out << label('Messages are end-to-end encrypted', ui2.rect(pad, y, b.width - 2 * pad, 20),
+	content << label('Messages are end-to-end encrypted', ui2.rect(pad, y, b.width - 2 * pad, 20),
 		centered(c_online, 13, false))
 	y += 40
+	row_width := b.width - 2 * pad
+	alignment_label := 'Show my messages on the left'
+	content << ui2.view('', ui2.rect(pad, y, row_width, 48), box(c_panel, 10), [
+		label(alignment_label, ui2.rect(14, 0, row_width - 88, 48), ui2.TextStyle{
+			color: c_text
+			size: 15
+			lines: 2
+			valign: .middle
+		}),
+		ui2.switch_control(ui2.SwitchConfig{
+			id: 'mobile_messages_left'
+			frame: ui2.rect(row_width - 70, 0, 60, 48)
+			active: a.mobile_messages_left
+			enabled: !a.alignment_busy
+			accessibility_label: alignment_label
+			style: ui2.SwitchStyle{ active_track_color: c_accent }
+		}),
+	])
+	y += 56
+	if a.alignment_error != '' {
+		content << label(a.alignment_error, ui2.rect(pad + 14, y, row_width - 28, 20), style(c_danger, 13, false))
+		y += 28
+	}
 	rows := [
 		['Server', base_url.all_after('://')],
 		['Version', app_version],
 	]
 	for r in rows {
-		out << ui2.view('', ui2.rect(pad, y, b.width - 2 * pad, 48), box(c_panel, 10), [
+		content << ui2.view('', ui2.rect(pad, y, row_width, 48), box(c_panel, 10), [
 			label(r[0], ui2.rect(14, 14, 120, 20), style(c_dim, 15, false)),
 			label(r[1], ui2.rect(134, 14, b.width - 2 * pad - 148, 20), ui2.TextStyle{
 				color: c_text
@@ -825,15 +888,20 @@ fn settings_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 		y += 56
 	}
 	if platform_has_notifications() {
-		out << ui2.button('notification_settings', 'Notifications  ›', ui2.rect(pad, y, b.width - 2 * pad,
+		content << ui2.button('notification_settings', 'Notifications  ›', ui2.rect(pad, y, row_width,
 			48), box(c_panel, 10), centered(c_text, 16, false))
 		y += 56
-		out << ui2.button('battery_settings', 'Battery optimization  ›', ui2.rect(pad, y, b.width - 2 * pad,
+		content << ui2.button('battery_settings', 'Battery optimization  ›', ui2.rect(pad, y, row_width,
 			48), box(c_panel, 10), centered(c_text, 16, false))
 		y += 56
 	}
 	y += 16
-	out << ui2.button('logout', 'Sign out', ui2.rect(pad, y, b.width - 2 * pad, 48), box(c_panel,
+	content << ui2.button('logout', 'Sign out', ui2.rect(pad, y, row_width, 48), box(c_panel,
 		10), centered(c_danger, 16, true))
-	return out
+	list_y := top + header_h
+	return [
+		header(b.width, top, 'Settings', 'back', '‹ Back', '', ''),
+		ui2.scroll('settings_scroll', ui2.rect(0, list_y, b.width,
+			math.max(0.0, b.height - list_y - a.bottom_inset)), c_bg, content),
+	]
 }

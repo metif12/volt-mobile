@@ -4,6 +4,7 @@ import math
 import ui2
 
 const reply_quote_h = 80.0
+const reply_quote_max_w = 286.0
 const reply_line_h = 36.0
 const reply_gap = 4.0
 const reply_action_w = 32.0
@@ -128,7 +129,7 @@ fn reply_preview(source MsgItem) (string, string) {
 }
 
 fn reply_quote(id string, source MsgItem, x f64, y f64, width f64) ui2.Element {
-	w := math.min(286.0, width)
+	w := math.min(reply_quote_max_w, width)
 	stripe := 6.0 / w
 	// Two stops at the same position keep the stripe sharp and clipped to the card.
 	bg := ui2.BoxStyle{

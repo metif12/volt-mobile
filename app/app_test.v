@@ -88,7 +88,7 @@ fn test_layout_transcript_reserves_image_height() {
 		},
 	]
 	mut layout := TranscriptLayout{}
-	height := layout.update(msgs, 300)
+	height := layout.update(msgs, 300, false)
 	rows := layout.rows
 	// 560 x 400 shrinks to the 280-point limit: 280 x 200.
 	assert rows[0].image_w == 280 && rows[0].image_h == 200
@@ -96,6 +96,34 @@ fn test_layout_transcript_reserves_image_height() {
 	assert rows[0].y == 8 + 22
 	assert rows[1].y == rows[0].y + 200 + 4 + 2
 	assert height == rows[1].y + 200 + 4 + 12
+}
+
+fn test_layout_aligns_outgoing_text_and_images_until_left_alignment_is_enabled() {
+	msgs := [
+		MsgItem{ id: 1, user_id: 2, text: 'Incoming' },
+		MsgItem{ id: 2, user_id: 3, text: 'Hi', reply_to_id: 1, state: .sent },
+		MsgItem{
+			id: 3
+			user_id: 3
+			state: .sent
+			file: FileInfo{ id: 1, width: 560, height: 400, is_image: true, mime: 'image/png' }
+		},
+		MsgItem{ user_id: 3, text: 'Retry me', state: .failed },
+	]
+	width := 240.0
+	mut layout := TranscriptLayout{}
+	layout.update(msgs, width, false)
+	assert layout.rows.map(it.right_aligned) == [false, true, true, true]
+	assert layout.rows[1].body_w < width - reply_action_w
+	assert layout.rows[2].body_w <= width - reply_action_w
+	assert layout.rows[2].body_w == layout.rows[2].image_w + status_w
+	assert layout.rows[3].body_w < width
+	layout.update(msgs, width, true)
+	assert layout.rows.all(!it.right_aligned)
+	assert layout.rows[1].body_w == width - reply_action_w
+	assert layout.rows[3].body_w == width
+	layout.update(msgs, width, false)
+	assert layout.rows[1].right_aligned
 }
 
 fn test_merge_messages_keeps_unsent_last_and_replaces_confirmed() {
@@ -141,7 +169,7 @@ fn test_live_message_reconciles_pending_send_and_ignores_duplicate_confirmation(
 			MsgItem{ user_id: 29, client_id: 'next', text: 'next', state: .pending },
 		]
 	}
-	a.transcript_layout.update(a.msgs, 280)
+	a.transcript_layout.update(a.msgs, 280, false)
 	msg := MsgItem{
 		id:        9
 		chat_id:   42
@@ -154,7 +182,7 @@ fn test_live_message_reconciles_pending_send_and_ignores_duplicate_confirmation(
 	assert a.msgs.map(it.id) == [3, 9, 11, 0]
 	assert a.msgs.last().client_id == 'next'
 	assert a.transcript_layout.rows.len == 1
-	a.transcript_layout.update(a.msgs, 280)
+	a.transcript_layout.update(a.msgs, 280, false)
 	a.scroll_bottom = 0
 	add_live_message(mut a, msg)
 	assert a.msgs.map(it.id) == [3, 9, 11, 0]
@@ -165,9 +193,9 @@ fn test_live_message_reconciles_pending_send_and_ignores_duplicate_confirmation(
 fn test_transcript_range_keeps_group_headers_and_limits_rows_for_long_history() {
 	msgs := []MsgItem{len: 1000, init: MsgItem{ user_id: index % 2 + 1, text: 'Message' }}
 	mut layout := TranscriptLayout{}
-	height := layout.update(msgs, 280)
+	height := layout.update(msgs, 280, false)
 	assert height > 50_000
-	assert layout.update(msgs, 280) == height
+	assert layout.update(msgs, 280, false) == height
 	i := 500
 	// The next group's name is already visible even though its body is below
 	// the overscan window.

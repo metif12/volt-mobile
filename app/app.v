@@ -161,6 +161,10 @@ mut:
 	wrap_key    []u8
 	pending_enc EncryptionMe // Waiting for the separate encryption key.
 	keys        &KeyCache = &KeyCache{}
+	// Account preference shared with the mobile web view.
+	mobile_messages_left bool
+	alignment_busy        bool
+	alignment_error       string
 	// Data
 	dms           []ChatItem
 	servers       []ServerItem
@@ -434,7 +438,37 @@ fn enter_home(mut a App) {
 		a.screen = .home
 	}
 	load_home(mut a)
+	update_message_alignment(mut a, none)
 	start_socket(mut a)
+}
+
+// A read or write runs at a time so a late read cannot undo a settings change.
+fn update_message_alignment(mut a App, choice ?bool) {
+	if a.alignment_busy || a.api.token == '' {
+		return
+	}
+	a.alignment_busy = true
+	a.alignment_error = ''
+	gen := a.session_gen
+	api := a.api
+	spawn fn [gen, api, choice] () {
+		result := if left := choice {
+			api.set_message_alignment(left)
+		} else {
+			api.message_alignment()
+		} or {
+			message := if choice == none { 'Could not load message alignment' } else { 'Could not save message alignment' }
+			post(gen, fn [message] (mut a App) {
+				a.alignment_busy = false
+				a.alignment_error = message
+			})
+			return
+		}
+		post(gen, fn [result] (mut a App) {
+			a.alignment_busy = false
+			a.mobile_messages_left = result.mobile_messages_left
+		})
+	}()
 }
 
 fn logout(mut a App, reason string) {
@@ -452,6 +486,9 @@ fn logout(mut a App, reason string) {
 	a.wrap_key = []
 	a.username = ''
 	a.user_id = 0
+	a.mobile_messages_left = false
+	a.alignment_busy = false
+	a.alignment_error = ''
 	a.dms = []
 	a.servers = []
 	a.server = ServerItem{}
@@ -615,10 +652,10 @@ fn load_older(mut a App) {
 				return
 			}
 			width := transcript_width()
-			before_h := a.transcript_layout.update(a.msgs, width)
+			before_h := a.transcript_layout.update(a.msgs, width, a.mobile_messages_left)
 			merge_history(mut a, items)
 			a.has_more = items.len >= 100
-			a.keep_offset = a.transcript_layout.update(a.msgs, width) - before_h
+			a.keep_offset = a.transcript_layout.update(a.msgs, width, a.mobile_messages_left) - before_h
 			if !a.has_more {
 				a.keep_offset -= older_h
 			}

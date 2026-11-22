@@ -32,6 +32,10 @@ struct MeResponse {
 	id   string
 }
 
+struct MobileMessageAlignment {
+	mobile_messages_left bool
+}
+
 struct EncryptionMe {
 	user_id               int
 	enc_public_key        string
@@ -175,6 +179,15 @@ fn login_request(username string, password string) !string {
 
 fn (api Api) me() !MeResponse {
 	return api.get[MeResponse]('/me')
+}
+
+fn (api Api) message_alignment() !MobileMessageAlignment {
+	return api.get[MobileMessageAlignment]('/me/message-alignment')
+}
+
+fn (api Api) set_message_alignment(left bool) !MobileMessageAlignment {
+	body := json2.encode(MobileMessageAlignment{ mobile_messages_left: left })
+	return api.post[MobileMessageAlignment]('/me/message-alignment', body)
 }
 
 fn (api Api) encryption_me() !EncryptionMe {
