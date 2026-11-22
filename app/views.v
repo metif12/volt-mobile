@@ -599,16 +599,25 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	send_w := 72.0
 	// Touch screens have no Cmd+V: offer the clipboard's image as a button.
 	paste_w := if clipboard_image(mut a) { 64.0 } else { 0.0 }
+	photo_w := if platform_has_photo_picker() { 70.0 } else { 0.0 }
 	mut bar := [
 		ui2.text_field_with_submit('composer', 'send', 'Message ${title}', '', ui2.rect(10,
-			8, b.width - 10 - send_w - 14 - paste_w, 40), field_box(), style(c_text,
+			8, b.width - 10 - send_w - 14 - paste_w - photo_w, 40), field_box(), style(c_text,
 			16, false), ui2.keyboard_default),
 		primary_button('send', if a.sending > 0 { '…' } else { 'Send' }, ui2.rect(b.width - send_w - 10,
 			8, send_w, 40), true),
 	]
 	if paste_w > 0 {
-		bar << ui2.button('paste_image', 'Image', ui2.rect(b.width - send_w - 10 - paste_w,
+		bar << ui2.button('paste_image', if photo_w > 0 { 'Paste' } else { 'Image' }, ui2.rect(b.width - send_w - 10 - paste_w,
 			8, paste_w - 4, 40), box(c_input, 8), centered(c_accent, 14, true))
+	}
+	if photo_w > 0 {
+		picking := a.photo_pick.request != 0
+		bar << ui2.Element{
+			...ui2.button('pick_photo', if picking { '…' } else { 'Photos' }, ui2.rect(b.width - send_w - 10 - paste_w - photo_w,
+				8, photo_w - 4, 40), box(c_input, 8), centered(c_accent, 14, true))
+			enabled: !picking
+		}
 	}
 	out << ui2.view('composer_bar', ui2.rect(0, y, b.width, composer_h + bottom), box(c_nav,
 		0), bar)

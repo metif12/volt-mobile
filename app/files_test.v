@@ -131,6 +131,24 @@ fn test_image_display_size() {
 	assert w5 == image_max_w && h5 > 0
 }
 
+fn test_photo_picker_ignores_results_for_another_request_chat_or_session() {
+	for pick in [
+		PhotoPick{ request: 1, chat_id: 10, session_gen: 2 },
+		PhotoPick{ request: 2, chat_id: 11, session_gen: 2 },
+		PhotoPick{ request: 2, chat_id: 10, session_gen: 1 },
+	] {
+		mut a := App{
+			screen:      .chat
+			chat:        ChatItem{ id: 10 }
+			session_gen: 2
+			photo_pick:  pick
+		}
+		finish_photo_pick(mut a, PhotoResult{ request: 2, problem: 'Unreadable photo' })
+		assert a.status == ''
+		assert a.photo_pick.request == if pick.request == 2 { 0 } else { pick.request }
+	}
+}
+
 fn test_file_envelope_round_trip() {
 	key := random_bytes(32)
 	bytes := []u8{len: 70000, init: u8(index * 7)}

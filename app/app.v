@@ -165,6 +165,7 @@ mut:
 	image_workers int
 	clip_image    bool // The clipboard holds an image, as last checked.
 	clip_checked  i64  // When, in ms; checking is an IPC call on phones.
+	photo_pick    PhotoPick
 	// Notifications
 	notifier     &Notifier = &Notifier{}
 	viewing      int             // Last told to the notifier.

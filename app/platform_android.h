@@ -253,6 +253,84 @@ static int volt_android_save_clipboard_image(const char *path) {
 	return result ? 1 : 0;
 }
 
+// The picker returns once, from the UI thread on cancellation or from a
+// worker after reading a photo. Only the latest request can publish a result.
+struct VoltPhotoResult {
+	int request;
+	int status;
+	int width;
+	int height;
+	int len;
+	unsigned char *data;
+};
+
+static pthread_mutex_t volt_photo_mutex = PTHREAD_MUTEX_INITIALIZER;
+static int volt_photo_request = 0;
+static struct VoltPhotoResult volt_photo_result;
+
+static int volt_android_pick_photo(void) {
+	const ANativeActivity *activity = NULL;
+	int attached = 0;
+	JNIEnv *env = volt_android_env(&activity, &attached);
+	if (env == NULL) {
+		return 0;
+	}
+	int request = 0;
+	jclass cls = (*env)->GetObjectClass(env, activity->clazz);
+	jmethodID method = (*env)->GetMethodID(env, cls, "pickPhoto", "(I)V");
+	if (method != NULL) {
+		pthread_mutex_lock(&volt_photo_mutex);
+		request = ++volt_photo_request;
+		free(volt_photo_result.data);
+		volt_photo_result = (struct VoltPhotoResult){0};
+		pthread_mutex_unlock(&volt_photo_mutex);
+		(*env)->CallVoidMethod(env, activity->clazz, method, (jint)request);
+	}
+	if ((*env)->ExceptionCheck(env)) {
+		request = 0;
+	}
+	(*env)->DeleteLocalRef(env, cls);
+	volt_android_release_env(env, activity, attached);
+	return request;
+}
+
+JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeOnPhotoPicked(JNIEnv *env, jclass cls,
+		jint request, jint status, jbyteArray bytes, jint width, jint height) {
+	(void)cls;
+	struct VoltPhotoResult result = {.request = request, .status = status, .width = width, .height = height};
+	if (bytes != NULL) {
+		result.len = (*env)->GetArrayLength(env, bytes);
+		result.data = (unsigned char *)malloc((size_t)result.len);
+		if (result.data != NULL) {
+			(*env)->GetByteArrayRegion(env, bytes, 0, result.len, (jbyte *)result.data);
+		} else {
+			result.len = 0;
+			result.status = 2;
+		}
+	}
+	pthread_mutex_lock(&volt_photo_mutex);
+	if (request == volt_photo_request) {
+		free(volt_photo_result.data);
+		volt_photo_result = result;
+	} else {
+		free(result.data);
+	}
+	pthread_mutex_unlock(&volt_photo_mutex);
+	volt_wake();
+}
+
+static int volt_android_take_photo(struct VoltPhotoResult *result) {
+	pthread_mutex_lock(&volt_photo_mutex);
+	*result = volt_photo_result;
+	volt_photo_result = (struct VoltPhotoResult){0};
+	pthread_mutex_unlock(&volt_photo_mutex);
+	return result->request != 0;
+}
+
+static void volt_android_free_photo(unsigned char *data) {
+	free(data);
+}
+
 // ── Notifications ─────────────────────────────────────────────────
 
 static JavaVM *volt_vm = NULL;

@@ -33,13 +33,13 @@ ui2 must be linked into `~/.vmodules/ui2`.
 - Images in the transcript (`volt:file:v1:` messages; other files show their
   name). Each is downloaded once, decrypted and kept in `images/` in the data
   directory, readable only by the app, and shown from there. Images pasted
-  into a DM or group chat are ephemeral: the server erases them once every
+  or selected in a DM or group chat are ephemeral: the server erases them once every
   member's device has acknowledged its copy, which the app does after
   showing one (`POST /api/chats/:id/files/:file/seen`), once per image.
-- Pasting images: Cmd+V (Ctrl+V) in a chat, or the Image button beside the
-  composer while the clipboard holds one; on macOS, iOS (hardware keyboards
-  and Catalyst included) and Android. Up to 4 MB; the sender keeps its copy
-  from the start.
+- Paste images with Cmd+V (Ctrl+V) in a chat, or with the **Image** button
+  (**Paste** on Android) when the clipboard holds an image. The limit is 4 MB.
+- On Android, tap **Photos** beside the composer and select a photo to send
+  it to the open chat. Volt prepares it as a JPEG within the 4 MB limit.
 - Notifications on Android: direct messages, group chats, and community
   channel messages that mention you (`@name`), for any chat not on screen.
   Tapping one opens its chat; opening a chat clears its notification.
@@ -52,14 +52,14 @@ password, so the app reopens without the slow derivation.
 | Path | What |
 | --- | --- |
 | `app/main.v`, `app/app.v`, `app/views.v` | Screens, state and actions, shared by both apps |
-| `app/files.v`, `app/images.v` | Attachments: manifests, local image copies, downloads, acknowledgements, pasting |
+| `app/files.v`, `app/images.v` | Attachments: manifests, local image copies, downloads, acknowledgements, sending images |
 | `app/api.v` | REST/WebSocket protocol |
 | `app/e2ee.v`, `app/e2ee.h` | Encryption over mbedtls |
 | `app/transport_default.v` | Android/desktop: `net.http` and `net.websocket`, verifying `app/isrg_roots.pem` |
 | `app/transport_ios.v`, `app/transport_ios.h` | iOS: NSURLSession, since V's `net` does not build for iOS |
 | `app/notify.v` | Which live messages notify, decided on the socket thread |
-| `app/platform*.v/h` | Data directory, keyboard, Back, clipboard images and notifications per platform |
-| `android/` | vab packaging: manifest and `VActivity` (soft keyboard, Back and clipboard images) |
+| `app/platform*.v/h` | Data directory, keyboard, Back, clipboard images, photo picker and notifications |
+| `android/` | vab packaging, manifest and `VActivity` |
 | `ios/` | Build script, Info.plist, launch screen, icon, Xcode project for signing |
 
 ## Android

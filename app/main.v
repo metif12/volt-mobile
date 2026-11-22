@@ -39,6 +39,9 @@ fn build() ui2.Element {
 	if req := platform_take_open_chat() {
 		open_chat_request(mut a, req)
 	}
+	if photo := platform_take_photo() {
+		finish_photo_pick(mut a, photo)
+	}
 	viewing := viewing_for(a)
 	if viewing != a.viewing {
 		a.viewing = viewing
@@ -159,6 +162,9 @@ fn on_event(id string) {
 		}
 		'paste_image' {
 			paste_image(mut a)
+		}
+		'pick_photo' {
+			pick_photo(mut a)
 		}
 		'notification_settings' {
 			platform_open_notification_settings()

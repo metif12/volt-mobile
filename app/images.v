@@ -6,7 +6,7 @@ import time
 import ui2
 
 // Images in conversations: fetching and decrypting them into local copies,
-// acknowledging ephemeral ones, and pasting new ones from the clipboard.
+// acknowledging ephemeral ones, and sending pasted or picked images.
 
 const max_image_workers = 3
 const ack_retry_ms = 30_000
@@ -233,7 +233,47 @@ fn ack_image(mut a App, chat_id int, file_id int) {
 	}()
 }
 
-// ── Pasting ───────────────────────────────────────────────────────
+// ── Sending ───────────────────────────────────────────────────────
+
+struct PhotoPick {
+	request     int
+	chat_id     int
+	session_gen int
+}
+
+fn pick_photo(mut a App) {
+	if a.screen != .chat || a.chat.id == 0 || a.photo_pick.request != 0 {
+		return
+	}
+	ui2.dismiss_keyboard()
+	request := platform_pick_photo()
+	if request == 0 {
+		a.status = 'Could not open the photo picker'
+		return
+	}
+	a.status = ''
+	a.photo_pick = PhotoPick{
+		request:     request
+		chat_id:     a.chat.id
+		session_gen: a.session_gen
+	}
+}
+
+fn finish_photo_pick(mut a App, photo PhotoResult) {
+	pick := a.photo_pick
+	if pick.request == 0 || pick.request != photo.request {
+		return
+	}
+	a.photo_pick = PhotoPick{}
+	if a.screen != .chat || pick.chat_id != a.chat.id || pick.session_gen != a.session_gen {
+		return
+	}
+	if photo.problem != '' {
+		a.status = photo.problem
+	} else if photo.bytes.len > 0 {
+		send_image(mut a, photo.bytes, 'image/jpeg', photo.width, photo.height, 'photo')
+	}
+}
 
 // clipboard_image reports, rechecking at most once a second, whether the
 // clipboard holds an image the chat could paste.
@@ -275,17 +315,17 @@ fn paste_image(mut a App) {
 		a.status = 'The clipboard image is not PNG, JPEG, GIF or WebP'
 		return
 	}
-	send_image(mut a, bytes, mime, int(natural.width), int(natural.height))
+	send_image(mut a, bytes, mime, int(natural.width), int(natural.height), 'pasted-image')
 }
 
-fn send_image(mut a App, bytes []u8, mime string, width int, height int) {
+fn send_image(mut a App, bytes []u8, mime string, width int, height int, name string) {
 	a.sending++
 	a.status = ''
 	gen := a.session_gen
 	c := a.crypto()
 	chat := a.chat
 	manifest := FileManifest{
-		name:      'pasted-image.${mime_ext(mime)}'
+		name:      '${name}.${mime_ext(mime)}'
 		size:      bytes.len
 		width:     width
 		height:    height

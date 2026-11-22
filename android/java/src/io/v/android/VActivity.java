@@ -9,6 +9,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
@@ -16,11 +17,20 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.ImageDecoder;
+import android.graphics.Matrix;
 import android.graphics.Rect;
+import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
+import android.os.ext.SdkExtensions;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.KeyEvent;
@@ -34,7 +44,9 @@ import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
+import java.io.ByteArrayOutputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
@@ -47,8 +59,8 @@ import java.util.HashMap;
 // otherwise close the activity on any Back press. And it reports how much of
 // the window the keyboard covers: the native surface keeps its size under
 // adjustResize (sokol ignores content rect changes), so the app has to leave
-// that room at the bottom itself. It reads images from the clipboard, which
-// the app pastes into chats. Finally, it posts message notifications and runs
+// that room at the bottom itself. It reads images from the clipboard and
+// opens the system photo picker. Finally, it posts message notifications and runs
 // ConnectionService, which keeps the process, and with it the app's
 // WebSocket, alive in the background.
 public class VActivity extends NativeActivity {
@@ -60,8 +72,13 @@ public class VActivity extends NativeActivity {
 	static final int KEY_ENTER = 2;
 	static final int KEY_BACK = 3;
 	static final int KEY_PASTE_IMAGE = 4;
-	// The app's upload limit; a larger clipboard image is not copied at all.
+	// The upload limit and the largest side of a photo prepared for chat.
 	static final int MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+	static final int MAX_PHOTO_SIDE = 2048;
+	static final int PICK_PHOTO = 2;
+	static final int PHOTO_OK = 0;
+	static final int PHOTO_PICKER_FAILED = 1;
+	static final int PHOTO_READ_FAILED = 2;
 
 	static native void nativeOnText(String text);
 	static native void nativeOnKey(int code);
@@ -69,6 +86,7 @@ public class VActivity extends NativeActivity {
 	static native void nativeInit();
 	static native void nativeOnForeground(boolean foreground);
 	static native void nativeOnOpenChat(int chatId, int serverId);
+	static native void nativeOnPhotoPicked(int request, int status, byte[] bytes, int width, int height);
 
 	static final String CHANNEL_MESSAGES = "messages";
 	static final String CHANNEL_CONNECTION = "connection";
@@ -93,6 +111,7 @@ public class VActivity extends NativeActivity {
 	private boolean backEnabled;
 	private int keyboardCovered = -1;
 	private ClipboardManager clipboard;
+	private int photoRequest;
 
 	@Override
 	protected void onCreate(Bundle savedInstanceState) {
@@ -145,6 +164,14 @@ public class VActivity extends NativeActivity {
 	protected void onPause() {
 		nativeOnForeground(false);
 		super.onPause();
+	}
+
+	@Override
+	protected void onDestroy() {
+		if (photoRequest != 0) {
+			nativeOnPhotoPicked(photoRequest, PHOTO_OK, null, 0, 0);
+		}
+		super.onDestroy();
 	}
 
 	// openChatFrom hands a tapped notification's chat to the app.
@@ -476,6 +503,178 @@ public class VActivity extends NativeActivity {
 			}
 		}
 		return false;
+	}
+
+	// Called from the render thread. Both pickers grant read access to the
+	// selected URI without requesting library-wide access.
+	public void pickPhoto(final int request) {
+		runOnUiThread(new Runnable() {
+			public void run() {
+				if (isFinishing() || isDestroyed() || photoRequest != 0) {
+					nativeOnPhotoPicked(request, PHOTO_PICKER_FAILED, null, 0, 0);
+					return;
+				}
+				photoRequest = request;
+				try {
+					openPhotoPicker();
+				} catch (ActivityNotFoundException | SecurityException e) {
+					photoRequest = 0;
+					nativeOnPhotoPicked(request, PHOTO_PICKER_FAILED, null, 0, 0);
+				}
+			}
+		});
+	}
+
+	private void openPhotoPicker() {
+		if (Build.VERSION.SDK_INT >= 33 || (Build.VERSION.SDK_INT >= 30
+				&& SdkExtensions.getExtensionVersion(Build.VERSION_CODES.R) >= 2)) {
+			try {
+				startActivityForResult(new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*"), PICK_PHOTO);
+				return;
+			} catch (ActivityNotFoundException e) {
+				// The device may not have the system Photo Picker installed.
+			}
+		}
+		Intent documents = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
+		startActivityForResult(documents.setType("image/*"), PICK_PHOTO);
+	}
+
+	@Override
+	protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+		super.onActivityResult(requestCode, resultCode, data);
+		if (requestCode != PICK_PHOTO || photoRequest == 0) {
+			return;
+		}
+		final int request = photoRequest;
+		photoRequest = 0;
+		if (resultCode != RESULT_OK) {
+			nativeOnPhotoPicked(request, PHOTO_OK, null, 0, 0);
+			return;
+		}
+		final Uri uri = data == null ? null : data.getData();
+		if (uri == null) {
+			nativeOnPhotoPicked(request, PHOTO_READ_FAILED, null, 0, 0);
+			return;
+		}
+		// Decoding a photo can involve downloading it from a cloud provider.
+		new Thread(new Runnable() {
+			public void run() {
+				preparePhoto(request, uri);
+			}
+		}, "Volt photo picker").start();
+	}
+
+	private void preparePhoto(int request, Uri uri) {
+		Bitmap photo = null;
+		try {
+			photo = decodePhoto(uri);
+			if (photo == null) {
+				throw new IOException("Invalid photo");
+			}
+			int width = photo.getWidth();
+			int height = photo.getHeight();
+			if (photo.hasAlpha()) {
+				Bitmap opaque = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+				Canvas canvas = new Canvas(opaque);
+				canvas.drawColor(Color.WHITE);
+				canvas.drawBitmap(photo, 0, 0, null);
+				photo.recycle();
+				photo = opaque;
+			}
+			ByteArrayOutputStream out = new ByteArrayOutputStream();
+			for (int quality = 88; quality >= 64; quality -= 12) {
+				out.reset();
+				if (photo.compress(Bitmap.CompressFormat.JPEG, quality, out)
+						&& out.size() > 0 && out.size() <= MAX_IMAGE_BYTES) {
+					nativeOnPhotoPicked(request, PHOTO_OK, out.toByteArray(), width, height);
+					return;
+				}
+			}
+			nativeOnPhotoPicked(request, PHOTO_READ_FAILED, null, 0, 0);
+		} catch (IOException | RuntimeException e) {
+			nativeOnPhotoPicked(request, PHOTO_READ_FAILED, null, 0, 0);
+		} finally {
+			if (photo != null) {
+				photo.recycle();
+			}
+		}
+	}
+
+	private Bitmap decodePhoto(Uri uri) throws IOException {
+		if (Build.VERSION.SDK_INT >= 28) {
+			ImageDecoder.Source source = ImageDecoder.createSource(getContentResolver(), uri);
+			return ImageDecoder.decodeBitmap(source, new ImageDecoder.OnHeaderDecodedListener() {
+				public void onHeaderDecoded(ImageDecoder decoder, ImageDecoder.ImageInfo info, ImageDecoder.Source source) {
+					int width = info.getSize().getWidth();
+					int height = info.getSize().getHeight();
+					int longest = Math.max(width, height);
+					if (longest > MAX_PHOTO_SIDE) {
+						double scale = (double) MAX_PHOTO_SIDE / longest;
+						decoder.setTargetSize(Math.max(1, (int) Math.round(width * scale)),
+							Math.max(1, (int) Math.round(height * scale)));
+					}
+					decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+				}
+			});
+		}
+		BitmapFactory.Options options = new BitmapFactory.Options();
+		options.inJustDecodeBounds = true;
+		try (InputStream in = getContentResolver().openInputStream(uri)) {
+			BitmapFactory.decodeStream(in, null, options);
+		}
+		options.inJustDecodeBounds = false;
+		options.inSampleSize = 1;
+		int longest = Math.max(options.outWidth, options.outHeight);
+		while (longest / options.inSampleSize > MAX_PHOTO_SIDE) {
+			options.inSampleSize *= 2;
+		}
+		Matrix orientation = new Matrix();
+		if ("image/jpeg".equals(options.outMimeType)) {
+			try (InputStream in = getContentResolver().openInputStream(uri)) {
+				if (in != null) {
+					ExifInterface exif = new ExifInterface(in);
+					orientPhoto(orientation, exif.getAttributeInt(ExifInterface.TAG_ORIENTATION,
+						ExifInterface.ORIENTATION_NORMAL));
+				}
+			}
+		}
+		try (InputStream in = getContentResolver().openInputStream(uri)) {
+			Bitmap bitmap = BitmapFactory.decodeStream(in, null, options);
+			if (bitmap == null || orientation.isIdentity()) {
+				return bitmap;
+			}
+			Bitmap rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), orientation, true);
+			bitmap.recycle();
+			return rotated;
+		}
+	}
+
+	private static void orientPhoto(Matrix matrix, int orientation) {
+		switch (orientation) {
+			case ExifInterface.ORIENTATION_FLIP_HORIZONTAL:
+				matrix.setScale(-1, 1);
+				break;
+			case ExifInterface.ORIENTATION_ROTATE_180:
+				matrix.setRotate(180);
+				break;
+			case ExifInterface.ORIENTATION_FLIP_VERTICAL:
+				matrix.setScale(1, -1);
+				break;
+			case ExifInterface.ORIENTATION_TRANSPOSE:
+				matrix.setRotate(90);
+				matrix.postScale(-1, 1);
+				break;
+			case ExifInterface.ORIENTATION_ROTATE_90:
+				matrix.setRotate(90);
+				break;
+			case ExifInterface.ORIENTATION_TRANSVERSE:
+				matrix.setRotate(-90);
+				matrix.postScale(-1, 1);
+				break;
+			case ExifInterface.ORIENTATION_ROTATE_270:
+				matrix.setRotate(-90);
+				break;
+		}
 	}
 
 	// Sends text one code point at a time: JNI's modified UTF-8 would split

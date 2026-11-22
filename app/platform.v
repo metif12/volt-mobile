@@ -28,6 +28,9 @@ fn C.volt_ios_keyboard_height() f64
 fn C.volt_ios_safe_bottom() f64
 fn C.volt_android_clipboard_has_image() int
 fn C.volt_android_save_clipboard_image(path &char) int
+fn C.volt_android_pick_photo() int
+fn C.volt_android_take_photo(result &C.VoltPhotoResult) int
+fn C.volt_android_free_photo(data &u8)
 fn C.volt_ios_clipboard_has_image() int
 fn C.volt_ios_save_clipboard_image(path &char) int
 fn C.volt_ios_install_paste_command(cb fn ()) int
@@ -228,6 +231,69 @@ fn platform_save_clipboard_image(path string) bool {
 		return C.volt_android_save_clipboard_image(&char(path.str)) != 0
 	} $else {
 		return ui2.save_clipboard_image_png(path)
+	}
+}
+
+struct C.VoltPhotoResult {
+	request int
+	status  int
+	width   int
+	height  int
+	len     int
+	data    &u8
+}
+
+struct PhotoResult {
+	request int
+	problem string
+	width   int
+	height  int
+	bytes   []u8
+}
+
+fn platform_has_photo_picker() bool {
+	$if android {
+		return true
+	} $else {
+		return false
+	}
+}
+
+fn platform_pick_photo() int {
+	$if android {
+		return C.volt_android_pick_photo()
+	} $else {
+		return 0
+	}
+}
+
+fn platform_take_photo() ?PhotoResult {
+	$if android {
+		mut result := C.VoltPhotoResult{}
+		if C.volt_android_take_photo(&result) == 0 {
+			return none
+		}
+		defer {
+			C.volt_android_free_photo(result.data)
+		}
+		problem := match result.status {
+			0 { '' } // selected or cancelled
+			1 { 'Could not open the photo picker' }
+			else { 'Could not read the selected photo' }
+		}
+		return PhotoResult{
+			request: result.request
+			problem: problem
+			width:   result.width
+			height:  result.height
+			bytes:   if result.len > 0 {
+				unsafe { result.data.vbytes(result.len).clone() }
+			} else {
+				[]u8{}
+			}
+		}
+	} $else {
+		return none
 	}
 }
 
