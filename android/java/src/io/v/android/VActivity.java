@@ -609,6 +609,12 @@ public class VActivity extends NativeActivity {
 		}, "Volt photo picker").start();
 	}
 
+	// Called from the native attachment worker.
+	public static String prepareImagePreview(String source) {
+		Context ctx = appContext;
+		return ctx == null ? null : ImagePreview.write(source, ctx.getCacheDir());
+	}
+
 	private void preparePhoto(int request, Uri uri) {
 		Bitmap photo = null;
 		try {

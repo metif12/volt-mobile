@@ -56,7 +56,14 @@ fn now_ms() i64 {
 fn image_state(mut a App, chat_id int, info FileInfo) ImageState {
 	key := image_key(chat_id, info.id)
 	if st := a.images[key] {
-		return st
+		$if android {
+			// Android can clear the derived preview from its cache.
+			if st.status != .ready || os.is_file(st.path) {
+				return st
+			}
+		} $else {
+			return st
+		}
 	}
 	st := ImageState{
 		status: .loading
@@ -107,11 +114,13 @@ fn image_loaded(mut a App, job ImageJob, res ImageResult) {
 		error:  res.error
 		acked:  res.acked
 	}
-	// A manifest without dimensions gets them from the file, so the
-	// transcript reserves the right height from now on.
-	if res.status == .ready && (job.info.width <= 0 || job.info.height <= 0) && res.width > 0 {
+	// Once available, lay out the row using the image's actual dimensions.
+	if res.status == .ready && res.width > 0 && res.height > 0 {
 		for i, m in a.msgs {
 			if m.chat_id == job.chat_id && m.file.id == job.info.id {
+				if m.file.width == res.width && m.file.height == res.height {
+					continue
+				}
 				a.msgs[i] = MsgItem{
 					...m
 					file: FileInfo{
@@ -186,10 +195,16 @@ fn (mut c Crypto) load_image(chat_id int, info FileInfo) ImageResult {
 }
 
 fn image_result(path string, acked bool) ImageResult {
+	preview := chat_image_preview(path) or {
+		return ImageResult{
+			status: .failed
+			error:  err.msg()
+		}
+	}
 	size := ui2.image_natural_size(path) or { ui2.ImageSize{} }
 	return ImageResult{
 		status: .ready
-		path:   path
+		path:   preview
 		acked:  acked
 		width:  int(size.width)
 		height: int(size.height)
@@ -347,15 +362,7 @@ fn send_image(mut a App, bytes []u8, mime string, width int, height int, name st
 		}
 		post(gen, fn [msg] (mut a App) {
 			a.sending--
-			// The sender's copy was written before the message went out.
-			dir := images_dir()
-			if path := find_local_image(dir, msg.chat_id, msg.file.id) {
-				a.images[image_key(msg.chat_id, msg.file.id)] = ImageState{
-					status: .ready
-					path:   path
-					acked:  true
-				}
-			}
+			// The local copy goes through the same preview worker as a download.
 			add_live_message(mut a, msg)
 		})
 	}()

@@ -684,6 +684,13 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 			}
 		}
 		if row.image_h > 0 {
+			$if android {
+				// ui2 preloads every image element, even ones in the overscan
+				// rows that it then culls and evicts. Only mount visible images.
+				if a.image_viewer.path != '' || y + row.image_h <= scroll || y >= scroll + list_h {
+					continue
+				}
+			}
 			children << image_message(mut a, m, ui2.rect(msg_x, ty, row.image_w, row.image_h))
 			if m.state != .received {
 				children << send_status(a, m, ui2.rect(msg_x + row.image_w + 4, ty + row.image_h - line_h,
