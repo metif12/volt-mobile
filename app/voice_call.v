@@ -66,7 +66,7 @@ fn start_voice_call(mut a App) {
 	a.call_notice = ''
 	ui2.dismiss_keyboard()
 	set_voice_deadline(mut a, 45, 'Could not open the microphone', '')
-	platform_start_voice(a.call.generation, 'offer', '')
+	start_voice_media(mut a, 'offer', '')
 }
 
 fn receive_voice_signal(mut a App, signal VoiceSignal) {
@@ -126,7 +126,7 @@ fn voice_action(mut a App, action string) {
 				platform_clear_call_ring(a.call.id)
 				a.call.phase = .answering
 				set_voice_deadline(mut a, 25, 'Could not connect the call', 'reject')
-				platform_start_voice(a.call.generation, 'answer', a.call.offer)
+				start_voice_media(mut a, 'answer', a.call.offer)
 			}
 		}
 		'call_reject' {
@@ -262,6 +262,37 @@ struct VoiceMediaEvent {
 	generation int
 	kind       string
 	value      string
+}
+
+struct VoiceIceServer {
+	urls       []string
+	username   string
+	credential string
+}
+
+struct VoiceMediaOptions {
+	sdp         string
+	ice_servers []VoiceIceServer
+}
+
+fn start_voice_media(mut a App, action string, sdp string) {
+	$if android {
+		api := a.api
+		session := a.session_gen
+		generation := a.call.generation
+		spawn fn [api, session, generation, action, sdp] () {
+			servers := api.get[[]VoiceIceServer]('/call/ice') or { []VoiceIceServer{} }
+			options := json2.encode(VoiceMediaOptions{
+				sdp:         sdp
+				ice_servers: servers
+			})
+			post(session, fn [generation, action, options] (mut a App) {
+				if a.call.generation == generation {
+					platform_start_voice(generation, action, options)
+				}
+			})
+		}()
+	}
 }
 
 fn C.volt_android_start_voice(generation int, script &char, action &char, argument &char)

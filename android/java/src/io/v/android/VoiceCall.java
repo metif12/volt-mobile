@@ -54,7 +54,10 @@ final class VoiceCall {
 				public void onPageFinished(WebView webView, String url) {
 					if (started || view != webView || generation != id) return;
 					started = true;
-					webView.evaluateJavascript("call." + action + "(" + JSONObject.quote(argument) + ")"
+					webView.evaluateJavascript("const options = JSON.parse(" + JSONObject.quote(argument) + ");"
+						+ "window.call = create_volt_voice_call((kind, value = '') => VoltVoice.emit(kind, value),"
+						+ " options.ice_servers);"
+						+ "call." + action + "(options.sdp)"
 						+ ".then(sdp => VoltVoice.emit('description', sdp))"
 						+ ".catch(err => VoltVoice.emit('error', err.message || 'Could not open call audio'));", null);
 				}
@@ -100,8 +103,7 @@ final class VoiceCall {
 			view.loadDataWithBaseURL(ORIGIN + "/", "<!doctype html><meta charset=utf-8>"
 				+ "<meta http-equiv=Content-Security-Policy content=\"default-src 'none'; script-src 'unsafe-inline'\">"
 				+ "<body><script>" + script
-				+ "\nconst call = create_volt_voice_call((kind, value = '') => VoltVoice.emit(kind, value));"
-				+ "</script>", "text/html", "UTF-8", null);
+				+ "\n</script>", "text/html", "UTF-8", null);
 		} catch (RuntimeException ex) {
 			close();
 			report(id, "error", "Android System WebView could not start call audio");
