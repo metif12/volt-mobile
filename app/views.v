@@ -467,8 +467,7 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64) f64 {
 		body_width := if m.id > 0 { width - reply_action_w } else { width }
 		quote_space := if m.reply_to_id > 0 { reply_quote_h + reply_gap } else { 0.0 }
 		if m.file.shows_inline() {
-			image_width := if m.state == .received { body_width } else { body_width - status_w - 4 }
-			w, h := image_display_size(m.file.width, m.file.height, image_width)
+			w, h := image_display_size(m.file.width, m.file.height, width)
 			end := y + h + 4 + quote_space
 			layout.rows << MsgRow{
 				y:            y
@@ -688,13 +687,6 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 					style(c_dim, 12, false))
 			}
 		}
-		if m.id > 0 {
-			children << ui2.Element{
-				...ui2.button('reply:${m.id}', '↩', ui2.rect(msg_x + body_width, y, reply_action_w,
-					line_h), ui2.BoxStyle{ transparent: true }, centered(c_dim, 16, false))
-				accessibility_label: 'Reply'
-			}
-		}
 		if m.reply_to_id > 0 {
 			key := if m.id > 0 { m.id.str() } else { m.client_id }
 			children << reply_quote('quote:${key}', reply_source(a, m.reply_to_id), msg_x,
@@ -709,11 +701,17 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 				}
 			}
 			children << image_message(mut a, m, ui2.rect(msg_x, ty, row.image_w, row.image_h))
+			if m.id > 0 {
+				children << reply_action(m.id, msg_x + body_width, y, row.image_w > body_width)
+			}
 			if m.state != .received {
 				children << send_status(a, m, ui2.rect(msg_x + row.image_w + 4, ty + row.image_h - line_h,
 					status_w, line_h))
 			}
 			continue
+		}
+		if m.id > 0 {
+			children << reply_action(m.id, msg_x + body_width, y, false)
 		}
 		if m.state == .failed {
 			// The whole message retries on tap.

@@ -9,6 +9,15 @@ const reply_action_w = 32.0
 const reply_olive = u32(0x657726)
 const reply_pale = u32(0xf1f2eb)
 
+fn reply_action(id int, x f64, y f64, over_image bool) ui2.Element {
+	background := if over_image { box(c_panel, 6) } else { ui2.BoxStyle{ transparent: true } }
+	return ui2.Element{
+		...ui2.button('reply:${id}', '↩', ui2.rect(x, y, reply_action_w, line_h), background,
+			centered(if over_image { c_text } else { c_dim }, 16, false))
+		accessibility_label: 'Reply'
+	}
+}
+
 fn begin_reply(mut a App, id int) {
 	i := message_index(a.msgs, id)
 	if a.screen != .chat || id <= 0 || i == a.msgs.len || a.msgs[i].id != id {
