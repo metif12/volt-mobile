@@ -116,6 +116,7 @@ fn go_back(mut a App) {
 	match a.screen {
 		.chat, .settings {
 			ui2.dismiss_keyboard()
+			a.reply_to_id = 0
 			a.status = ''
 			a.screen = .home
 		}
@@ -206,6 +207,9 @@ fn on_event(id string) {
 				send_current(mut a)
 			}
 		}
+		'cancel_reply' {
+			a.reply_to_id = 0
+		}
 		'older' {
 			load_older(mut a)
 		}
@@ -245,6 +249,8 @@ fn on_event(id string) {
 				}
 			} else if id.starts_with('resend:') {
 				resend(mut a, id.all_after(':'))
+			} else if id.starts_with('reply:') {
+				begin_reply(mut a, id.all_after(':').int())
 			} else if id.starts_with('image_open:') {
 				open_image(mut a, id.all_after(':'))
 			} else if id.starts_with('image_retry:') {

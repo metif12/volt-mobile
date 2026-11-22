@@ -76,15 +76,24 @@ struct ApiServer {
 }
 
 struct ApiMsg {
-	id        int
-	user      string
-	user_id   int
-	time      i64
-	chat_id   int
-	text      string
-	is_dm     bool
-	server_id int
-	client_id string // The sender's id for it, echoed back to the sender.
+	id          int
+	user        string
+	user_id     int
+	time        i64
+	chat_id     int
+	text        string
+	is_dm       bool
+	server_id   int
+	client_id   string // The sender's id for it, echoed back to the sender.
+	reply_to_id int
+	revision    int
+	is_deleted  bool
+}
+
+struct ApiMessageChange {
+	event   string
+	chat_id int
+	message ApiMsg
 }
 
 // ApiRead is a member's read cursor in a chat: the last message id they read.
@@ -189,6 +198,10 @@ fn (api Api) messages(chat_id int, before int) ![]ApiMsg {
 	return api.get[[]ApiMsg]('/chats/${chat_id}/messages${query}')
 }
 
+fn (api Api) reply_source(chat_id int, message_id int) !ApiMsg {
+	return api.get[ApiMsg]('/chats/${chat_id}/messages/${message_id}?include_deleted=true')
+}
+
 fn (api Api) reads(chat_id int) ![]ApiRead {
 	return api.get[[]ApiRead]('/chats/${chat_id}/reads')
 }
@@ -217,8 +230,9 @@ fn (api Api) save_chat_keys(chat_id int, keys map[string]string, info ChatEncryp
 }
 
 struct NewMessageRequest {
-	text      string
-	client_id string
+	text        string
+	client_id   string
+	reply_to_id int
 }
 
 // Bridged channels also carry a readable copy for Discord/Telegram; the server
@@ -227,6 +241,7 @@ struct BridgedMessageRequest {
 	text        string
 	client_id   string
 	bridge_text string
+	reply_to_id int
 }
 
 fn (api Api) send_message(chat_id int, req NewMessageRequest) !ApiMsg {
@@ -303,6 +318,19 @@ fn parse_read_event(frame string) ?ApiReadEvent {
 	}
 	ev := json2.decode[ApiReadEvent](frame) or { return none }
 	if ev.event != 'read' || ev.chat_id <= 0 || ev.message_id <= 0 {
+		return none
+	}
+	return ev
+}
+
+fn parse_message_change(frame string) ?ApiMessageChange {
+	if !frame.contains('"event":"message_updated"') && !frame.contains('"event":"message_deleted"') {
+		return none
+	}
+	ev := json2.decode[ApiMessageChange](frame) or { return none }
+	if ev.event !in ['message_updated', 'message_deleted'] || ev.chat_id <= 0
+		|| ev.message.chat_id != ev.chat_id || ev.message.id <= 0
+		|| (ev.event == 'message_updated' && ev.message.revision == 0) {
 		return none
 	}
 	return ev

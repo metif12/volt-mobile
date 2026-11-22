@@ -464,9 +464,12 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64) f64 {
 			y += 14
 		}
 		y += if starts_group { 22.0 } else { 2.0 }
+		body_width := if m.id > 0 { width - reply_action_w } else { width }
+		quote_space := if m.reply_to_id > 0 { reply_quote_h + reply_gap } else { 0.0 }
 		if m.file.shows_inline() {
-			w, h := image_display_size(m.file.width, m.file.height, width)
-			end := y + h + 4
+			image_width := if m.state == .received { body_width } else { body_width - status_w - 4 }
+			w, h := image_display_size(m.file.width, m.file.height, image_width)
+			end := y + h + 4 + quote_space
 			layout.rows << MsgRow{
 				y:            y
 				end:          end
@@ -478,11 +481,11 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64) f64 {
 			continue
 		}
 		lines := ui2.wrap_text_to_width(m.text, body, if m.state == .received {
-			width
+			body_width
 		} else {
-			width - status_w
+			body_width - status_w
 		})
-		end := y + line_h * f64(if lines.len > 0 { lines.len } else { 1 })
+		end := y + line_h * f64(if lines.len > 0 { lines.len } else { 1 }) + quote_space
 		layout.rows << MsgRow{
 			y:            y
 			end:          end
@@ -592,13 +595,14 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	}
 	bottom := a.bottom_inset
 	status_h := if a.status != '' { 28.0 } else { 0.0 }
+	reply_h := if a.reply_to_id > 0 { reply_quote_h + 2 * reply_gap } else { 0.0 }
 	list_y := top + header_h
 	send_w := 72.0
 	// Touch screens have no Cmd+V: offer the clipboard's image as a button.
 	paste_w := if clipboard_image(mut a) { 64.0 } else { 0.0 }
 	photo_w := if platform_has_photo_picker() { 70.0 } else { 0.0 }
 	field_w := b.width - 10 - send_w - 14 - paste_w - photo_w
-	available_h := b.height - list_y - bottom - status_h
+	available_h := b.height - list_y - bottom - status_h - reply_h
 	previous_field_h := a.composer_layout.height
 	field, field_h := chat_composer(mut a, 'Message ${title}', field_w, available_h - 2 * composer_pad)
 	composer_h := field_h + 2 * composer_pad
@@ -660,6 +664,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		row := a.transcript_layout.rows[i]
 		y := row.y + offset
 		mut ty := y
+		body_width := if m.id > 0 { width - reply_action_w } else { width }
 		if row.starts_group {
 			top_y := y - 22
 			children << avatar(m.user, pad, top_y + 2, 36, false)
@@ -682,6 +687,18 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 				children << label(timestamp, ui2.rect(msg_x + name_w + 6, top_y + 2, 120, 18),
 					style(c_dim, 12, false))
 			}
+		}
+		if m.id > 0 {
+			children << ui2.Element{
+				...ui2.button('reply:${m.id}', '↩', ui2.rect(msg_x + body_width, y, reply_action_w,
+					line_h), ui2.BoxStyle{ transparent: true }, centered(c_dim, 16, false))
+				accessibility_label: 'Reply'
+			}
+		}
+		if m.reply_to_id > 0 {
+			key := if m.id > 0 { m.id.str() } else { m.client_id }
+			children << reply_quote('quote:${key}', reply_source(a, m.reply_to_id), msg_x,
+				row.end + offset - reply_quote_h, width)
 		}
 		if row.image_h > 0 {
 			$if android {
@@ -713,13 +730,13 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		}
 		for line in row.lines {
 			if line != '' {
-				children << label(line, ui2.rect(msg_x, ty, width, line_h), style(c_text,
+				children << label(line, ui2.rect(msg_x, ty, body_width, line_h), style(c_text,
 					text_size, false))
 			}
 			ty += line_h
 		}
 		if m.state != .received {
-			children << send_status(a, m, ui2.rect(msg_x + width - status_w, ty - line_h, status_w,
+			children << send_status(a, m, ui2.rect(msg_x + body_width - status_w, ty - line_h, status_w,
 				line_h))
 		}
 	}
@@ -741,6 +758,18 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 			label(a.status, ui2.rect(pad, 5, b.width - 2 * pad, 18), style(c_danger, 13, false)),
 		])
 		y += status_h
+	}
+	if reply_h > 0 {
+		out << ui2.view('reply_composer', ui2.rect(0, y, b.width, reply_h), box(c_nav, 0), [
+			reply_quote('reply_draft', reply_source(a, a.reply_to_id), composer_pad, reply_gap,
+				b.width - 2 * composer_pad - 36),
+			ui2.Element{
+				...ui2.button('cancel_reply', '×', ui2.rect(b.width - 42, reply_gap, 34, 34),
+					box(c_input, 8), centered(c_text, 20, false))
+				accessibility_label: 'Cancel reply'
+			},
+		])
+		y += reply_h
 	}
 	button_y := composer_pad + field_h - composer_button_h
 	mut bar := [

@@ -340,6 +340,9 @@ fn send_image(mut a App, bytes []u8, mime string, width int, height int, name st
 	gen := a.session_gen
 	c := a.crypto()
 	chat := a.chat
+	reply_to_id := a.reply_to_id
+	reply_scope := a.reply_scope
+	a.reply_to_id = 0
 	manifest := FileManifest{
 		name:      '${name}.${mime_ext(mime)}'
 		size:      bytes.len
@@ -350,12 +353,18 @@ fn send_image(mut a App, bytes []u8, mime string, width int, height int, name st
 		ephemeral: chat.private
 	}
 	client_id := rand.uuid_v4()
-	spawn fn [gen, c, chat, bytes, manifest, client_id] () {
+	spawn fn [gen, c, chat, bytes, manifest, client_id, reply_to_id, reply_scope] () {
 		mut cr := c
-		msg := cr.send_image(chat, bytes, manifest, client_id) or {
+		msg := cr.send_image(chat, bytes, manifest, client_id, reply_to_id) or {
 			reason := err.msg()
-			post(gen, fn [reason] (mut a App) {
+			post(gen, fn [reason, reply_to_id, reply_scope] (mut a App) {
 				a.sending--
+				if reply_to_id > 0 && a.reply_scope == reply_scope && a.reply_to_id == 0 {
+					source := reply_source(a, reply_to_id)
+					if source.user != '' && !source.is_deleted {
+						a.reply_to_id = reply_to_id
+					}
+				}
 				a.status = 'Image not sent: ${reason}'
 			})
 			return
@@ -371,7 +380,7 @@ fn send_image(mut a App, bytes []u8, mime string, width int, height int, name st
 // send_image uploads an image, keeps the local copy and sends the message
 // that shows it. The server counts the uploader as holding a copy, so the
 // image is marked acknowledged here.
-fn (mut c Crypto) send_image(chat ChatItem, bytes []u8, manifest FileManifest, client_id string) !MsgItem {
+fn (mut c Crypto) send_image(chat ChatItem, bytes []u8, manifest FileManifest, client_id string, reply_to_id int) !MsgItem {
 	mut file_id := 0
 	for attempt := 0; file_id == 0; attempt++ {
 		key, epoch := c.current_key(chat)!
@@ -398,5 +407,5 @@ fn (mut c Crypto) send_image(chat ChatItem, bytes []u8, manifest FileManifest, c
 		...manifest
 		id: file_id
 	})
-	return c.send_with_bridge_text(chat, text, '[Image]', client_id)
+	return c.send_with_bridge_text(chat, text, '[Image]', client_id, reply_to_id)
 }

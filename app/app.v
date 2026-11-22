@@ -67,15 +67,18 @@ enum SendState {
 }
 
 struct MsgItem {
-	id        int
-	user      string
-	user_id   int
-	time      i64
-	chat_id   int
-	text      string   // decrypted, ready to show
-	file      FileInfo // set (id > 0) for a file message
-	client_id string   // set while this device sends it; id is 0 until then
-	state     SendState
+	id          int
+	user        string
+	user_id     int
+	time        i64
+	chat_id     int
+	text        string   // decrypted, ready to show
+	file        FileInfo // set (id > 0) for a file message
+	client_id   string   // set while this device sends it; id is 0 until then
+	state       SendState
+	reply_to_id int
+	revision    int
+	is_deleted  bool
 }
 
 // Outgoing is a message typed here that the server has not confirmed.
@@ -165,6 +168,9 @@ mut:
 	channels      []ChatItem
 	chat          ChatItem
 	msgs          []MsgItem
+	reply_to_id   int
+	reply_sources map[int]MsgItem
+	reply_scope   int
 	has_more      bool
 	loading_older bool
 	sending       int
@@ -453,6 +459,8 @@ fn logout(mut a App, reason string) {
 	a.chat = ChatItem{}
 	a.image_viewer = ImageViewer{}
 	a.msgs = []
+	a.reply_to_id = 0
+	a.reply_sources.clear()
 	a.transcript_layout = TranscriptLayout{}
 	a.sending = 0
 	a.outbox = []
@@ -530,6 +538,9 @@ fn open_server(mut a App, server ServerItem) {
 fn open_chat(mut a App, chat ChatItem) {
 	a.image_viewer = ImageViewer{}
 	a.chat = chat
+	a.reply_to_id = 0
+	a.reply_sources.clear()
+	a.reply_scope++
 	// Messages still being sent stay at the end of the transcript.
 	a.msgs = a.outbox.filter(it.chat.id == chat.id).map(it.item)
 	a.transcript_layout.invalidate_from(0)
@@ -617,13 +628,21 @@ fn load_older(mut a App) {
 }
 
 fn merge_history(mut a App, items []MsgItem) {
-	a.msgs = merge_messages(a.msgs, items)
+	mut visible := []MsgItem{cap: items.len}
+	for m in items {
+		source := a.reply_sources[m.id]
+		if !source.is_deleted {
+			visible << if source.revision > m.revision { source } else { m }
+		}
+	}
+	a.msgs = merge_messages(a.msgs, visible)
 	a.transcript_layout.invalidate_from(0)
-	for msg in items {
+	for msg in visible {
 		if msg.user_id != a.user_id && msg.id > a.latest_incoming {
 			a.latest_incoming = msg.id
 		}
 	}
+	load_reply_sources(mut a, a.msgs)
 }
 
 // merge_messages orders confirmed messages by id, with the ones still being
@@ -691,14 +710,16 @@ fn send_current(mut a App) {
 	platform_reset_composer_input()
 	a.status = ''
 	item := MsgItem{
-		user:      a.username
-		user_id:   a.user_id
-		time:      time.now().unix()
-		chat_id:   a.chat.id
-		text:      text
-		client_id: rand.uuid_v4()
-		state:     .pending
+		user:        a.username
+		user_id:     a.user_id
+		time:        time.now().unix()
+		chat_id:     a.chat.id
+		text:        text
+		client_id:   rand.uuid_v4()
+		state:       .pending
+		reply_to_id: a.reply_to_id
 	}
+	a.reply_to_id = 0
 	a.outbox << Outgoing{
 		chat: a.chat
 		item: item
@@ -729,7 +750,7 @@ fn pump_outbox(mut a App) {
 	c := a.crypto()
 	spawn fn [gen, c, job] () {
 		mut cr := c
-		msg := cr.send(job.chat, job.item.text, job.item.client_id) or {
+		msg := cr.send(job.chat, job.item.text, job.item.client_id, job.item.reply_to_id) or {
 			reason := err.msg()
 			client_id := job.item.client_id
 			post(gen, fn [reason, client_id] (mut a App) {
@@ -914,6 +935,14 @@ fn start_socket(mut a App) {
 			})
 			return
 		}
+		if ev := parse_message_change(frame) {
+			mut cr := c
+			msg := cr.decrypt_item(ev.message, mut map[string]bool{})
+			post(gen, fn [msg] (mut a App) {
+				apply_message_change(mut a, msg)
+			})
+			return
+		}
 		raw := parse_live_message(frame) or { return }
 		mut cr := c
 		msg := cr.decrypt_item(raw, mut map[string]bool{})
@@ -944,9 +973,13 @@ fn add_live_message(mut a App, msg MsgItem) {
 		}
 	}
 	if a.screen == .chat && a.chat.id == msg.chat_id {
+		if a.reply_sources[msg.id].is_deleted {
+			return
+		}
 		if !insert_live_message(mut a, msg, own) {
 			return
 		}
+		load_reply_sources(mut a, [msg])
 		if !own && msg.id > a.latest_incoming {
 			a.latest_incoming = msg.id
 		}
@@ -985,17 +1018,7 @@ fn add_live_message(mut a App, msg MsgItem) {
 
 // Confirmed messages are ordered by id, followed by the local outbox.
 fn insert_live_message(mut a App, msg MsgItem, own bool) bool {
-	mut lo := 0
-	mut hi := a.msgs.len
-	for lo < hi {
-		mid := lo + (hi - lo) / 2
-		id := a.msgs[mid].id
-		if id > 0 && id < msg.id {
-			lo = mid + 1
-		} else {
-			hi = mid
-		}
-	}
+	lo := message_index(a.msgs, msg.id)
 	exists := lo < a.msgs.len && a.msgs[lo].id == msg.id
 	if own && msg.client_id != '' {
 		for i := a.msgs.len - 1; i >= lo && a.msgs[i].id == 0; i-- {
@@ -1021,6 +1044,21 @@ fn insert_live_message(mut a App, msg MsgItem, own bool) bool {
 	a.msgs.insert(lo, msg)
 	a.transcript_layout.invalidate_from(lo)
 	return true
+}
+
+fn message_index(msgs []MsgItem, message_id int) int {
+	mut lo := 0
+	mut hi := msgs.len
+	for lo < hi {
+		mid := lo + (hi - lo) / 2
+		id := msgs[mid].id
+		if id > 0 && id < message_id {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	return lo
 }
 
 // ── Crypto on workers ─────────────────────────────────────────────
@@ -1074,14 +1112,17 @@ fn (mut c Crypto) read_up_to(chat_id int) int {
 fn msg_item(m ApiMsg, text string) MsgItem {
 	file := parse_file_message(text) or { FileInfo{} }
 	return MsgItem{
-		id:        m.id
-		user:      m.user
-		user_id:   m.user_id
-		time:      m.time
-		chat_id:   m.chat_id
-		text:      if file.id > 0 { file_row_text(file) } else { text }
-		file:      file
-		client_id: m.client_id
+		id:          m.id
+		user:        m.user
+		user_id:     m.user_id
+		time:        m.time
+		chat_id:     m.chat_id
+		text:        if file.id > 0 { file_row_text(file) } else { text }
+		file:        file
+		client_id:   m.client_id
+		reply_to_id: m.reply_to_id
+		revision:    m.revision
+		is_deleted:  m.is_deleted
 	}
 }
 
@@ -1171,17 +1212,17 @@ fn (mut c Crypto) current_key(chat ChatItem) !([]u8, int) {
 	return error('chat keys changed, try again')
 }
 
-fn (mut c Crypto) send(chat ChatItem, text string, client_id string) !MsgItem {
-	return c.send_with_bridge_text(chat, text, text, client_id)
+fn (mut c Crypto) send(chat ChatItem, text string, client_id string, reply_to_id int) !MsgItem {
+	return c.send_with_bridge_text(chat, text, text, client_id, reply_to_id)
 }
 
 // send_with_bridge_text sends an encrypted message; bridged chats also get
 // bridge_text. A 409 means the chat's key changed in between: encrypt again.
-fn (mut c Crypto) send_with_bridge_text(chat ChatItem, text string, bridge_text string, client_id string) !MsgItem {
+fn (mut c Crypto) send_with_bridge_text(chat ChatItem, text string, bridge_text string, client_id string, reply_to_id int) !MsgItem {
 	for attempt := 0; true; attempt++ {
 		key, epoch := c.current_key(chat)!
 		body := encrypt_message(text, key, epoch)!
-		resp := post_chat_message(c.api, chat, body, bridge_text, client_id)
+		resp := post_chat_message(c.api, chat, body, bridge_text, client_id, reply_to_id)
 		msg := resp or {
 			if err.code() == 409 {
 				c.keys.forget_send_epoch(chat.id, epoch)
@@ -1199,16 +1240,18 @@ fn (mut c Crypto) send_with_bridge_text(chat ChatItem, text string, bridge_text 
 	return error('unreachable')
 }
 
-fn post_chat_message(api Api, chat ChatItem, body string, bridge_text string, client_id string) !ApiMsg {
+fn post_chat_message(api Api, chat ChatItem, body string, bridge_text string, client_id string, reply_to_id int) !ApiMsg {
 	if chat.bridged {
 		return api.send_bridged_message(chat.id, BridgedMessageRequest{
 			text:        body
 			client_id:   client_id
 			bridge_text: bridge_text
+			reply_to_id: reply_to_id
 		})
 	}
 	return api.send_message(chat.id, NewMessageRequest{
-		text:      body
-		client_id: client_id
+		text:        body
+		client_id:   client_id
+		reply_to_id: reply_to_id
 	})
 }

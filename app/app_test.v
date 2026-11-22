@@ -1,5 +1,28 @@
 module main
 
+fn test_reply_quote_uses_the_latest_visible_original() {
+	mut a := App{
+		screen:      .chat
+		chat:        ChatItem{ id: 12 }
+		reply_to_id: 23
+		msgs:        [
+			MsgItem{ id: 23, chat_id: 12, user: 'Anton', text: 'qr код работает?' },
+			MsgItem{ id: 24, chat_id: 12, user: 'Vera', text: 'Ну и молодец)', reply_to_id: 23 },
+		]
+	}
+	name, text := reply_preview(reply_source(a, 23))
+	assert name == 'Anton'
+	assert text == 'qr код работает?'
+	apply_message_change(mut a, MsgItem{ ...a.msgs[0], text: 'Edited', revision: 1 })
+	assert reply_source(a, 23).text == 'Edited'
+	apply_message_change(mut a, MsgItem{ ...a.msgs[0], text: '', revision: 2, is_deleted: true })
+	assert a.reply_to_id == 0
+	assert a.msgs.len == 1
+	assert a.msgs[0].reply_to_id == 23
+	_, deleted := reply_preview(reply_source(a, 23))
+	assert deleted == 'Message deleted'
+}
+
 fn test_parse_live_message_accepts_chat_messages() {
 	msg := parse_live_message('{"id":7,"user":"alice","user_id":3,"time":1700000000,"chat_id":42,"text":"enc:v1:{}","is_dm":true,"server_id":0}') or {
 		assert false
