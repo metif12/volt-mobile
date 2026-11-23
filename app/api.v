@@ -327,8 +327,7 @@ struct NewMessageRequest {
 	reply_to_id int
 }
 
-// Bridged channels also carry a readable copy for Discord/Telegram; the server
-// rejects one anywhere else.
+// Bridged attachments can include a display label for Discord or Telegram.
 struct BridgedMessageRequest {
 	text        string
 	client_id   string
@@ -363,11 +362,11 @@ struct FileSeenResponse {
 	removed bool
 }
 
-// upload_file stores an encrypted file envelope and returns its id. The
+// upload_file stores file data and returns its id. The
 // server counts the uploader as holding a copy of an ephemeral file.
-fn (api Api) upload_file(chat_id int, envelope string, ephemeral bool) !int {
+fn (api Api) upload_file(chat_id int, data string, ephemeral bool) !int {
 	mut body := json2.encode(FileUploadRequest{
-		data:      envelope
+		data:      data
 		ephemeral: ephemeral
 	})
 	resp := api.post[FileUploadResponse]('/chats/${chat_id}/files', body)
@@ -379,7 +378,7 @@ fn (api Api) upload_file(chat_id int, envelope string, ephemeral bool) !int {
 	return r.id
 }
 
-// download_file returns a file's encrypted envelope; an erased ephemeral file
+// download_file returns file data; an erased ephemeral file
 // fails with code 410.
 fn (api Api) download_file(chat_id int, file_id int) !string {
 	mut body := api.request('GET', '/chats/${chat_id}/files/${file_id}', '')!

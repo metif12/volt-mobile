@@ -889,10 +889,12 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	title := if a.chat.server_id > 0 { '# ${a.chat.name}' } else { a.chat.display_name() }
 	subtitle := if a.chat.bridged {
 		'Bridged chat'
-	} else if !a.chat.private {
-		'Text channel'
-	} else {
+	} else if a.chat.is_dm {
 		'End-to-end encrypted'
+	} else if a.chat.private {
+		'Group chat'
+	} else {
+		'Text channel'
 	}
 	can_call := $if android { a.chat.can_call } $else { false }
 	panel_bg := chat_panel_color(a.appearance.saved.color)
@@ -1096,7 +1098,7 @@ fn settings_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 		bordered_box(c_panel, 12, c_line), [
 			avatar(a.username, 14, 14, 44, false),
 			label(a.username, ui2.rect(70, 12, row_width - 84, 24), style(c_text, 16, true)),
-			label('Messages are end-to-end encrypted', ui2.rect(70, 38, row_width - 84, 20),
+			label('Direct messages are end-to-end encrypted', ui2.rect(70, 38, row_width - 84, 20),
 				style(c_dim, 12, false)),
 		])
 	content << label('APPEARANCE', ui2.rect(pad, 105, row_width, 18), style(c_dim, 11, true))

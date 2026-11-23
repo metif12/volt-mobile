@@ -28,6 +28,7 @@ struct ChatItem {
 	last_msg_time     int
 	is_partner_online bool
 	bridged           bool
+	is_dm             bool
 	can_call          bool
 	// DMs and group chats, where pasted images disappear from the server once
 	// every member has a copy. Community channels have no fixed audience.
@@ -50,6 +51,7 @@ fn chat_item(c ApiChat, private bool) ChatItem {
 		last_msg_time:     c.last_msg_time
 		is_partner_online: c.is_partner_online
 		bridged:           c.discord_bridge_id != '' || c.tg_bridge_id != ''
+		is_dm:             c.user1_id != 0 || c.user2_id != 0
 		can_call:          c.user1_id > 0 && c.user2_id > 0 && c.user1_id != c.user2_id
 		private:           private
 		contact_user_id:   c.contact_user_id
@@ -1307,7 +1309,6 @@ fn (mut c Crypto) current_key(chat ChatItem) !([]u8, int) {
 		c.keys.set(cache_id, raw)
 		// A one-to-one DM has two fixed recipients. Once both have a
 		// wrapped key, sending can go straight to the epoch-validated POST.
-		// In groups, keep checking for members who need a copy of the key.
 		if chat.can_call && chat.server_id == 0 && key_map.len == 2 {
 			c.keys.remember_send_epoch(chat_id, info.enc_epoch)
 		}
@@ -1317,12 +1318,19 @@ fn (mut c Crypto) current_key(chat ChatItem) !([]u8, int) {
 }
 
 fn (mut c Crypto) send(chat ChatItem, text string, client_id string, reply_to_id int) !MsgItem {
-	return c.send_with_bridge_text(chat, text, text, client_id, reply_to_id)
+	return c.send_with_bridge_text(chat, text, '', client_id, reply_to_id)
 }
 
-// send_with_bridge_text sends an encrypted message; bridged chats also get
-// bridge_text. A 409 means the chat's key changed in between: encrypt again.
+// DMs encrypt before posting and retry on key changes. Bridged attachments
+// can carry a display label for the external service.
 fn (mut c Crypto) send_with_bridge_text(chat ChatItem, text string, bridge_text string, client_id string, reply_to_id int) !MsgItem {
+	if !chat.is_dm {
+		msg := post_chat_message(c.api, chat, text, bridge_text, client_id, reply_to_id)!
+		return MsgItem{
+			...msg_item(msg, text)
+			state: .sent
+		}
+	}
 	for attempt := 0; true; attempt++ {
 		key, epoch := c.current_key(chat)!
 		body := encrypt_message(text, key, epoch)!
@@ -1345,7 +1353,7 @@ fn (mut c Crypto) send_with_bridge_text(chat ChatItem, text string, bridge_text 
 }
 
 fn post_chat_message(api Api, chat ChatItem, body string, bridge_text string, client_id string, reply_to_id int) !ApiMsg {
-	if chat.bridged {
+	if chat.bridged && bridge_text != '' {
 		return api.send_bridged_message(chat.id, BridgedMessageRequest{
 			text:        body
 			client_id:   client_id

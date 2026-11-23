@@ -1,15 +1,17 @@
 module main
 
 import os
+import encoding.base64
 import x.json2
 
-// Attachments. A file message's plaintext is `volt:file:v1:` and a JSON
-// manifest; the encrypted bytes live at /api/chats/:id/files/:file. Ephemeral
+// Attachments. File messages carry a `volt:file:v1:` JSON manifest; the
+// bytes live at /api/chats/:id/files/:file. Ephemeral
 // images (pasted into a private conversation) are erased from the server once
 // every participant has acknowledged a copy, so each device keeps its own
 // under images/ in the data directory and shows it from there.
 
 const file_prefix = 'volt:file:v1:'
+const plain_file_prefix = 'plain:v1:'
 const max_image_bytes = 4 * 1024 * 1024
 // Downloads are checked against more than the upload limit, as static/chat.js
 // does, so a slightly larger image from another client still shows.
@@ -231,8 +233,16 @@ fn mark_image_acked(dir string, chat_id int, file_id int) {
 	write_private_file(os.join_path(dir, acked_marker_name(chat_id, file_id)), []u8{}) or {}
 }
 
-// Upload against the current chat epoch, including when it changes mid-send.
+// Encrypt DM files against the current epoch, including when it changes.
 fn (mut c Crypto) upload_chat_file(chat ChatItem, bytes []u8, ephemeral bool) !int {
+	if !chat.is_dm {
+		mut encoded := base64.encode(bytes)
+		mut data := plain_file_prefix + encoded
+		unsafe { encoded.free() }
+		response := c.api.upload_file(chat.id, data, ephemeral)
+		unsafe { data.free() }
+		return response
+	}
 	for attempt := 0; attempt < 3; attempt++ {
 		key, epoch := c.current_key(chat)!
 		mut envelope := encrypt_file_data(bytes, key, epoch)!
@@ -249,4 +259,15 @@ fn (mut c Crypto) upload_chat_file(chat ChatItem, bytes []u8, ephemeral bool) !i
 		}
 	}
 	return error('could not upload file')
+}
+
+fn (mut c Crypto) decode_chat_file(chat_id int, data string) ![]u8 {
+	if data.starts_with(plain_file_prefix) {
+		return base64.decode(data[plain_file_prefix.len..])
+	}
+	mut tried := map[string]bool{}
+	key := c.chat_key(chat_id, envelope_epoch(data), mut tried) or {
+		return error('no key for this attachment')
+	}
+	return decrypt_file_data(data, key)
 }

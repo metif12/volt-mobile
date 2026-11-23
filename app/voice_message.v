@@ -315,9 +315,7 @@ fn (mut c Crypto) download_voice_message(chat_id int, file FileInfo, path string
 	defer {
 		unsafe { envelope.free() }
 	}
-	mut tried := map[string]bool{}
-	key := c.chat_key(chat_id, envelope_epoch(envelope), mut tried) or { return false }
-	mut bytes := decrypt_file_data(envelope, key) or { return false }
+	mut bytes := c.decode_chat_file(chat_id, envelope) or { return false }
 	defer {
 		unsafe { bytes.free() }
 	}

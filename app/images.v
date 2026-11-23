@@ -162,17 +162,10 @@ fn (mut c Crypto) load_image(chat_id int, info FileInfo) ImageResult {
 	defer {
 		unsafe { envelope.free() }
 	}
-	mut tried := map[string]bool{}
-	key := c.chat_key(chat_id, envelope_epoch(envelope), mut tried) or {
+	mut bytes := c.decode_chat_file(chat_id, envelope) or {
 		return ImageResult{
 			status: .failed
-			error:  'no key for this attachment'
-		}
-	}
-	mut bytes := decrypt_file_data(envelope, key) or {
-		return ImageResult{
-			status: .failed
-			error:  'could not decrypt attachment'
+			error:  err.msg()
 		}
 	}
 	defer {

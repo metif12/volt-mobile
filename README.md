@@ -19,17 +19,17 @@ ui2 must be linked into `~/.vmodules/ui2`.
 - Sign in with username and password (`POST /api/auth`), or the separate
   encryption key when the account uses one.
 - Direct messages and server channels, unread counts, online state.
-- Search encrypted chat history from the chat header and tap a result to open
-  the original message. Volt decrypts the history on the device.
+- Search chat history from the chat header and tap a result to open the
+  original message. Volt decrypts encrypted history on the device.
 - Settings → Appearance shares the chat wallpaper, color, and bubble
   transparency with the web UI.
 - **Web workspace** on the conversation list opens the full Volt web UI using
   the device’s browser session. Sign in there if that session needs it.
-- End-to-end encrypted conversations compatible with the web client
+- End-to-end encrypted direct messages and Saved Messages compatible with the web client
   (`static/volt.js`, `static/chat.js`): PBKDF2-SHA256 unlocks the account's
-  RSA-OAEP key, which unwraps each chat's AES-256-GCM key. A chat without a key
-  gets one, shared with every member, on the first message. Bridged channels
-  also send the readable `bridge_text`.
+  RSA-OAEP key, which unwraps each chat's AES-256-GCM key. New messages and
+  attachments in channels and group chats use plaintext. Older encrypted
+  messages still use their original keys.
 - Live messages over the WebSocket, history paging, sending.
 - Sent messages show at once with a clock and go out one at a time, with a
   `client_id` so a repeated send is stored once. One check once the server has
@@ -45,7 +45,7 @@ ui2 must be linked into `~/.vmodules/ui2`.
 - Paste images with Cmd+V (Ctrl+V) in a chat, or with the **Image** button
   (**Paste** on Android) when the clipboard holds an image. The limit is 4 MB.
 - On Android and iOS, use the composer picker to send a photo or video.
-  Volt compresses videos on the device to MP4 before encrypting them.
+  Volt compresses videos on the device to MP4 before uploading them.
   Clips can be up to two minutes and 128 MiB before compression, with a 4 MiB
   limit on the resulting file. Download a video once to keep a local copy and
   play it. In a private chat, downloading and saving the last participant’s
