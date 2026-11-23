@@ -131,10 +131,11 @@ fn clock_time(unix i64) string {
 	return '${t.custom_format('MMM D')} ${t.hhmm()}'
 }
 
-fn page_header(width f64, top f64, title string, subtitle string, navigation bool, can_call bool) ui2.Element {
+fn page_header(width f64, top f64, title string, subtitle string, navigation bool, chat_header bool, can_call bool) ui2.Element {
 	y := top + (header_h - 44) / 2
 	title_x := if navigation { 58.0 } else { pad }
-	title_w := width - title_x - if can_call { 58.0 } else { pad }
+	media_right := if can_call { 102.0 } else { 52.0 }
+	title_w := width - title_x - if chat_header { media_right + 4 } else { pad }
 	title_y := if subtitle == '' { y + 10 } else { y + 2 }
 	action_bg := ui2.BoxStyle{ transparent: true, radius: 9 }
 	mut children := [
@@ -149,6 +150,10 @@ fn page_header(width f64, top f64, title string, subtitle string, navigation boo
 		children << icon_button('back', if subtitle == '' { 'Back' } else { 'Open conversations' },
 			if subtitle == '' { 'back' } else { 'menu' }, '‹', ui2.rect(8, y, 44, 44),
 			action_bg, c_dim, 20, true)
+	}
+	if chat_header {
+		children << icon_button('open_media', 'Media', 'photo', 'Media',
+			ui2.rect(width - media_right, y, 44, 44), action_bg, c_dim, 13, true)
 	}
 	if can_call {
 		children << icon_button('call_start', 'Start voice call', 'call', 'Call',
@@ -309,7 +314,7 @@ fn empty_note(text string, y f64, width f64) ui2.Element {
 
 fn home_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 	mut out := []ui2.Element{}
-	out << page_header(b.width, top, 'Volt', '', false, false)
+	out << page_header(b.width, top, 'Volt', '', false, false, false)
 	tabs_y := top + header_h
 	half := (b.width - 2 * pad - 4) / 2
 	out << ui2.view('tabs', ui2.rect(0, tabs_y, b.width, tabs_h), box(c_panel, 0), [
@@ -646,7 +651,7 @@ fn image_message(mut a App, m MsgItem, frame ui2.Rect) ui2.Element {
 	if st.status == .ready {
 		// Shown in the open chat: this device now keeps the image, so an
 		// ephemeral one may be erased from the server.
-		if m.file.ephemeral && !st.acked && a.screen == .chat && a.chat.id == m.chat_id {
+		if m.file.ephemeral && !st.acked && a.screen == .chat && !a.media.open && a.chat.id == m.chat_id {
 			ack_image(mut a, m.chat_id, m.file.id)
 		}
 		thumbnail := ui2.button_view('image:${m.id}', frame, box(c_panel, 8), [
@@ -793,7 +798,12 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 			ui2.rect(bubble_pad_x + frame.x, ty + frame.y, frame.width, frame.height))
 	}
 	frame := ui2.rect(x, y, row.body_w, row.end - row.y)
-	bg := box(if own { c_outgoing } else { c_input }, 12)
+	background := if own { c_outgoing } else { c_input }
+	bg := if m.id > 0 && m.id == a.media.highlight_id {
+		bordered_box(background, 12, c_accent)
+	} else {
+		box(background, 12)
+	}
 	if m.state == .failed {
 		return ui2.Element{
 			...ui2.button_view('resend:${m.client_id}', frame, bg, content)
@@ -814,9 +824,10 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		'End-to-end encrypted'
 	}
 	can_call := $if android { a.chat.can_call } $else { false }
-	out << page_header(b.width, top, title, subtitle, true, can_call)
+	out << page_header(b.width, top, title, subtitle, true, true, can_call)
 	bottom := a.bottom_inset
-	status_h := if a.status != '' { 28.0 } else { 0.0 }
+	status := if a.media.jump_id > 0 { 'Finding message…' } else { a.status }
+	status_h := if status != '' { 28.0 } else { 0.0 }
 	reply_h := if a.reply_to_id > 0 { reply_quote_h + 2 * reply_gap } else { 0.0 }
 	list_y := top + header_h
 	bar_w := b.width - 2 * pad
@@ -832,6 +843,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		available_h - 2 * composer_pad)
 	composer_h := field_h + 2 * composer_pad
 	list_h := math.max(0.0, available_h - composer_h)
+	a.media.viewport_h = list_h
 	width := transcript_width()
 	content_h := a.transcript_layout.update(a.msgs, width, a.mobile_messages_left)
 	offset := if a.has_more { older_h } else { 0.0 }
@@ -853,9 +865,18 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		a.scroll_builds = a.scroll_bottom
 		a.scroll_bottom = 0
 	}
+	if a.media.scroll_id > 0 {
+		i := message_index(a.msgs, a.media.scroll_id)
+		if i < a.msgs.len && a.msgs[i].id == a.media.scroll_id {
+			row := a.transcript_layout.rows[i]
+			a.scroll_target = math.max(0.0, offset + row.y - math.max(0.0, (list_h - (row.end - row.y)) / 2))
+			a.scroll_builds = 2
+		}
+		a.media.scroll_id = 0
+	}
 	if a.scroll_builds > 0 {
 		volt_scroll_to_offset(transcript_id, a.scroll_target)
-		scroll = volt_scroll_offset(transcript_id)
+		scroll = if a.media.highlight_id > 0 { a.scroll_target } else { volt_scroll_offset(transcript_id) }
 		if a.transcript_new {
 			// The fresh scroll view will apply the requested position as it mounts.
 			scroll = a.scroll_target
@@ -877,7 +898,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		children << scroll_extent(content_h + offset)
 	}
 	if a.has_more && first_row == 0 {
-		children << ui2.button('older', if a.loading_older {
+		children << ui2.button('older', if a.loading_older || a.media.jump_id > 0 {
 			'Loading…'
 		} else {
 			'Load earlier messages'
@@ -931,12 +952,12 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	out << ui2.Element{
 		...ui2.scroll(transcript_id, transcript_frame, c_bg, children)
 		box:     ui2.BoxStyle{ bg: c_bg, transparent: has_wallpaper }
-		enabled: a.image_viewer.path == ''
+		enabled: a.image_viewer.path == '' && !a.media.open
 	}
 	mut y := list_y + list_h
 	if status_h > 0 {
 		out << ui2.view('status', ui2.rect(0, y, b.width, status_h), box(c_panel, 0), [
-			label(a.status, ui2.rect(pad, 5, b.width - 2 * pad, 18), style(c_danger, 13, false)),
+			label(status, ui2.rect(pad, 5, b.width - 2 * pad, 18), style(if a.media.jump_id > 0 { c_dim } else { c_danger }, 13, false)),
 		])
 		y += status_h
 	}
@@ -1040,7 +1061,7 @@ fn settings_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 		10), centered(c_danger, 16, true))
 	list_y := top + header_h
 	return [
-		page_header(b.width, top, 'Settings', '', true, false),
+		page_header(b.width, top, 'Settings', '', true, false, false),
 		ui2.scroll('settings_scroll', ui2.rect(0, list_y, b.width,
 			math.max(0.0, b.height - list_y - a.bottom_inset)), c_bg, content),
 	]

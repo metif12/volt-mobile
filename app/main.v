@@ -24,11 +24,12 @@ fn build() ui2.Element {
 	drain_inbox(mut a)
 	voice_media_events(mut a)
 	if platform_take_paste() && a.screen == .chat && a.image_viewer.path == ''
-		&& a.reaction_target == 0 && a.call.phase == .idle && a.call_notice == '' {
+		&& !a.media.open && a.reaction_target == 0 && a.call.phase == .idle && a.call_notice == '' {
 		paste_image(mut a)
 	}
 	if req := platform_take_open_chat() {
 		a.image_viewer = ImageViewer{}
+		reset_chat_media(mut a)
 		open_chat_request(mut a, req)
 	}
 	if photo := platform_take_photo() {
@@ -62,6 +63,9 @@ fn build() ui2.Element {
 	if a.image_viewer.path != '' {
 		children << image_viewer(a.image_viewer, b, top)
 	}
+	if a.media.open && a.screen == .chat {
+		children << media_gallery(mut a, b, top)
+	}
 	if a.reaction_target > 0 {
 		children << reaction_picker(b, a.bottom_inset)
 	}
@@ -94,8 +98,13 @@ fn go_back(mut a App) {
 		a.reaction_target = 0
 		return
 	}
+	if a.media.open {
+		reset_chat_media(mut a)
+		return
+	}
 	match a.screen {
 		.chat, .settings {
+			reset_chat_media(mut a)
 			if a.screen == .settings {
 				if !a.wallpaper.busy {
 					a.wallpaper.discard_draft()
@@ -128,7 +137,7 @@ fn go_back(mut a App) {
 fn on_key_event(event ui2.KeyEvent) {
 	$if !ios && !android {
 		mut a := app()
-		if a.reaction_target > 0 || a.pending_image.bytes.len > 0 {
+		if a.media.open || a.reaction_target > 0 || a.pending_image.bytes.len > 0 {
 			if event.code == .escape {
 				go_back(mut a)
 				ui2.consume_key()
@@ -183,7 +192,23 @@ fn on_event(id string) {
 		volt_refresh()
 		return
 	}
+	if a.media.open {
+		match id {
+			'back' { reset_chat_media(mut a) }
+			'media_older' { load_chat_media(mut a) }
+			else {
+				if id.starts_with('media_jump:') {
+					jump_from_media(mut a, id.all_after(':').int())
+				}
+			}
+		}
+		volt_refresh()
+		return
+	}
 	match id {
+		'open_media' {
+			open_chat_media(mut a)
+		}
 		'login_next' {
 			volt_focus('login_pass')
 		}

@@ -96,6 +96,12 @@ struct ApiMsg {
 	reactions   []ApiReaction
 }
 
+struct ApiMediaHistory {
+	cleared_id  int
+	messages    []ApiMsg
+	next_before int
+}
+
 struct ApiReaction {
 	name     string
 	count    int
@@ -239,6 +245,11 @@ fn (api Api) server_chats(server_id int) ![]ApiChat {
 fn (api Api) messages(chat_id int, before int) ![]ApiMsg {
 	query := if before > 0 { '?before=${before}' } else { '' }
 	return api.get[[]ApiMsg]('/chats/${chat_id}/messages${query}')
+}
+
+fn (api Api) media_history(chat_id int, before int) !ApiMediaHistory {
+	query := if before > 0 { '?before=${before}' } else { '' }
+	return api.get[ApiMediaHistory]('/chats/${chat_id}/history${query}')
 }
 
 fn (api Api) reply_source(chat_id int, message_id int) !ApiMsg {

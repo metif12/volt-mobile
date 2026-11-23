@@ -197,6 +197,7 @@ mut:
 	transcript_new    bool
 	transcript_layout TranscriptLayout
 	image_viewer      ImageViewer
+	media             ChatMedia
 	// The Android draft's layout and Send tap are processed on the UI thread.
 	composer_layout ComposerLayout
 	// Images by image_key: what each shows and whether its copy was acked.
@@ -512,6 +513,7 @@ fn logout(mut a App, reason string) {
 	a.server = ServerItem{}
 	a.channels = []
 	a.chat = ChatItem{}
+	reset_chat_media(mut a)
 	a.image_viewer = ImageViewer{}
 	discard_pending_image(mut a)
 	a.revealed_images.clear()
@@ -595,6 +597,7 @@ fn open_server(mut a App, server ServerItem) {
 // ── Messages ──────────────────────────────────────────────────────
 
 fn open_chat(mut a App, chat ChatItem) {
+	reset_chat_media(mut a)
 	a.image_viewer = ImageViewer{}
 	discard_pending_image(mut a)
 	a.revealed_images.clear()
@@ -652,7 +655,7 @@ fn open_chat(mut a App, chat ChatItem) {
 }
 
 fn load_older(mut a App) {
-	if a.loading_older || !a.has_more || a.msgs.len == 0 {
+	if a.loading_older || a.media.jump_id > 0 || !a.has_more || a.msgs.len == 0 {
 		return
 	}
 	a.loading_older = true
@@ -1036,6 +1039,10 @@ fn add_live_message(mut a App, msg MsgItem) {
 		if a.reply_sources[msg.id].is_deleted {
 			return
 		}
+		keep_position := a.media.highlight_id > 0 && (a.media.scroll_id > 0
+			|| a.scroll_builds > 0 || (a.transcript_layout.rows.len > 0
+			&& volt_scroll_offset('transcript_${a.chat.id}_${a.transcript_gen}') + a.media.viewport_h
+			< a.transcript_layout.rows.last().end + if a.has_more { older_h } else { 0.0 }))
 		if !insert_live_message(mut a, msg, own) {
 			return
 		}
@@ -1043,7 +1050,9 @@ fn add_live_message(mut a App, msg MsgItem) {
 		if !own && msg.id > a.latest_incoming {
 			a.latest_incoming = msg.id
 		}
-		a.scroll_bottom = 2
+		if !keep_position {
+			a.scroll_bottom = 2
+		}
 		return
 	}
 	now := int(time.now().unix())
@@ -1170,7 +1179,7 @@ fn (mut c Crypto) read_up_to(chat_id int) int {
 // msg_item makes a transcript entry from a message and its plaintext,
 // recognizing file messages.
 fn msg_item(m ApiMsg, text string) MsgItem {
-	file := parse_file_message(text) or { FileInfo{} }
+	file := parse_file_message(text) or { forwarded_image_file(text) }
 	return MsgItem{
 		id:          m.id
 		user:        m.user
