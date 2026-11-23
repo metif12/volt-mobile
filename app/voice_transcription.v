@@ -191,7 +191,11 @@ fn voice_transcript_view(state VoiceTranscript, bounds ui2.Rect) ui2.Element {
 				}
 			}
 			.downloading_model {
-				'${tr('Downloading model…')} ${state.progress}%'
+				if state.progress == 100 {
+					tr('Saving…')
+				} else {
+					'${tr('Downloading model…')} ${state.progress}%'
+				}
 			}
 			.transcribing {
 				tr('Transcribing…')

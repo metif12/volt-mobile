@@ -3,6 +3,8 @@ package im.volt.android;
 import android.app.ActivityManager;
 import android.content.Context;
 import android.os.Process;
+import android.system.ErrnoException;
+import android.system.Os;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -14,6 +16,7 @@ import javax.net.ssl.HttpsURLConnection;
 
 final class VoiceModelDownload {
 	private static final String NAME = "ggml-medium-q5_0.bin";
+	private static final String PARTIAL_NAME = NAME + ".part";
 	private static final String DOWNLOAD_URL = "https://github.com/vlang/volt-android-releases/"
 		+ "releases/download/whisper-medium-q5-0/" + NAME;
 	private static final String SHA256 = "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f";
@@ -45,14 +48,20 @@ final class VoiceModelDownload {
 	static void download(Context context, File model, Transfer transfer) throws IOException {
 		synchronized (downloadLock) {
 			checkCancelled(transfer);
+			// Free any partial left in the cache by an older version of Volt.
+			new File(context.getCacheDir(), PARTIAL_NAME).delete();
 			if (available(model)) return;
-			File partial = new File(context.getCacheDir(), NAME + ".part");
+			// Android can reject renames between the cache and persistent storage.
+			File directory = model.getParentFile();
+			File partial = new File(directory, PARTIAL_NAME);
 			try {
 				if (partial.exists() && !partial.delete()) throw new IOException("Cannot remove partial model");
-				if (partial.getParentFile().getUsableSpace() < SIZE) throw new IOException("Insufficient space for model");
+				if (directory.getUsableSpace() < SIZE) throw new IOException("Insufficient space for model");
 				fetch(partial, transfer);
 				checkCancelled(transfer);
-				if (!partial.renameTo(model)) throw new IOException("Cannot save transcription model");
+				Os.rename(partial.getAbsolutePath(), model.getAbsolutePath());
+			} catch (ErrnoException exception) {
+				throw new IOException("Cannot save transcription model", exception);
 			} finally {
 				partial.delete();
 			}
@@ -86,7 +95,9 @@ final class VoiceModelDownload {
 					transfer.progress(progress);
 				}
 			}
-			if (total != SIZE || !SHA256.equals(hex(sha256.digest()))) {
+			if (total != SIZE) throw new IOException("Incomplete model download");
+			transfer.progress(100);
+			if (!SHA256.equals(hex(sha256.digest()))) {
 				throw new IOException("Model checksum mismatch");
 			}
 			output.getFD().sync();
