@@ -427,22 +427,7 @@ fn send_image(mut a App, blurred bool) {
 // that shows it. The server counts the uploader as holding a copy, so the
 // image is marked acknowledged here.
 fn (mut c Crypto) send_image(chat ChatItem, bytes []u8, manifest FileManifest, client_id string, reply_to_id int) !MsgItem {
-	mut file_id := 0
-	for attempt := 0; file_id == 0; attempt++ {
-		key, epoch := c.current_key(chat)!
-		mut envelope := encrypt_file_data(bytes, key, epoch)!
-		id := c.api.upload_file(chat.id, envelope, manifest.ephemeral)
-		unsafe { envelope.free() }
-		file_id = id or {
-			if err.code() == 409 {
-				c.keys.forget_send_epoch(chat.id, epoch)
-				if attempt < 2 {
-					continue
-				}
-			}
-			return err
-		}
-	}
+	file_id := c.upload_chat_file(chat, bytes, manifest.ephemeral)!
 	dir := images_dir()
 	write_private_file(os.join_path(dir, local_image_name(chat.id, file_id, manifest.mime)),
 		bytes) or { return error('could not keep a local copy: ${err.msg()}') }

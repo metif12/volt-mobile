@@ -520,6 +520,7 @@ const bubble_pad_x = 12.0
 const bubble_pad_y = 7.0
 const message_meta_h = 20.0
 const image_status_h = 16.0
+const voice_message_h = 36.0
 
 fn transcript_width() f64 {
 	return math.min(560.0, volt_bounds().width - msg_x - msg_margin)
@@ -585,6 +586,9 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 			image_w = math.min(image_w, inner_limit)
 			inner_w = math.max(inner_w, image_w)
 			body_h = image_h + if inline_status { image_status_h } else { 0.0 }
+		} else if m.file.is_voice_message() {
+			inner_w = math.max(inner_w, 188.0)
+			body_h = voice_message_h + if inline_status { image_status_h } else { 0.0 }
 		} else {
 			status_space := if inline_status { status_w } else { 0.0 }
 			text_style := style(c_text, text_size, false)
@@ -779,6 +783,13 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 			content << send_status(a, m, ui2.rect(status_x, ty, status_w, image_status_h))
 			ty += image_status_h
 		}
+	} else if m.file.is_voice_message() {
+		content << voice_message_button(a, m, ui2.rect(bubble_pad_x, ty, w, voice_message_h))
+		ty += voice_message_h
+		if inline_status {
+			content << send_status(a, m, ui2.rect(status_x, ty, status_w, image_status_h))
+			ty += image_status_h
+		}
 	} else {
 		text_w := w - if inline_status { status_w } else { 0.0 }
 		text_color := if m.state == .failed { c_dim } else { c_text }
@@ -836,7 +847,8 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	action_w := composer_button_h
 	field_x := composer_pad + (if photo { action_w } else { 0.0 }) +
 		(if paste { action_w } else { 0.0 })
-	field_w := bar_w - field_x - action_w - composer_pad
+	mic := voice_media_available()
+	field_w := bar_w - field_x - action_w - composer_pad - if mic { action_w } else { 0.0 }
 	available_h := b.height - list_y - bottom - status_h - reply_h - 20
 	previous_field_h := a.composer_layout.height
 	field, field_h := chat_composer(mut a, 'Message ${title}', field_x, field_w,
@@ -977,6 +989,11 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 			ui2.rect(bar_w - action_w - composer_pad, button_y, action_w, action_w),
 			box(c_outgoing, 9), c_accent, 20, true),
 	]
+	if mic {
+		bar << icon_button('record_voice', 'Record voice message', 'mic', '🎙',
+			ui2.rect(bar_w - 2 * action_w - composer_pad, button_y, action_w, action_w),
+			action_bg, c_dim, 20, true)
+	}
 	if photo {
 		picking := a.photo_pick.request != 0
 		bar << icon_button('pick_photo', 'Choose photo', 'photo', '+',

@@ -93,6 +93,7 @@ public class VActivity extends Activity {
 	private ClipboardManager clipboard;
 	private int photoRequest;
 	private int photoPngLimit;
+	private final VoiceMessageAudio voiceMessages = new VoiceMessageAudio(this);
 	private final VoiceCall voiceCall = new VoiceCall(this);
 	private static final Handler mainHandler = new Handler(Looper.getMainLooper());
 	private static volatile ConnectionClient connection;
@@ -143,6 +144,7 @@ public class VActivity extends Activity {
 
 	@Override
 	protected void onStop() {
+		voiceMessages.close();
 		voiceCall.stop();
 		super.onStop();
 	}
@@ -163,14 +165,20 @@ public class VActivity extends Activity {
 		});
 	}
 
+	public int voiceMessageCommand(int id, String action, String path) {
+		return voiceMessages.command(id, action, path);
+	}
+
 	@Override
 	public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
 		super.onRequestPermissionsResult(requestCode, permissions, results);
 		if (requestCode == VoiceCall.MIC_PERMISSION) voiceCall.permissionResult();
+		if (requestCode == VoiceMessageAudio.MIC_PERMISSION) voiceMessages.permissionResult();
 	}
 
 	@Override
 	protected void onDestroy() {
+		voiceMessages.destroy();
 		if (activeActivity == this) activeActivity = null;
 		voltViews.close();
 		connectionClient.detach();

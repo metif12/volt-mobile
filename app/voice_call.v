@@ -55,6 +55,8 @@ fn start_voice_call(mut a App) {
 	if !a.chat.can_call || a.call.phase != .idle {
 		return
 	}
+	clear_voice_draft(mut a)
+	stop_voice_playback(mut a)
 	a.call_generation++
 	a.call = VoiceCall{
 		id:         rand.uuid_v4()
@@ -82,6 +84,10 @@ fn receive_voice_signal(mut a App, signal VoiceSignal) {
 			}, 'reject')
 			return
 		}
+		if a.voice_draft.phase in [.opening, .recording, .stopping] {
+			clear_voice_draft(mut a)
+		}
+		stop_voice_playback(mut a)
 		a.call_generation++
 		a.call = VoiceCall{
 			id:         signal.call_id

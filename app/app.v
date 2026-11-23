@@ -1,6 +1,7 @@
 module main
 
 import encoding.hex
+import os
 import rand
 import sync
 import time
@@ -209,6 +210,10 @@ mut:
 	photo_pick      PhotoPick
 	pending_image   PendingImage
 	revealed_images map[int]bool
+	voice_draft     VoiceDraft
+	voice_playback  VoicePlayback
+	voice_next_id   int
+	voice_polling   bool
 	call            VoiceCall
 	call_generation int
 	call_notice     string
@@ -236,7 +241,7 @@ fn app() &App {
 }
 
 // post transfers a one-shot callback to the UI thread. Results from old
-// sessions are discarded.
+// sessions are discarded. Use -1 for callbacks that also clean up stale results.
 fn post(gen int, f fn (mut a App)) {
 	mut a := app()
 	a.inbox_mu.lock()
@@ -254,7 +259,7 @@ fn drain_inbox(mut a App) {
 	a.inbox = []AppUpdate{}
 	a.inbox_mu.unlock()
 	for update in items {
-		if update.generation == a.session_gen {
+		if update.generation == -1 || update.generation == a.session_gen {
 			update.apply(mut a)
 		}
 		$if android {
@@ -276,6 +281,9 @@ fn (a &App) crypto() Crypto {
 
 fn start(mut a App) {
 	a.started = true
+	if voice_media_available() {
+		os.rmdir_all(voice_temp_dir()) or {}
+	}
 	platform_init()
 	s := load_session() or { return }
 	wrap := s.wrap_key_bytes()
@@ -489,6 +497,8 @@ fn update_message_alignment(mut a App, choice ?bool) {
 }
 
 fn logout(mut a App, reason string) {
+	clear_voice_draft(mut a)
+	stop_voice_playback(mut a)
 	finish_voice_call(mut a, '', voice_exit_signal(a.call.phase))
 	a.call_notice = ''
 	a.session_gen++
@@ -598,6 +608,8 @@ fn open_server(mut a App, server ServerItem) {
 
 fn open_chat(mut a App, chat ChatItem) {
 	reset_chat_media(mut a)
+	clear_voice_draft(mut a)
+	stop_voice_playback(mut a)
 	a.image_viewer = ImageViewer{}
 	discard_pending_image(mut a)
 	a.revealed_images.clear()

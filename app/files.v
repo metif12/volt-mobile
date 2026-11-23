@@ -23,29 +23,33 @@ const image_min_side = 24.0
 // FileInfo is a file message's manifest. Older messages lack mime and
 // ephemeral; chunked ones are large files this app does not download.
 struct FileInfo {
-	id        int
-	name      string
-	size      int
-	width     int
-	height    int
-	is_image  bool
-	mime      string
-	ephemeral bool
-	chunked   bool
-	blurred   bool
+	id          int
+	name        string
+	size        int
+	width       int
+	height      int
+	is_image    bool
+	mime        string
+	ephemeral   bool
+	chunked     bool
+	blurred     bool
+	is_voice    bool
+	duration_ms int
 }
 
 // FileManifest is what this app writes, in the web client's field order.
 struct FileManifest {
-	id        int
-	name      string
-	size      int
-	width     int
-	height    int
-	is_image  bool
-	mime      string
-	ephemeral bool
-	blurred   bool @[omitempty]
+	id          int
+	name        string
+	size        int
+	width       int
+	height      int
+	is_image    bool
+	mime        string
+	ephemeral   bool
+	blurred     bool @[omitempty]
+	is_voice    bool @[omitempty]
+	duration_ms int  @[omitempty]
 }
 
 fn parse_file_message(text string) ?FileInfo {
@@ -91,6 +95,9 @@ fn (f FileInfo) declared_mime() string {
 // file_row_text is what a file message shows as text: a placeholder for an
 // image, the file's name otherwise.
 fn file_row_text(f FileInfo) string {
+	if f.is_voice_message() {
+		return 'Voice message'
+	}
 	if f.shows_inline() {
 		return if f.blurred { '[Blurred image]' } else { '[Image]' }
 	}
@@ -203,4 +210,24 @@ fn is_image_acked(dir string, chat_id int, file_id int) bool {
 // image, so it is not told again on every launch.
 fn mark_image_acked(dir string, chat_id int, file_id int) {
 	write_private_file(os.join_path(dir, acked_marker_name(chat_id, file_id)), []u8{}) or {}
+}
+
+// Upload against the current chat epoch, including when it changes mid-send.
+fn (mut c Crypto) upload_chat_file(chat ChatItem, bytes []u8, ephemeral bool) !int {
+	for attempt := 0; attempt < 3; attempt++ {
+		key, epoch := c.current_key(chat)!
+		mut envelope := encrypt_file_data(bytes, key, epoch)!
+		response := c.api.upload_file(chat.id, envelope, ephemeral)
+		unsafe { envelope.free() }
+		return response or {
+			if err.code() == 409 {
+				c.keys.forget_send_epoch(chat.id, epoch)
+				if attempt < 2 {
+					continue
+				}
+			}
+			return err
+		}
+	}
+	return error('could not upload file')
 }

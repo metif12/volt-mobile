@@ -24,7 +24,8 @@ fn build() ui2.Element {
 	drain_inbox(mut a)
 	voice_media_events(mut a)
 	if platform_take_paste() && a.screen == .chat && a.image_viewer.path == ''
-		&& !a.media.open && a.reaction_target == 0 && a.call.phase == .idle && a.call_notice == '' {
+		&& !a.media.open && a.voice_draft.id == 0
+		&& a.reaction_target == 0 && a.call.phase == .idle && a.call_notice == '' {
 		paste_image(mut a)
 	}
 	if req := platform_take_open_chat() {
@@ -72,6 +73,9 @@ fn build() ui2.Element {
 	if a.pending_image.bytes.len > 0 {
 		children << send_image_dialog(b, a.bottom_inset)
 	}
+	if a.voice_draft.id != 0 {
+		children << voice_draft_view(a, b)
+	}
 	if a.call.phase != .idle || a.call_notice != '' {
 		children << voice_call_view(a.call, a.call_notice, b)
 	}
@@ -79,6 +83,12 @@ fn build() ui2.Element {
 }
 
 fn go_back(mut a App) {
+	if a.voice_draft.id != 0 {
+		if a.voice_draft.phase != .sending {
+			clear_voice_draft(mut a)
+		}
+		return
+	}
 	if a.call.phase != .idle {
 		return
 	}
@@ -113,6 +123,7 @@ fn go_back(mut a App) {
 					a.photo_pick = PhotoPick{}
 				}
 			}
+			stop_voice_playback(mut a)
 			volt_dismiss_keyboard()
 			a.reply_to_id = 0
 			a.status = ''
@@ -137,7 +148,7 @@ fn go_back(mut a App) {
 fn on_key_event(event ui2.KeyEvent) {
 	$if !ios && !android {
 		mut a := app()
-		if a.media.open || a.reaction_target > 0 || a.pending_image.bytes.len > 0 {
+		if a.media.open || a.reaction_target > 0 || a.pending_image.bytes.len > 0 || a.voice_draft.id != 0 {
 			if event.code == .escape {
 				go_back(mut a)
 				ui2.consume_key()
@@ -148,7 +159,8 @@ fn on_key_event(event ui2.KeyEvent) {
 		if event.code != .v || !(event.cmd || event.ctrl) || event.shift || event.alt {
 			return
 		}
-		if a.screen != .chat || a.image_viewer.path != '' || !platform_clipboard_has_image() {
+		if a.screen != .chat || a.image_viewer.path != '' || a.voice_draft.id != 0
+			|| !platform_clipboard_has_image() {
 			return
 		}
 		ui2.consume_key()
@@ -161,6 +173,17 @@ fn on_event(id string) {
 	mut a := app()
 	if a.call.phase != .idle || a.call_notice != '' {
 		voice_action(mut a, id)
+		volt_refresh()
+		return
+	}
+	if a.voice_draft.id != 0 {
+		match id {
+			'voice_stop' { stop_voice_draft(mut a) }
+			'voice_preview' { preview_voice_draft(mut a) }
+			'voice_send' { send_voice_draft(mut a) }
+			'voice_discard', 'back' { go_back(mut a) }
+			else {}
+		}
 		volt_refresh()
 		return
 	}
@@ -222,6 +245,7 @@ fn on_event(id string) {
 			logout(mut a, '')
 		}
 		'settings' {
+			stop_voice_playback(mut a)
 			a.status = ''
 			a.screen = .settings
 			update_message_alignment(mut a, none)
@@ -246,6 +270,9 @@ fn on_event(id string) {
 			} else {
 				resume_session(mut a)
 			}
+		}
+		'record_voice' {
+			start_voice_draft(mut a)
 		}
 		'send' {
 			send_current(mut a)
@@ -306,6 +333,8 @@ fn on_event(id string) {
 						break
 					}
 				}
+			} else if id.starts_with('play_voice:') {
+				play_voice_message(mut a, id.all_after(':').int())
 			} else if id.starts_with('resend:') {
 				resend(mut a, id.all_after(':'))
 			} else if id.starts_with('reply:') {
