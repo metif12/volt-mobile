@@ -250,6 +250,10 @@ public class VActivity extends Activity {
 		else transcription.start(id, path);
 	}
 
+	public void downloadVoiceTranscriptionModel(int id) {
+		transcription.downloadModel(id);
+	}
+
 	public int voiceMessageCommand(int id, String action, String path) {
 		return voiceMessages.command(id, action, path);
 	}

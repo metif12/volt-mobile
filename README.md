@@ -83,8 +83,11 @@ Needs V, [vab](https://github.com/vlang/vab) (`v install vab && v ~/.vmodules/va
 CMake, JDK 17 and the Android SDK with an NDK (Android Studio's SDK is found
 automatically).
 
-Android transcribes English and Russian voice messages on-device with a bundled
-Whisper model and automatically selects the spoken language.
+Android transcribes English and Russian voice messages on-device and
+automatically selects the spoken language. On supported 64-bit devices, tapping
+**Transcribe** offers a one-time download of Whisper Medium (about 540 MB from
+GitHub). Volt verifies the download and saves the model for future transcriptions.
+Android transcription requires at least 3 GiB of system memory.
 
 ```sh
 mobile/android/build.sh            # build/volt.apk, arm64-v8a + x86_64

@@ -106,6 +106,18 @@ static void volt_android_voice_transcription(int id, const char *path) {
 	volt_android_release_env(env, activity, attached);
 }
 
+static void volt_android_download_transcript_model(int id) {
+	jobject activity = NULL;
+	int attached = 0;
+	JNIEnv *env = volt_android_env(&activity, &attached);
+	if (env == NULL) return;
+	jclass cls = (*env)->GetObjectClass(env, activity);
+	jmethodID method = (*env)->GetMethodID(env, cls, "downloadVoiceTranscriptionModel", "(I)V");
+	(*env)->CallVoidMethod(env, activity, method, id);
+	(*env)->DeleteLocalRef(env, cls);
+	volt_android_release_env(env, activity, attached);
+}
+
 static int volt_android_voice_message(int id, const char *action, const char *path) {
 	jobject activity = NULL;
 	int attached = 0;

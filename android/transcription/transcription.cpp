@@ -1,4 +1,3 @@
-#include <android/asset_manager_jni.h>
 #include <jni.h>
 
 #include <algorithm>
@@ -65,7 +64,19 @@ bool cancelled(void *data) {
 	return state.env->GetBooleanField(state.job, state.field);
 }
 
-jbyteArray transcribe(JNIEnv *env, jobject job, jobject assets, jstring path) {
+whisper_context *load_model(JNIEnv *env, jstring model_path, Cancellation &cancellation) {
+	const auto release_path = [env, model_path](const char *value) {
+		env->ReleaseStringUTFChars(model_path, value);
+	};
+	std::unique_ptr<const char, decltype(release_path)> path(
+		env->GetStringUTFChars(model_path, nullptr), release_path);
+	if (!path || cancelled(&cancellation)) return nullptr;
+	auto config = whisper_context_default_params();
+	config.use_gpu = false;
+	return whisper_init_from_file_with_params(path.get(), config);
+}
+
+jbyteArray transcribe(JNIEnv *env, jobject job, jstring path, jstring model_path) {
 	const auto job_class = env->GetObjectClass(job);
 	const auto field = env->GetFieldID(job_class, "cancelled", "Z");
 	if (!field) return nullptr;
@@ -83,20 +94,8 @@ jbyteArray transcribe(JNIEnv *env, jobject job, jobject assets, jstring path) {
 		[](float sample) { return std::abs(sample) > 0.001f; });
 	if (first_sound == samples.end()) return env->NewByteArray(0);
 
-	auto *manager = AAssetManager_fromJava(env, assets);
-	if (!manager) return nullptr;
-	std::unique_ptr<AAsset, decltype(&AAsset_close)> model(
-		AAssetManager_open(manager, "transcription/whisper-tiny.bin", AASSET_MODE_BUFFER), AAsset_close);
-	if (!model) return nullptr;
-	const void *weights = AAsset_getBuffer(model.get());
-	if (!weights || cancelled(&cancellation)) return nullptr;
-
-	auto config = whisper_context_default_params();
-	config.use_gpu = false;
 	std::unique_ptr<whisper_context, decltype(&whisper_free)> context(
-		whisper_init_from_buffer_with_params(const_cast<void *>(weights),
-			AAsset_getLength(model.get()), config), whisper_free);
-	model.reset();
+		load_model(env, model_path, cancellation), whisper_free);
 	if (!context || cancelled(&cancellation)) return nullptr;
 
 	auto params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
@@ -135,9 +134,9 @@ jbyteArray transcribe(JNIEnv *env, jobject job, jobject assets, jstring path) {
 
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_im_volt_android_VoiceTranscription_00024Job_transcribe(
-	JNIEnv *env, jobject job, jobject assets, jstring path) {
+	JNIEnv *env, jobject job, jstring path, jstring model_path) {
 	try {
-		return transcribe(env, job, assets, path);
+		return transcribe(env, job, path, model_path);
 	} catch (...) {
 		return nullptr;
 	}

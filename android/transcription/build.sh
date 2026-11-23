@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the offline Android transcription library and stage its model.
+# Build the Android transcription library and stage its license notices.
 set -euo pipefail
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -7,9 +7,7 @@ output="${1:?Missing package input directory}"
 IFS=, read -ra archs <<< "${2:?Missing Android ABIs}"
 cache="${VOLT_TRANSCRIPTION_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/volt-transcription}"
 version=1.8.2
-revision=5359861c739e955e79d9a303bcbc70fb988958b1
 archive="$cache/whisper.cpp-$version.tar.gz"
-model="$cache/ggml-tiny-q5_1-$revision.bin"
 model_license="$cache/whisper-model-LICENSE.txt"
 
 fetch() (
@@ -27,13 +25,10 @@ fetch() (
 mkdir -p "$cache" "$output/assets/transcription"
 fetch "$archive" bcee25589bb8052d9e155369f6759a05729a2022d2a8085c1aa4345108523077 \
 	"https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v$version"
-fetch "$model" 818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7 \
-	"https://huggingface.co/ggerganov/whisper.cpp/resolve/$revision/ggml-tiny-q5_1.bin?download=true"
 fetch "$model_license" b5d65a59060e68c4ff940e1eddfa6f94b2d68fdf58ed7f4dd57721c997e35e9d \
 	"https://raw.githubusercontent.com/openai/whisper/v20250625/LICENSE"
 tar -xzf "$archive" -C "$output"
 source_dir="$output/whisper.cpp-$version"
-cp "$model" "$output/assets/transcription/whisper-tiny.bin"
 cp "$source_dir/LICENSE" "$output/assets/transcription/whisper.cpp-LICENSE.txt"
 cp "$model_license" "$output/assets/transcription/whisper-model-LICENSE.txt"
 cp "$script_dir/NOTICE.txt" "$output/assets/transcription/NOTICE.txt"

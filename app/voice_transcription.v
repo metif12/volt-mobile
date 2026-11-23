@@ -9,19 +9,29 @@ $if ios {
 }
 
 fn C.volt_android_voice_transcription(id int, path &char)
+fn C.volt_android_download_transcript_model(id int)
 fn C.volt_ios_start_transcription(id int, path &char, cb fn (int, int, &char))
 fn C.volt_ios_cancel_transcription(id int)
+
+enum VoiceTranscriptPhase {
+	transcribing
+	model_offer
+	downloading_model
+}
 
 struct VoiceTranscript {
 	id         int
 	message_id int
 	file_id    int
 mut:
-	path    string
-	text    string
-	done    bool
-	failed  bool
-	timeout ui2.TimerId
+	path                  string
+	text                  string
+	done                  bool
+	failed                bool
+	timeout               ui2.TimerId
+	phase                 VoiceTranscriptPhase
+	progress              int
+	model_download_failed bool
 }
 
 fn transcribe_voice_message(mut a App, message_id int) {
@@ -42,12 +52,8 @@ fn transcribe_voice_message(mut a App, message_id int) {
 		id:         request
 		message_id: msg.id
 		file_id:    msg.file.id
-		timeout:    volt_after(180, fn [request] () {
-			mut a := app()
-			finish_voice_transcript(mut a, request, 0, '')
-			volt_refresh()
-		})
 	}
+	set_voice_transcript_timeout(mut a, request, 180)
 	c := a.crypto()
 	spawn fn [c, msg, request] () {
 		mut cr := c
@@ -68,6 +74,57 @@ fn transcribe_voice_message(mut a App, message_id int) {
 			}
 		})
 	}()
+}
+
+fn set_voice_transcript_timeout(mut a App, request int, seconds f64) {
+	volt_cancel_timer(a.voice_transcript.timeout)
+	a.voice_transcript.timeout = volt_after(seconds, fn [request] () {
+		mut a := app()
+		finish_voice_transcript(mut a, request, 0, '')
+		volt_refresh()
+	})
+}
+
+fn download_voice_transcript_model(mut a App) {
+	$if android {
+		if a.voice_transcript.done || a.voice_transcript.phase != .model_offer {
+			return
+		}
+		a.voice_transcript.phase = .downloading_model
+		a.voice_transcript.progress = 0
+		C.volt_android_download_transcript_model(a.voice_transcript.id)
+	}
+}
+
+fn voice_transcript_event(mut a App, request int, kind string, value string) {
+	if a.voice_transcript.id != request || request == 0 || a.voice_transcript.done {
+		return
+	}
+	match kind {
+		'transcript_model_offer', 'transcript_model_failed' {
+			volt_cancel_timer(a.voice_transcript.timeout)
+			a.voice_transcript.timeout = ui2.TimerId(0)
+			a.voice_transcript.phase = .model_offer
+			a.voice_transcript.model_download_failed = kind == 'transcript_model_failed'
+		}
+		'transcript_model_progress' {
+			a.voice_transcript.progress = value.int()
+		}
+		'transcript_started' {
+			a.voice_transcript.phase = .transcribing
+			set_voice_transcript_timeout(mut a, request, 900)
+		}
+		'transcript_unsupported' {
+			finish_voice_transcript(mut a, request, -3, '')
+		}
+		'transcript_ready' {
+			finish_voice_transcript(mut a, request, 1, value)
+		}
+		'transcript_failed' {
+			finish_voice_transcript(mut a, request, 0, '')
+		}
+		else {}
+	}
 }
 
 fn stop_voice_transcript_job(mut a App) {
@@ -105,6 +162,7 @@ fn finish_voice_transcript(mut a App, request int, status int, text string) {
 		}
 		-1 { 'Allow speech recognition in Settings to transcribe voice messages.' }
 		-2 { 'On-device speech recognition is unavailable for your system language.' }
+		-3 { 'Voice transcription needs 64-bit Android and at least 3 GiB of system memory.' }
 		else { 'Could not transcribe this recording. Try again.' }
 	}
 }
@@ -118,13 +176,27 @@ fn ios_transcript_result(id int, status int, text &char) {
 
 fn voice_transcript_view(state VoiceTranscript, bounds ui2.Rect) ui2.Element {
 	width := math.min(440.0, bounds.width - 2 * pad)
+	offer := !state.done && state.phase == .model_offer
 	text_style := style(if state.failed { c_danger } else { c_text }, 15, false)
-	text := if !state.done {
-		tr('Transcribing…')
-	} else if state.failed {
-		error_text(state.text)
+	text := if state.done {
+		if state.failed { error_text(state.text) } else { state.text }
 	} else {
-		state.text
+		match state.phase {
+			.model_offer {
+				warning := tr('Download Whisper Medium (about 540 MB) from GitHub to transcribe English and Russian on this device. Volt saves the model for future use.')
+				if state.model_download_failed {
+					tr('Could not download the model. Try again.') + '\n' + warning
+				} else {
+					warning
+				}
+			}
+			.downloading_model {
+				'${tr('Downloading model…')} ${state.progress}%'
+			}
+			.transcribing {
+				tr('Transcribing…')
+			}
+		}
 	}
 	lines := volt_wrap_text_to_width(text, text_style, width - 32)
 	body_h := math.min(bounds.height * 0.48, 22.0 * f64(lines.len) + 8.0)
@@ -132,6 +204,22 @@ fn voice_transcript_view(state VoiceTranscript, bounds ui2.Rect) ui2.Element {
 	mut body := []ui2.Element{cap: lines.len}
 	for i, line in lines {
 		body << label(line, ui2.rect(0, f64(i) * 22, width - 32, 22), text_style)
+	}
+	action_y := 56 + body_h
+	button_w := (width - 40) / 2
+	actions := if offer {
+		[
+			ui2.button('download_transcript_model', tr('Download model'),
+				ui2.rect(16, action_y, button_w, 40), box(c_input, 8), centered(c_text, 14, true)),
+			ui2.button('close_voice_transcript', tr('Cancel'),
+				ui2.rect(24 + button_w, action_y, button_w, 40), box(c_input, 8),
+				centered(c_text, 14, true)),
+		]
+	} else {
+		[
+			ui2.button('close_voice_transcript', if state.done { tr('Close') } else { tr('Cancel') },
+				ui2.rect(16, action_y, width - 32, 40), box(c_input, 8), centered(c_text, 15, true)),
+		]
 	}
 	return ui2.view('voice_transcript_dialog', bounds, ui2.BoxStyle{ transparent: true }, [
 		ui2.Element{
@@ -146,9 +234,7 @@ fn voice_transcript_view(state VoiceTranscript, bounds ui2.Rect) ui2.Element {
 				ui2.TextStyle{ color: c_text, size: 16, bold: true, lines: 2, valign: .middle }),
 			ui2.scroll('voice_transcript_text:${state.id}', ui2.rect(16, 48, width - 32, body_h), c_panel,
 				body),
-			ui2.button('close_voice_transcript', if state.done { tr('Close') } else { tr('Cancel') },
-				ui2.rect(16, 56 + body_h, width - 32, 40), box(c_input, 8),
-				centered(c_text, 15, true)),
+			...actions,
 		]),
 	])
 }

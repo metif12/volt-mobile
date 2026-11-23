@@ -206,8 +206,12 @@ fn on_event(id string) {
 		return
 	}
 	if a.voice_transcript.id != 0 {
-		if id in ['back', 'close_voice_transcript', 'close_voice_transcript_backdrop'] {
-			close_voice_transcript(mut a)
+		match id {
+			'back', 'close_voice_transcript', 'close_voice_transcript_backdrop' {
+				close_voice_transcript(mut a)
+			}
+			'download_transcript_model' { download_voice_transcript_model(mut a) }
+			else {}
 		}
 		volt_refresh()
 		return
