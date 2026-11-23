@@ -144,13 +144,14 @@ fn clock_time(unix i64) string {
 	return '${t.custom_format('MMM D')} ${t.hhmm()}'
 }
 
-fn page_header(width f64, top f64, title string, subtitle string, navigation bool, chat_header bool, can_call bool, can_rename bool) ui2.Element {
+fn page_header(width f64, top f64, title string, subtitle string, navigation bool, chat_header bool, can_call bool, can_rename bool, can_thread bool) ui2.Element {
 	y := top + (header_h - 44) / 2
 	title_x := if navigation { 58.0 } else { pad }
 	media_right := if can_call { 102.0 } else { 52.0 }
 	rename_right := if can_rename { 44.0 } else { 0.0 }
 	search_right := media_right + rename_right + 44
-	title_w := width - title_x - if chat_header { search_right + 4 } else { pad }
+	thread_right := search_right + if can_thread { 36.0 } else { 0.0 }
+	title_w := width - title_x - if chat_header { thread_right + 4 } else { pad }
 	title_y := if subtitle == '' { y + 10 } else { y + 2 }
 	action_bg := ui2.BoxStyle{ transparent: true, radius: 9 }
 	mut children := [
@@ -175,6 +176,13 @@ fn page_header(width f64, top f64, title string, subtitle string, navigation boo
 			ui2.rect(width - search_right, y, 44, 44), action_bg, c_dim, 20, true)
 		children << icon_button('open_media', tr('Media'), 'photo', tr('Media'),
 			ui2.rect(width - media_right, y, 44, 44), action_bg, c_dim, 13, true)
+	}
+	if can_thread {
+		children << ui2.Element{
+			...ui2.button('open_threads', '#', ui2.rect(width - thread_right, y, 36, 44),
+				action_bg, centered(c_dim, 20, false))
+			accessibility_label: tr('Threads')
+		}
 	}
 	if can_rename {
 		children << icon_button('rename_contact', tr('Rename contact'), 'edit', '✎',
@@ -352,7 +360,7 @@ fn home_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	mut out := []ui2.Element{}
 	sharing := a.incoming_share.payload != ''
 	out << page_header(b.width, top, if sharing { tr('Choose a chat') } else { 'Volt' }, '', false,
-		false, false, false)
+		false, false, false, false)
 	if sharing {
 		out << secondary_button('cancel_share', tr('Cancel'), ui2.rect(b.width - 96, top + 10,
 			80, 44), true)
@@ -643,7 +651,7 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 		if i > 0 {
 			y += if starts_group { 10.0 } else { 3.0 }
 		}
-		action_space := if m.id > 0 { reply_action_w + reaction_action_w } else { 0.0 }
+		action_space := if m.id > 0 { reply_action_w + reaction_action_w + thread_action_width(m) } else { 0.0 }
 		inner_limit := math.max(1.0, width - action_space - 2 * bubble_pad_x)
 		own := m.state != .received
 		right_aligned := own && !messages_left
@@ -864,7 +872,7 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 		ty += message_meta_h
 	}
 	if m.reply_to_id > 0 {
-		content << reply_quote('quote:${key}', m.reply_to_id, a.chat, reply_source(a, m.reply_to_id),
+		content << reply_quote('quote:${key}', if m.reply_to_id == a.chat.thread_id { 0 } else { m.reply_to_id }, a.chat, reply_source(a, m.reply_to_id),
 			bubble_pad_x, ty, w)
 		ty += reply_quote_h + reply_gap
 	}
@@ -922,8 +930,12 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 
 fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	mut out := []ui2.Element{}
-	title := if a.chat.server_id > 0 { '# ${a.chat.name}' } else { a.chat.display_name() }
-	subtitle := if a.chat.bridged {
+	in_thread := a.chat.thread_id > 0
+	chat_name := if a.chat.server_id > 0 { '# ${a.chat.name}' } else { a.chat.display_name() }
+	title := if in_thread { tr('Thread') } else { chat_name }
+	subtitle := if in_thread {
+		''
+	} else if a.chat.bridged {
 		tr('Bridged chat')
 	} else if a.chat.is_dm {
 		tr('End-to-end encrypted')
@@ -932,10 +944,11 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	} else {
 		tr('Text channel')
 	}
-	can_call := $if android { a.chat.can_call } $else { false }
+	can_call := $if android { a.chat.can_call && !in_thread } $else { false }
 	panel_bg := chat_panel_color(a.appearance.saved.color)
 	out << ui2.Element{
-		...page_header(b.width, top, title, subtitle, true, true, can_call, a.chat.contact_user_id > 0)
+		...page_header(b.width, top, title, subtitle, true, !in_thread, can_call,
+			!in_thread && a.chat.contact_user_id > 0, !in_thread)
 		box: box(panel_bg, 0)
 	}
 	bottom := a.bottom_inset
@@ -943,12 +956,20 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		tr('Finding message…')
 	} else if a.photo_pick.request != 0 && a.photo_pick.chat_id == a.chat.id {
 		tr('Preparing attachment…')
+	} else if in_thread && a.thread_root.is_deleted {
+		tr('Thread closed')
 	} else {
 		error_text(a.status)
 	}
 	status_h := if status != '' { 28.0 } else { 0.0 }
 	reply_h := if a.reply_to_id > 0 { reply_quote_h + 2 * reply_gap } else { 0.0 }
-	list_y := top + header_h
+	root_h := if in_thread { reply_quote_h + 2 * reply_gap } else { 0.0 }
+	list_y := top + header_h + root_h
+	if in_thread {
+		out << reply_quote('thread_root', 0, a.chat, a.thread_root, pad, top + header_h + reply_gap,
+			b.width - 2 * pad)
+	}
+	can_send := thread_can_send(a)
 	bar_w := b.width - 2 * pad
 	photo := platform_has_photo_picker()
 	paste := clipboard_image(mut a)
@@ -959,9 +980,9 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	field_w := bar_w - field_x - action_w - composer_pad - if mic { action_w } else { 0.0 }
 	available_h := b.height - list_y - bottom - status_h - reply_h - 20
 	previous_field_h := a.composer_layout.height
-	field, field_h := chat_composer(mut a, tr('Message {name}').replace('{name}', title), field_x, field_w,
+	field, field_h := chat_composer(mut a, if in_thread { tr('Write a thread reply') } else { tr('Message {name}').replace('{name}', title) }, field_x, field_w,
 		available_h - 2 * composer_pad)
-	composer_h := field_h + 2 * composer_pad
+	composer_h := if can_send { field_h + 2 * composer_pad } else { 0.0 }
 	list_h := math.max(0.0, available_h - composer_h)
 	a.media.viewport_h = list_h
 	width := transcript_width()
@@ -1054,15 +1075,20 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 			actions_x := if row.right_aligned {
 				avatar_left
 			} else {
-				b.width - avatar_left - reply_action_w - reaction_action_w
+				b.width - avatar_left - reply_action_w - reaction_action_w - thread_action_width(m)
 			}
 			children << reaction_action(m.id, actions_x, y)
 			children << reply_action(m.id, actions_x + reaction_action_w, y)
+			if m.thread_reply_count > 0 {
+				children << thread_message_action(m, actions_x + reaction_action_w + reply_action_w, y)
+			}
 		}
 	}
 	if a.msgs.len == 0 {
 		children << empty_note(if a.loading_older {
 			tr('Loading…')
+		} else if in_thread {
+			tr('No thread replies yet')
 		} else {
 			tr('No messages yet. Say hi!')
 		},
@@ -1089,9 +1115,17 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		])
 		y += status_h
 	}
+	if !can_send {
+		return out
+	}
 	if reply_h > 0 {
+		thread_w := if in_thread { 0.0 } else { 96.0 }
 		out << reply_quote('reply_draft', 0, a.chat, reply_source(a, a.reply_to_id), pad, y + reply_gap,
-			bar_w - action_w - 4)
+			bar_w - action_w - thread_w - 4)
+		if !in_thread {
+			out << ui2.button('thread:${a.reply_to_id}', tr('Start thread'), ui2.rect(b.width - pad - action_w - thread_w,
+				y + reply_gap, thread_w, action_w), box(c_panel, 8), centered(c_accent, 12, true))
+		}
 		out << icon_button('cancel_reply', tr('Cancel reply'), 'close', '×', ui2.rect(b.width - pad - action_w,
 			y + reply_gap, action_w, action_w), ui2.BoxStyle{ transparent: true, radius: 9 },
 			c_dim, 18, true)
@@ -1201,7 +1235,7 @@ fn settings_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		10), centered(c_danger, 16, true))
 	list_y := top + header_h
 	return [
-		page_header(b.width, top, tr('Settings'), '', true, false, false, false),
+		page_header(b.width, top, tr('Settings'), '', true, false, false, false, false),
 		ui2.scroll('settings_scroll', ui2.rect(0, list_y, b.width,
 			math.max(0.0, b.height - list_y - a.bottom_inset)), c_bg, content),
 	]

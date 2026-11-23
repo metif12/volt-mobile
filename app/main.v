@@ -24,7 +24,8 @@ fn build() ui2.Element {
 	drain_inbox(mut a)
 	voice_media_events(mut a)
 	if platform_take_paste() && a.screen == .chat && a.image_viewer.path == ''
-		&& !a.media.open && !a.history_search.open && !a.rename_contact.open && a.voice_draft.id == 0
+		&& !a.media.open && !a.history_search.open && !a.rename_contact.open && !a.thread_browser.open
+		&& thread_can_send(a) && a.voice_draft.id == 0
 		&& a.voice_transcript.id == 0 && a.reaction_target == 0 && a.call.phase == .idle && a.call_notice == '' {
 		paste_image(mut a)
 	}
@@ -61,7 +62,10 @@ fn build() ui2.Element {
 		.login { login_screen(a, b, top) }
 		.unlock { unlock_screen(a, b, top) }
 		.home { home_screen(mut a, b, top) }
-		.chat { chat_screen(mut a, b, top) }
+		.chat {
+			if a.thread_browser.open { thread_browser_view(a, b, top) }
+			else { chat_screen(mut a, b, top) }
+		}
 		.settings { settings_screen(mut a, b, top) }
 	}
 	pump_avatars(mut a)
@@ -138,6 +142,14 @@ fn go_back(mut a App) {
 		close_contact_rename(mut a)
 		return
 	}
+	if a.thread_browser.open {
+		return_from_thread_browser(mut a)
+		return
+	}
+	if a.screen == .chat && a.chat.thread_id > 0 {
+		leave_thread(mut a)
+		return
+	}
 	match a.screen {
 		.chat, .settings {
 			reset_chat_media(mut a)
@@ -176,7 +188,7 @@ fn go_back(mut a App) {
 fn on_key_event(event ui2.KeyEvent) {
 	$if !ios && !android {
 		mut a := app()
-		if a.media.open || a.history_search.open || a.rename_contact.open || a.reaction_target > 0
+		if a.media.open || a.history_search.open || a.rename_contact.open || a.thread_browser.open || a.reaction_target > 0
 			|| a.pending_image.bytes.len > 0 || a.voice_draft.id != 0 {
 			if event.code == .escape {
 				go_back(mut a)
@@ -189,7 +201,7 @@ fn on_key_event(event ui2.KeyEvent) {
 			return
 		}
 		if a.screen != .chat || a.image_viewer.path != '' || a.voice_draft.id != 0
-			|| !platform_clipboard_has_image() {
+			|| !thread_can_send(a) || !platform_clipboard_has_image() {
 			return
 		}
 		ui2.consume_key()
@@ -301,7 +313,23 @@ fn on_event(id string) {
 		volt_refresh()
 		return
 	}
+	if a.thread_browser.open {
+		match id {
+			'back' { return_from_thread_browser(mut a) }
+			'threads_older' { load_thread_list(mut a) }
+			else {
+				if id.starts_with('thread:') {
+					open_thread(mut a, id.all_after(':').int())
+				}
+			}
+		}
+		volt_refresh()
+		return
+	}
 	match id {
+		'open_threads' {
+			open_thread_browser(mut a)
+		}
 		'rename_contact' {
 			open_contact_rename(mut a)
 		}
@@ -460,6 +488,8 @@ fn on_event(id string) {
 				}
 			} else if id.starts_with('resend:') {
 				resend(mut a, id.all_after(':'))
+			} else if id.starts_with('thread:') {
+				open_thread(mut a, id.all_after(':').int())
 			} else if id.starts_with('reply:') {
 				begin_reply(mut a, id.all_after(':').int())
 			} else if id.starts_with('reply_jump:') {

@@ -93,6 +93,8 @@ struct ApiMsg {
 	server_id   int
 	client_id   string // The sender's id for it, echoed back to the sender.
 	reply_to_id int
+	thread_id int
+	thread_reply_count int
 	revision    int
 	is_deleted  bool
 	reactions   []ApiReaction
@@ -108,6 +110,27 @@ struct ApiReaction {
 	name     string
 	count    int
 	user_ids []int
+}
+
+struct ApiThreadClear {
+	event        string
+	conversation ApiThreadClearBoundary
+}
+
+struct ApiThreadClearBoundary {
+	chat_id    int
+	cleared_id int
+}
+
+fn parse_thread_clear(frame string) ?ApiThreadClear {
+	if !frame.contains('"event":"conversation_state"') {
+		return none
+	}
+	ev := json2.decode[ApiThreadClear](frame) or { return none }
+	if ev.event != 'conversation_state' || ev.conversation.chat_id <= 0 || ev.conversation.cleared_id <= 0 {
+		return none
+	}
+	return ev
 }
 
 struct ApiMessageChange {
@@ -325,6 +348,7 @@ struct NewMessageRequest {
 	text        string
 	client_id   string
 	reply_to_id int
+	thread_id int
 }
 
 // Bridged attachments can include a display label for Discord or Telegram.
@@ -430,6 +454,14 @@ fn parse_message_change(frame string) ?ApiMessageChange {
 // parse_live_message picks new chat messages out of the socket's frames;
 // friend requests, call signals and protocol events are other shapes.
 fn parse_live_message(frame string) ?ApiMsg {
+	if frame.contains('"event":"thread_message"') {
+		ev := json2.decode[ApiMessageChange](frame) or { return none }
+		if ev.event == 'thread_message' && ev.message.thread_id > 0 && ev.message.id > 0
+			&& ev.message.user != '' && ev.chat_id > 0 && ev.message.chat_id == ev.chat_id {
+			return ev.message
+		}
+		return none
+	}
 	if !frame.starts_with('{') || frame.contains('"call_type"') {
 		return none
 	}

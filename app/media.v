@@ -216,17 +216,17 @@ mut:
 	more  bool
 }
 
-fn (mut c Crypto) fetch_media_jump(chat_id int, before int, target int) !MediaJump {
+fn (mut c Crypto) fetch_media_jump(chat ChatItem, before int, target int) !MediaJump {
 	mut cursor := before
 	mut result := MediaJump{}
 	for cursor == 0 || cursor > target {
-		items := c.fetch(chat_id, cursor)!
-		result.items << items
-		result.more = items.len >= 100
+		page := c.fetch_transcript(chat, cursor)!
+		result.items << page.messages
+		result.more = page.has_more
 		if !result.more {
 			break
 		}
-		next := items[0].id
+		next := page.messages[0].id
 		if next <= 0 || (cursor > 0 && next >= cursor) {
 			return error('invalid message cursor')
 		}
@@ -259,11 +259,12 @@ fn jump_to_chat_message(mut a App, id int) {
 	a.media.jump_id = id
 	gen := a.session_gen
 	scope := a.media.scope
-	chat_id := a.chat.id
+	chat := a.chat
 	c := a.crypto()
-	spawn fn [gen, scope, chat_id, before, id, c] () {
+	spawn fn [gen, scope, chat, before, id, c] () {
+		chat_id := chat.id
 		mut cr := c
-		jump := cr.fetch_media_jump(chat_id, before, id) or {
+		jump := cr.fetch_media_jump(chat, before, id) or {
 			post(gen, fn [scope, chat_id] (mut a App) {
 				if media_matches(a, chat_id, scope) {
 					a.media.jump_id = 0
@@ -303,7 +304,7 @@ fn select_media_message(mut a App, id int) bool {
 }
 
 fn media_gallery(mut a App, b ui2.Rect, top f64) ui2.Element {
-	header := page_header(b.width, top, tr('Media'), '', true, false, false, false)
+	header := page_header(b.width, top, tr('Media'), '', true, false, false, false, false)
 	y := top + header_h
 	height := math.max(0, b.height - y - a.bottom_inset)
 	id := 'media_scroll_${a.media.scope}'

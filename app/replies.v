@@ -73,6 +73,13 @@ fn apply_message_change(mut a App, msg MsgItem) {
 	if a.screen != .chat || a.chat.id != msg.chat_id {
 		return
 	}
+	if msg.id == a.chat.thread_id {
+		update_thread_root(mut a, msg)
+		return
+	}
+	if msg.thread_id != a.chat.thread_id {
+		return
+	}
 	i := message_index(a.msgs, msg.id)
 	loaded := i < a.msgs.len && a.msgs[i].id == msg.id
 	update_media_message(mut a, msg)

@@ -246,7 +246,7 @@ fn history_search_view(a &App, b ui2.Rect, top f64) ui2.Element {
 			w, 44), true)
 	}
 	return ui2.view('history_search', b, box(c_bg, 0), [
-		page_header(b.width, top, tr('Search messages'), '', true, false, false, false),
+		page_header(b.width, top, tr('Search messages'), '', true, false, false, false, false),
 		ui2.text_field_with_submit(search_field, 'search_submit', tr('Search this conversation'), search.query,
 			ui2.rect(pad, field_y, w - 82, 44), field_box(), style(c_text, 15, false),
 			ui2.keyboard_default),

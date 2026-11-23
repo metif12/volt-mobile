@@ -22,6 +22,7 @@ enum HomeTab {
 
 struct ChatItem {
 	id                int
+	thread_id         int
 	server_id         int
 	name              string
 	nr_unread         int
@@ -100,6 +101,8 @@ struct MsgItem {
 	client_id      string   // set while this device sends it; id is 0 until then
 	state          SendState
 	reply_to_id    int
+	thread_id      int
+	thread_reply_count int
 	revision       int
 	is_deleted     bool
 	decrypt_failed bool
@@ -204,6 +207,10 @@ mut:
 	chat              ChatItem
 	rename_contact    ContactRename
 	msgs              []MsgItem
+	thread_root       MsgItem
+	thread_browser    ThreadBrowser
+	thread_browser_generation int
+	parent_chat_draft string
 	reply_to_id       int
 	reply_sources     map[int]MsgItem
 	reply_scope       int
@@ -661,6 +668,13 @@ fn open_server(mut a App, server ServerItem) {
 // ── Messages ──────────────────────────────────────────────────────
 
 fn open_chat(mut a App, chat ChatItem) {
+	a.parent_chat_draft = ''
+	open_chat_scope(mut a, chat)
+}
+
+fn open_chat_scope(mut a App, chat ChatItem) {
+	close_thread_browser(mut a)
+	a.thread_root = MsgItem{}
 	close_voice_transcript(mut a)
 	close_contact_rename(mut a)
 	reset_history_search(mut a)
@@ -676,7 +690,7 @@ fn open_chat(mut a App, chat ChatItem) {
 	a.reaction_target = 0
 	a.reply_scope++
 	// Messages still being sent stay at the end of the transcript.
-	a.msgs = a.outbox.filter(it.chat.id == chat.id).map(it.item)
+	a.msgs = a.outbox.filter(it.chat.id == chat.id && it.chat.thread_id == chat.thread_id).map(it.item)
 	a.transcript_layout.invalidate_from(0)
 	a.transcript_gen++
 	a.transcript_new = true
@@ -695,14 +709,16 @@ fn open_chat(mut a App, chat ChatItem) {
 		a.composer_seed = a.share_saved_drafts[chat.id]
 		a.share_saved_drafts.delete(chat.id)
 	}
-	mark_read(mut a, chat.id)
-	platform_seen_chat(chat.id)
+	if chat.thread_id == 0 {
+		mark_read(mut a, chat.id)
+		platform_seen_chat(chat.id)
+	}
 	gen := a.session_gen
 	transcript_gen := a.transcript_gen
 	c := a.crypto()
 	spawn fn [gen, c, chat, transcript_gen] () {
 		mut cr := c
-		items := cr.fetch(chat.id, 0) or {
+		page := cr.fetch_transcript(chat, 0) or {
 			msg := err.msg()
 			post(gen, fn [msg, transcript_gen] (mut a App) {
 				if a.transcript_gen == transcript_gen {
@@ -712,13 +728,14 @@ fn open_chat(mut a App, chat ChatItem) {
 			})
 			return
 		}
-		post(gen, fn [items, transcript_gen] (mut a App) {
+		post(gen, fn [page, transcript_gen] (mut a App) {
 			if a.transcript_gen != transcript_gen {
 				return
 			}
 			a.loading_older = false
-			merge_history(mut a, items)
-			a.has_more = items.len >= 100
+			update_thread_root(mut a, page.root)
+			merge_history(mut a, page.messages)
+			a.has_more = page.has_more
 			a.transcript_gen++
 			a.transcript_new = true
 			a.scroll_bottom = 2
@@ -735,11 +752,11 @@ fn load_older(mut a App) {
 	gen := a.session_gen
 	transcript_gen := a.transcript_gen
 	c := a.crypto()
-	chat_id := a.chat.id
+	chat := a.chat
 	before := a.msgs[0].id
-	spawn fn [gen, c, chat_id, before, transcript_gen] () {
+	spawn fn [gen, c, chat, before, transcript_gen] () {
 		mut cr := c
-		items := cr.fetch(chat_id, before) or {
+		page := cr.fetch_transcript(chat, before) or {
 			post(gen, fn [transcript_gen] (mut a App) {
 				if a.transcript_gen == transcript_gen {
 					a.loading_older = false
@@ -747,14 +764,15 @@ fn load_older(mut a App) {
 			})
 			return
 		}
-		post(gen, fn [items, transcript_gen] (mut a App) {
+		post(gen, fn [page, transcript_gen] (mut a App) {
 			if a.transcript_gen != transcript_gen {
 				return
 			}
 			width := transcript_width()
 			before_h := a.transcript_layout.update(a.msgs, width, a.mobile_messages_left, a.chat)
-			merge_history(mut a, items)
-			a.has_more = items.len >= 100
+			update_thread_root(mut a, page.root)
+			merge_history(mut a, page.messages)
+			a.has_more = page.has_more
 			a.keep_offset = a.transcript_layout.update(a.msgs, width, a.mobile_messages_left, a.chat) - before_h
 			if !a.has_more {
 				a.keep_offset -= older_h
@@ -840,7 +858,7 @@ fn mark_read(mut a App, chat_id int) {
 // send_current shows the typed message at once and queues it for sending.
 fn send_current(mut a App) {
 	text := volt_text('composer').trim_space()
-	if text == '' || a.chat.id == 0 {
+	if text == '' || a.chat.id == 0 || !thread_can_send(a) {
 		return
 	}
 	volt_set_text('composer', '')
@@ -850,6 +868,7 @@ fn send_current(mut a App) {
 		user_id:     a.user_id
 		time:        time.now().unix()
 		chat_id:     a.chat.id
+		thread_id:   a.chat.thread_id
 		text:        text
 		client_id:   rand.uuid_v4()
 		state:       .pending
@@ -941,7 +960,7 @@ fn resend(mut a App, client_id string) {
 // Community channels have no fixed audience, and a read event there would go
 // to every member.
 fn send_read_receipt(mut a App) {
-	if a.screen != .chat || !a.chat.private {
+	if a.screen != .chat || !a.chat.private || a.chat.thread_id > 0 {
 		return
 	}
 	last := a.latest_incoming
@@ -969,7 +988,7 @@ fn send_read_receipt(mut a App) {
 }
 
 fn refresh_read_receipts(mut a App) {
-	if a.screen != .chat || !a.chat.private {
+	if a.screen != .chat || !a.chat.private || a.chat.thread_id > 0 {
 		return
 	}
 	gen := a.session_gen
@@ -987,7 +1006,7 @@ fn refresh_read_receipts(mut a App) {
 }
 
 fn apply_read_event(mut a App, ev ApiReadEvent) {
-	if ev.chat_id == a.chat.id && ev.user_id != a.user_id && ev.message_id > a.read_up_to {
+	if ev.chat_id == a.chat.id && a.chat.thread_id == 0 && ev.user_id != a.user_id && ev.message_id > a.read_up_to {
 		a.read_up_to = ev.message_id
 	}
 }
@@ -1081,6 +1100,12 @@ fn start_socket(mut a App) {
 			})
 			return
 		}
+		if ev := parse_thread_clear(frame) {
+			post(gen, fn [ev] (mut a App) {
+				apply_thread_clear(mut a, ev.conversation)
+			})
+			return
+		}
 		if ev := parse_message_change(frame) {
 			mut cr := c
 			msg := cr.decrypt_item(ev.message, mut map[string]bool{})
@@ -1118,7 +1143,7 @@ fn add_live_message(mut a App, msg MsgItem) {
 			}
 		}
 	}
-	if a.screen == .chat && a.chat.id == msg.chat_id {
+	if a.screen == .chat && a.chat.id == msg.chat_id && a.chat.thread_id == msg.thread_id {
 		if a.reply_sources[msg.id].is_deleted {
 			return
 		}
@@ -1138,6 +1163,7 @@ fn add_live_message(mut a App, msg MsgItem) {
 		}
 		return
 	}
+	if msg.thread_id > 0 { return }
 	now := int(time.now().unix())
 	mut known := false
 	for i, c in a.dms {
@@ -1281,6 +1307,8 @@ fn msg_item(m ApiMsg, text string) MsgItem {
 		file:        file
 		client_id:   m.client_id
 		reply_to_id: m.reply_to_id
+		thread_id: m.thread_id
+		thread_reply_count: m.thread_reply_count
 		revision:    m.revision
 		is_deleted:  m.is_deleted
 		reactions:   m.reactions
@@ -1408,7 +1436,7 @@ fn (mut c Crypto) send_with_bridge_text(chat ChatItem, text string, bridge_text 
 }
 
 fn post_chat_message(api Api, chat ChatItem, body string, bridge_text string, client_id string, reply_to_id int) !ApiMsg {
-	if chat.bridged && bridge_text != '' {
+	if chat.thread_id == 0 && chat.bridged && bridge_text != '' {
 		return api.send_bridged_message(chat.id, BridgedMessageRequest{
 			text:        body
 			client_id:   client_id
@@ -1420,5 +1448,6 @@ fn post_chat_message(api Api, chat ChatItem, body string, bridge_text string, cl
 		text:        body
 		client_id:   client_id
 		reply_to_id: reply_to_id
+		thread_id:   chat.thread_id
 	})
 }
