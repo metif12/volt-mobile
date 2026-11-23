@@ -28,6 +28,7 @@
 		android:label="@string/v_app_name"
 		android:icon="@mipmap/icon"
 		android:theme="@style/VoltTheme"
+		android:networkSecurityConfig="@xml/volt_network_security"
 		android:enableOnBackInvokedCallback="true"
 	>
 		<activity android:name="im.volt.android.VActivity"

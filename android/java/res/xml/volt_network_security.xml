@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+	<!-- Android 7.0 predates the ISRG root used by these HTTPS endpoints. -->
+	<domain-config>
+		<domain>app.volt.im</domain>
+		<domain>release-assets.githubusercontent.com</domain>
+		<trust-anchors>
+			<certificates src="system" />
+			<certificates src="@raw/volt_isrg_root" />
+		</trust-anchors>
+	</domain-config>
+</network-security-config>

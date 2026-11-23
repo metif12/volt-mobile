@@ -82,8 +82,13 @@ esac
 transcription_assets="$script_dir/../../static/voice-transcription"
 "$script_dir/../../scripts/prepare_voice_transcription.sh"
 mkdir -p "$out_dir"
-video_assets=$(mktemp -d "$out_dir/video-assets.XXXXXX")
-trap 'rm -rf "$video_assets"' EXIT
+package_inputs=$(mktemp -d "$out_dir/package-inputs.XXXXXX")
+trap 'rm -rf "$package_inputs"' EXIT
+java_overrides="$package_inputs/java"
+video_assets="$package_inputs/video-assets"
+cp -R "$script_dir/java" "$java_overrides"
+mkdir -p "$java_overrides/res/raw" "$video_assets"
+sed '/^#/d' "$app_dir/isrg_roots.pem" > "$java_overrides/res/raw/volt_isrg_root.pem"
 "$script_dir/../../scripts/prepare-video-codec.sh" "$video_assets"
 "$vab" \
 	--name "Volt" \
@@ -93,7 +98,7 @@ trap 'rm -rf "$video_assets"' EXIT
 	--min-sdk-version 24 \
 	--icon "$script_dir/../icon.png" \
 	--cflag "-include \"$app_dir/vgc_android.h\"" \
-	--package-overrides "$script_dir/java" \
+	--package-overrides "$java_overrides" \
 	--assets "$transcription_assets" \
 	--assets "$video_assets" \
 	--archs "$archs" \
