@@ -34,6 +34,7 @@ struct ChatItem {
 	// every member has a copy. Community channels have no fixed audience.
 	private         bool
 	contact_user_id int
+	avatar_user_id  int
 mut:
 	contact_nickname string
 }
@@ -43,6 +44,7 @@ fn (chat ChatItem) display_name() string {
 }
 
 fn chat_item(c ApiChat, private bool) ChatItem {
+	avatar_user_id := if c.user1_id > 0 && c.user1_id == c.user2_id { c.user1_id } else { c.contact_user_id }
 	return ChatItem{
 		id:                c.id
 		server_id:         c.server_id
@@ -55,6 +57,7 @@ fn chat_item(c ApiChat, private bool) ChatItem {
 		can_call:          c.user1_id > 0 && c.user2_id > 0 && c.user1_id != c.user2_id
 		private:           private
 		contact_user_id:   c.contact_user_id
+		avatar_user_id:    avatar_user_id
 		contact_nickname:  c.contact_nickname
 	}
 }
@@ -215,6 +218,10 @@ mut:
 	media             ChatMedia
 	// The Android draft's layout and Send tap are processed on the UI thread.
 	composer_layout ComposerLayout
+	avatars         map[int]AvatarState
+	avatar_queue    []AvatarJob
+	avatar_workers  int
+	avatar_request  int
 	// Images by image_key: what each shows and whether its copy was acked.
 	images          map[string]ImageState
 	image_queue     []ImageJob
@@ -306,6 +313,7 @@ fn start(mut a App) {
 		os.rmdir_all(voice_temp_dir()) or {}
 	}
 	platform_init()
+	os.rmdir_all(avatars_dir()) or {}
 	s := load_session() or { return }
 	wrap := s.wrap_key_bytes()
 	if wrap.len != 32 {
@@ -525,6 +533,8 @@ fn logout(mut a App, reason string) {
 	finish_voice_call(mut a, '', voice_exit_signal(a.call.phase))
 	a.call_notice = ''
 	a.session_gen++
+	clear_avatar_cache(mut a)
+	a.avatar_workers = 0
 	clear_session()
 	platform_stay_connected(false, a.session_gen)
 	platform_clear_notifications()
@@ -1028,7 +1038,10 @@ fn start_socket(mut a App) {
 		return app().session_gen == gen
 	}
 	on_open := fn [gen] () {
-		post(gen, refresh_read_receipts)
+		post(gen, fn (mut a App) {
+			clear_avatar_cache(mut a)
+			refresh_read_receipts(mut a)
+		})
 	}
 	on_frame := fn [gen, c] (frame string) {
 		$if android {
@@ -1038,6 +1051,12 @@ fn start_socket(mut a App) {
 				})
 				return
 			}
+		}
+		if ev := parse_avatar_event(frame) {
+			post(gen, fn [ev] (mut a App) {
+				invalidate_avatar(mut a, ev.user_id)
+			})
+			return
 		}
 		if ev := parse_read_event(frame) {
 			post(gen, fn [ev] (mut a App) {

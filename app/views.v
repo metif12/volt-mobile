@@ -260,16 +260,23 @@ fn avatar_tone(name string) int {
 	return codepoints % avatar_backgrounds.len
 }
 
-fn avatar(name string, x f64, y f64, size f64, server bool) ui2.Element {
+fn avatar(name string, x f64, y f64, size f64, server bool, photo string) ui2.Element {
 	runes := name.trim_string_left('tg ').trim_left('#@ ').runes()
 	letters := if runes.len > 2 { runes[..2] } else { runes }
 	initials := if letters.len > 0 { letters.string().to_upper() } else { '?' }
 	tone := if server { 0 } else { avatar_tone(name) }
 	bg := if server { bordered_box(c_input, 12, c_line) } else { box(avatar_backgrounds[tone], 10) }
-	return ui2.view('', ui2.rect(x, y, size, size), bg, [
+	mut children := [
 		label(initials, ui2.rect(0, 0, size, size), centered(avatar_foregrounds[tone],
 			size * 0.34, true)),
-	])
+	]
+	if photo != '' {
+		children << ui2.Element{
+			...ui2.image('profile_avatar', photo, ui2.rect(0, 0, size, size))
+			box: ui2.BoxStyle{ radius: 10, transparent: true }
+		}
+	}
+	return ui2.view('', ui2.rect(x, y, size, size), bg, children)
 }
 
 fn badge(count int, right f64, y f64) ui2.Element {
@@ -286,7 +293,7 @@ fn badge(count int, right f64, y f64) ui2.Element {
 	])
 }
 
-fn list_row(id string, y f64, width f64, title string, subtitle string, subtitle_color u32, unread int, square bool, online bool) ui2.Element {
+fn list_row(id string, y f64, width f64, title string, subtitle string, subtitle_color u32, unread int, square bool, online bool, photo string) ui2.Element {
 	title_x := 52.0
 	title_w := width - title_x - if unread > 0 { 44.0 } else { 12.0 }
 	title_y := if subtitle == '' { 0.0 } else { 6.0 }
@@ -305,7 +312,7 @@ fn list_row(id string, y f64, width f64, title string, subtitle string, subtitle
 	if id.starts_with('channel:') {
 		children << label('#', ui2.rect(10, 0, 32, row_h), centered(c_dim, 20, false))
 	} else {
-		children << avatar(title, 10, 11, 32, square)
+		children << avatar(title, 10, 11, 32, square, photo)
 	}
 	if online {
 		children << ui2.view('', ui2.rect(33, 34, 10, 10), bordered_box(c_online, 5,
@@ -328,7 +335,7 @@ fn empty_note(text string, y f64, width f64) ui2.Element {
 	return label(text, ui2.rect(pad, y, width - 2 * pad, 22), centered(c_dim, 15, false))
 }
 
-fn home_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
+fn home_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	mut out := []ui2.Element{}
 	sharing := a.incoming_share.payload != ''
 	out << page_header(b.width, top, if sharing { 'Choose a chat' } else { 'Volt' }, '', false,
@@ -397,7 +404,7 @@ fn home_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 				c_online
 			} else {
 				c_dim
-			}, chat.nr_unread, false, chat.is_partner_online)
+			}, chat.nr_unread, false, chat.is_partner_online, avatar_path(mut a, chat.avatar_user_id))
 		}
 		if a.dms.len == 0 {
 			rows << empty_note(if a.busy { 'Loading…' } else { 'No conversations yet' }, 32,
@@ -412,7 +419,7 @@ fn home_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 				'Server'
 			}
 			rows << list_row('server:${server.id}', row_y + row_h * i, row_w, server.name, subtitle, c_dim,
-				server.nr_unread, true, false)
+				server.nr_unread, true, false, '')
 		}
 		if a.servers.len == 0 {
 			rows << empty_note(if a.busy { 'Loading…' } else { 'You have not joined any servers' },
@@ -426,7 +433,7 @@ fn home_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 		for i in first_row .. end {
 			chat := a.channels[i]
 			rows << list_row('channel:${chat.id}', row_y + row_h * i, row_w, chat.name, '', c_dim,
-				chat.nr_unread, true, false)
+				chat.nr_unread, true, false, '')
 		}
 		if a.channels.len == 0 {
 			rows << empty_note('Loading channels…', row_y + 24, b.width)
@@ -448,7 +455,7 @@ fn home_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 	profile_y := list_y + list_h + status_h
 	mut profile := [
 		ui2.view('', ui2.rect(0, 0, b.width, 1), box(c_line, 0), []),
-		avatar(a.username, pad, 14, 34, false),
+		avatar(a.username, pad, 14, 34, false, avatar_path(mut a, a.user_id)),
 		label(a.username, ui2.rect(60, 0, b.width - 128, profile_h), style(c_text, 14, true)),
 	]
 	if !sharing {
@@ -1015,7 +1022,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		x := if row.right_aligned { right_edge - row.body_w } else { left_edge }
 		if row.starts_group {
 			avatar_x := if row.right_aligned { avatar_right } else { avatar_left }
-			children << avatar(m.user, avatar_x, y, msg_avatar_size, false)
+			children << avatar(m.user, avatar_x, y, msg_avatar_size, false, avatar_path(mut a, m.user_id))
 		}
 		show_image := $if android {
 			a.image_viewer.path == '' && y + row.end - row.y > scroll - 24 && y < scroll + list_h + 24
@@ -1101,12 +1108,12 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 
 // ── Settings ──────────────────────────────────────────────────────
 
-fn settings_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
+fn settings_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	mut content := []ui2.Element{}
 	row_width := b.width - 2 * pad
 	content << ui2.view('settings_profile', ui2.rect(pad, 16, row_width, 72),
 		bordered_box(c_panel, 12, c_line), [
-			avatar(a.username, 14, 14, 44, false),
+			avatar(a.username, 14, 14, 44, false, avatar_path(mut a, a.user_id)),
 			label(a.username, ui2.rect(70, 12, row_width - 84, 24), style(c_text, 16, true)),
 			label('Direct messages are end-to-end encrypted', ui2.rect(70, 38, row_width - 84, 20),
 				style(c_dim, 12, false)),

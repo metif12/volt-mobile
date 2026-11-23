@@ -230,3 +230,35 @@ fn test_live_message_carries_client_id() {
 	}
 	assert msg_item(msg, 'x').client_id == 'abc'
 }
+
+fn test_avatar_requests_are_deduplicated_and_ignore_invalidated_results() {
+	mut a := App{api: Api{token: 'test'}}
+	assert avatar_path(mut a, 0) == ''
+	assert avatar_path(mut a, 42) == ''
+	assert avatar_path(mut a, 42) == ''
+	assert a.avatar_queue.len == 1
+	old := a.avatar_queue[0]
+	invalidate_avatar(mut a, 42)
+	assert avatar_path(mut a, 42) == ''
+	current := a.avatar_queue[1]
+
+	apply_avatar(mut a, old, AvatarResult{state: AvatarState{path: 'old-avatar.img', retry_at: 1}})
+	assert a.avatars[42].request == current.request
+	assert a.avatars[42].path == ''
+
+	apply_avatar(mut a, current, AvatarResult{state: AvatarState{path: 'new-avatar.img', revision: 5, retry_at: 1}})
+	assert avatar_path(mut a, 42) == 'new-avatar.img'
+	recheck := a.avatar_queue[2]
+	assert recheck.revision == 5
+	apply_avatar(mut a, recheck, AvatarResult{state: AvatarState{revision: 5, retry_at: 1}, unchanged: true})
+	assert a.avatars[42].path == 'new-avatar.img'
+	assert avatar_path(mut a, 42) == 'new-avatar.img'
+	apply_avatar(mut a, a.avatar_queue[3], AvatarResult{state: AvatarState{retry_at: 1}})
+	assert a.avatars[42].path == ''
+}
+
+fn test_avatar_identity_uses_the_dm_peer_or_saved_messages_owner() {
+	assert chat_item(ApiChat{user1_id: 8, user2_id: 9, contact_user_id: 9}, true).avatar_user_id == 9
+	assert chat_item(ApiChat{user1_id: 8, user2_id: 8}, true).avatar_user_id == 8
+	assert chat_item(ApiChat{id: 9}, true).avatar_user_id == 0
+}

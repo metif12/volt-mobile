@@ -60,10 +60,11 @@ fn build() ui2.Element {
 	mut children := match a.screen {
 		.login { login_screen(a, b, top) }
 		.unlock { unlock_screen(a, b, top) }
-		.home { home_screen(a, b, top) }
+		.home { home_screen(mut a, b, top) }
 		.chat { chat_screen(mut a, b, top) }
-		.settings { settings_screen(a, b, top) }
+		.settings { settings_screen(mut a, b, top) }
 	}
+	pump_avatars(mut a)
 	if a.image_viewer.path != '' {
 		children << image_viewer(a.image_viewer, b, top)
 	}

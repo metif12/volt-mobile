@@ -250,7 +250,9 @@ final class VoltViews {
 				configure(item, kind, node);
 				item.signature = signature;
 			}
-			if (item.view instanceof ImageView) setImage((ImageView)item.view, node.getString("path"));
+			if (item.view instanceof ImageView) {
+				setImage((ImageView)item.view, node.getString("path"), isAvatar(node));
+			}
 		}
 
 		Iterator<Mounted> stale = mounted.values().iterator();
@@ -325,9 +327,7 @@ final class VoltViews {
 			case "slider":
 				return new NativeSlider();
 			case "image":
-				ImageView image = new ImageView(activity);
-				image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-				return image;
+				return new ImageView(activity);
 			default:
 				throw new JSONException("Unknown Volt control " + kind);
 		}
@@ -368,8 +368,10 @@ final class VoltViews {
 		if (view instanceof ImageView) {
 			ImageView image = (ImageView)view;
 			boolean icon = node.getString("path").startsWith("drawable:");
+			boolean avatar = isAvatar(node);
+			image.setScaleType(avatar ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
 			image.setImageTintList(icon ? ColorStateList.valueOf(rgb(node.getInt("color"), 1)) : null);
-			image.setImportantForAccessibility(icon ? View.IMPORTANT_FOR_ACCESSIBILITY_NO : ACCESSIBILITY_AUTO);
+			image.setImportantForAccessibility((icon || avatar) ? View.IMPORTANT_FOR_ACCESSIBILITY_NO : ACCESSIBILITY_AUTO);
 			boolean rounded = node.getDouble("radius") > 0;
 			image.setBackground(rounded ? new JSONBackground(node) : null);
 			image.setClipToOutline(rounded);
@@ -451,7 +453,11 @@ final class VoltViews {
 		@Override public void onStopTrackingTouch(SeekBar slider) { dragging = false; }
 	}
 
-	private void setImage(ImageView view, String path) {
+	private static boolean isAvatar(JSONObject node) {
+		return node.optString("id").equals("profile_avatar");
+	}
+
+	private void setImage(ImageView view, String path, boolean avatar) {
 		if (path.isEmpty() || path.equals(view.getTag())) return;
 		view.setTag(path);
 		if (path.startsWith("drawable:")) {
@@ -472,16 +478,18 @@ final class VoltViews {
 			Runnable oldest = decoder.getQueue().poll();
 			if (oldest instanceof ImageDecode) ((ImageDecode)oldest).discard();
 		}
-		if (!decoder.isShutdown()) decoder.execute(new ImageDecode(path, target));
+		if (!decoder.isShutdown()) decoder.execute(new ImageDecode(path, target, avatar));
 	}
 
 	private final class ImageDecode implements Runnable {
 		private final String path;
 		private final WeakReference<ImageView> target;
+		private final boolean avatar;
 
-		ImageDecode(String path, WeakReference<ImageView> target) {
+		ImageDecode(String path, WeakReference<ImageView> target, boolean avatar) {
 			this.path = path;
 			this.target = target;
+			this.avatar = avatar;
 		}
 
 		void discard() {
@@ -491,7 +499,20 @@ final class VoltViews {
 
 		@Override public void run() {
 			if (target.get() == null || Thread.currentThread().isInterrupted()) return;
-			final Bitmap bitmap = BitmapFactory.decodeFile(path);
+			BitmapFactory.Options options = null;
+			if (avatar) {
+				options = new BitmapFactory.Options();
+				options.inJustDecodeBounds = true;
+				BitmapFactory.decodeFile(path, options);
+				int longestSide = Math.max(options.outWidth, options.outHeight);
+				int targetSize = Math.max(1, px(44));
+				options.inSampleSize = 1;
+				while (longestSide / options.inSampleSize / 2 >= targetSize) {
+					options.inSampleSize *= 2;
+				}
+				options.inJustDecodeBounds = false;
+			}
+			final Bitmap bitmap = BitmapFactory.decodeFile(path, options);
 			if (bitmap == null || Thread.currentThread().isInterrupted()) return;
 			images.put(path, bitmap);
 			main.post(new Runnable() {
