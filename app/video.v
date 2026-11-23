@@ -1,0 +1,64 @@
+module main
+
+import os
+import ui2
+
+fn video_attachment_button(mut a App, msg MsgItem, frame ui2.Rect) ui2.Element {
+	mut caption := 'Download video'
+	mut enabled := true
+	if st := a.images[image_key(msg.chat_id, msg.file.id)] {
+		match st.status {
+			.ready {
+				if msg.file.ephemeral && !st.acked {
+					ack_local_media(mut a, msg.chat_id, msg.file.id, videos_dir(a.user_id))
+				}
+				caption = 'Play video'
+			}
+			.loading {
+				caption = 'Downloading video…'
+				enabled = false
+			}
+			.removed {
+				caption = 'Video no longer available'
+				enabled = false
+			}
+			.failed {
+				caption = 'Retry video download'
+			}
+		}
+	}
+	if enabled {
+		return ui2.button('video:${msg.id}', caption, frame, box(c_panel, 8),
+			centered(c_accent, 13, true))
+	}
+	return label(caption, frame, centered(c_dim, 13, false))
+}
+
+fn open_video_attachment(mut a App, message_id int) {
+	for msg in a.msgs {
+		if msg.id != message_id || !msg.file.is_video_message() || msg.chat_id != a.chat.id {
+			continue
+		}
+		key := image_key(msg.chat_id, msg.file.id)
+		if st := a.images[key] {
+			if st.status == .ready {
+				if os.is_file(st.path) {
+					platform_play_video(st.path)
+					return
+				}
+				a.images.delete(key)
+			} else if st.status == .failed {
+				retry_image(mut a, msg.chat_id, msg.file.id)
+			}
+		} else {
+			// A sender (or an earlier launch) may already have this video.
+			path := os.join_path(videos_dir(a.user_id), local_image_name(msg.chat_id, msg.file.id,
+				video_mime))
+			if os.is_file(path) {
+				platform_play_video(path)
+			}
+		}
+		image_state(mut a, msg.chat_id, msg.file)
+		return
+	}
+}

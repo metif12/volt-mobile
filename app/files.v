@@ -14,6 +14,7 @@ const max_image_bytes = 4 * 1024 * 1024
 // Downloads are checked against more than the upload limit, as static/chat.js
 // does, so a slightly larger image from another client still shows.
 const max_download_bytes = 6 * 1024 * 1024
+const video_mime = 'video/mp4'
 const image_mimes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 // The largest an image is drawn in the transcript, in points.
 const image_max_w = 280.0
@@ -33,6 +34,7 @@ struct FileInfo {
 	ephemeral   bool
 	chunked     bool
 	blurred     bool
+	is_video    bool
 	is_voice    bool
 	duration_ms int
 }
@@ -48,6 +50,7 @@ struct FileManifest {
 	mime        string
 	ephemeral   bool
 	blurred     bool @[omitempty]
+	is_video    bool @[omitempty]
 	is_voice    bool @[omitempty]
 	duration_ms int  @[omitempty]
 }
@@ -79,6 +82,10 @@ fn (f FileInfo) shows_inline() bool {
 
 // declared_mime is the manifest's type, or one guessed from the name when an
 // older message has none.
+fn (f FileInfo) is_video_message() bool {
+	return f.id > 0 && f.is_video && f.mime == video_mime && !f.chunked
+}
+
 fn (f FileInfo) declared_mime() string {
 	if f.mime != '' {
 		return f.mime.to_lower()
@@ -95,6 +102,9 @@ fn (f FileInfo) declared_mime() string {
 // file_row_text is what a file message shows as text: a placeholder for an
 // image, the file's name otherwise.
 fn file_row_text(f FileInfo) string {
+	if f.is_video_message() {
+		return '[Video]'
+	}
 	if f.is_voice_message() {
 		return 'Voice message'
 	}
@@ -125,12 +135,17 @@ fn sniff_image_mime(b []u8) string {
 	return ''
 }
 
+fn is_mp4(bytes []u8) bool {
+	return bytes.len >= 12 && bytes[4] == `f` && bytes[5] == `t` && bytes[6] == `y` && bytes[7] == `p`
+}
+
 fn mime_ext(mime string) string {
 	return match mime {
 		'image/png' { 'png' }
 		'image/jpeg' { 'jpg' }
 		'image/gif' { 'gif' }
 		'image/webp' { 'webp' }
+		video_mime { 'mp4' }
 		else { 'bin' }
 	}
 }
@@ -163,6 +178,10 @@ fn image_display_size(w f64, h f64, max_w f64) (f64, f64) {
 
 fn images_dir() string {
 	return os.join_path(platform_data_dir(), 'images')
+}
+
+fn videos_dir(user_id int) string {
+	return os.join_path(platform_data_dir(), 'videos', user_id.str())
 }
 
 fn local_image_name(chat_id int, file_id int, mime string) string {

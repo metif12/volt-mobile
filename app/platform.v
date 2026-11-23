@@ -19,9 +19,11 @@ fn C.volt_ios_safe_bottom() f64
 fn C.volt_android_clipboard_has_image() int
 fn C.volt_android_save_clipboard_image(path &char) int
 fn C.volt_android_pick_photo(png_limit int) int
+fn C.volt_android_play_video(path &char)
+fn C.volt_ios_play_video(path &char)
 fn C.volt_android_take_photo(result &C.VoltPhotoResult) int
 fn C.volt_android_free_buffer(data voidptr)
-fn C.volt_ios_pick_wallpaper(png_limit int, cb fn ()) int
+fn C.volt_ios_pick_photo(png_limit int, cb fn ()) int
 fn C.volt_ios_take_photo(result &C.VoltPhotoResult) int
 fn C.volt_ios_clipboard_has_image() int
 fn C.volt_ios_save_clipboard_image(path &char) int
@@ -156,7 +158,7 @@ struct PhotoResult {
 }
 
 fn platform_has_photo_picker() bool {
-	$if android {
+	$if android || ios {
 		return true
 	} $else {
 		return false
@@ -167,7 +169,7 @@ fn platform_pick_photo(png_limit int) int {
 	$if android {
 		return C.volt_android_pick_photo(png_limit)
 	} $else $if ios {
-		return C.volt_ios_pick_wallpaper(png_limit, fn () {
+		return C.volt_ios_pick_photo(png_limit, fn () {
 			volt_refresh()
 		})
 	} $else {
@@ -195,7 +197,11 @@ fn platform_take_photo() ?PhotoResult {
 		}
 		problem := match result.status {
 			0 { '' } // selected or cancelled
-			1 { 'Could not open the photo picker' }
+			1 { 'Could not open the media picker' }
+			3 { 'Choose a video up to 128 MiB.' }
+			4 { 'Choose a video up to 2 minutes long.' }
+			5 { 'Could not compress the video.' }
+			6 { 'The compressed video exceeds 4 MiB.' }
 			else { 'Could not read the selected photo' }
 		}
 		return PhotoResult{
@@ -211,6 +217,16 @@ fn platform_take_photo() ?PhotoResult {
 		}
 	} $else {
 		return none
+	}
+}
+
+fn platform_play_video(path string) {
+	$if android {
+		C.volt_android_play_video(&char(path.str))
+	} $else $if ios {
+		C.volt_ios_play_video(&char(path.str))
+	} $else {
+		os.open_uri(path) or {}
 	}
 }
 

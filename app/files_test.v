@@ -188,3 +188,23 @@ fn test_file_envelope_matches_web_format() {
 	web := encrypt_message('aGVsbG8=', key, 3)![e2ee_prefix.len..]
 	assert decrypt_file_data(web, key)!.bytestr() == 'hello'
 }
+
+fn test_video_manifest_and_mp4_signature() {
+	text := file_message_text(FileManifest{
+		id:        13
+		name:      'video.mp4'
+		size:      12
+		mime:      video_mime
+		ephemeral: true
+		is_video:  true
+	})
+	file := parse_file_message(text) or { panic('invalid video manifest') }
+	assert file.is_video_message()
+	assert file.ephemeral
+	assert !file.shows_inline()
+	assert file_row_text(file) == '[Video]'
+	assert !(FileInfo{ ...file, chunked: true }).is_video_message()
+	assert local_image_name(42, file.id, file.mime) == '42_13.mp4'
+	assert is_mp4([u8(0), 0, 0, 24, `f`, `t`, `y`, `p`, `i`, `s`, `o`, `m`])
+	assert !is_mp4('not an MP4 file'.bytes())
+}

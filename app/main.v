@@ -77,7 +77,7 @@ fn build() ui2.Element {
 		children << reaction_picker(b, a.bottom_inset)
 	}
 	if a.pending_image.bytes.len > 0 {
-		children << send_image_dialog(b, a.bottom_inset)
+		children << send_image_dialog(b, a.bottom_inset, a.pending_image.manifest.is_video)
 	}
 	if a.voice_draft.id != 0 {
 		children << voice_draft_view(a, b)
@@ -431,6 +431,8 @@ fn on_event(id string) {
 				}
 			} else if id.starts_with('transcribe_voice:') {
 				transcribe_voice_message(mut a, id.all_after(':').int())
+			} else if id.starts_with('video:') {
+				open_video_attachment(mut a, id.all_after(':').int())
 			} else if id.starts_with('play_voice:') {
 				play_voice_message(mut a, id.all_after(':').int())
 			} else if id.starts_with('resend:') {

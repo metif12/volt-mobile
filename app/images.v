@@ -135,12 +135,17 @@ fn image_loaded(mut a App, job ImageJob, res ImageResult) {
 	}
 }
 
-// load_image finds the local copy of an image or downloads, decrypts and
-// stores one. It runs on a worker.
+// Read a local attachment or download and save it on a worker.
 fn (mut c Crypto) load_image(chat_id int, info FileInfo) ImageResult {
-	dir := images_dir()
+	video := info.is_video_message()
+	dir := if video { videos_dir(c.user_id) } else { images_dir() }
 	acked := is_image_acked(dir, chat_id, info.id)
-	if path := find_local_image(dir, chat_id, info.id) {
+	if video {
+		path := os.join_path(dir, local_image_name(chat_id, info.id, video_mime))
+		if os.is_file(path) {
+			return c.video_result(dir, path, chat_id, info, acked)
+		}
+	} else if path := find_local_image(dir, chat_id, info.id) {
 		return image_result(path, acked)
 	}
 	mut envelope := c.api.download_file(chat_id, info.id) or {
@@ -154,44 +159,70 @@ fn (mut c Crypto) load_image(chat_id int, info FileInfo) ImageResult {
 			error:  err.msg()
 		}
 	}
+	defer {
+		unsafe { envelope.free() }
+	}
 	mut tried := map[string]bool{}
 	key := c.chat_key(chat_id, envelope_epoch(envelope), mut tried) or {
 		return ImageResult{
 			status: .failed
-			error:  'no key for this image'
+			error:  'no key for this attachment'
 		}
 	}
 	mut bytes := decrypt_file_data(envelope, key) or {
 		return ImageResult{
 			status: .failed
-			error:  'could not decrypt image'
+			error:  'could not decrypt attachment'
 		}
 	}
-	unsafe { envelope.free() }
 	defer {
 		unsafe { bytes.free() }
 	}
-	if bytes.len > max_download_bytes {
+	if bytes.len > (if video { max_image_bytes } else { max_download_bytes }) {
 		return ImageResult{
 			status: .failed
-			error:  'image is too large'
+			error:  'attachment is too large'
 		}
 	}
-	mime := sniff_image_mime(bytes)
+	mime := if video && is_mp4(bytes) {
+		video_mime
+	} else if !video {
+		sniff_image_mime(bytes)
+	} else {
+		''
+	}
 	if mime == '' {
 		return ImageResult{
 			status: .failed
-			error:  'unsupported image'
+			error:  'unsupported attachment'
 		}
 	}
 	path := os.join_path(dir, local_image_name(chat_id, info.id, mime))
 	write_private_file(path, bytes) or {
 		return ImageResult{
 			status: .failed
-			error:  'could not save image'
+			error:  'could not save attachment'
 		}
 	}
+	if video {
+		return c.video_result(dir, path, chat_id, info, acked)
+	}
 	return image_result(path, acked)
+}
+
+fn (c &Crypto) video_result(dir string, path string, chat_id int, info FileInfo, acked bool) ImageResult {
+	mut confirmed := acked
+	if info.ephemeral && !confirmed {
+		// Confirm within the download worker as soon as the local write finishes.
+		confirmed = c.api.confirm_local_media(dir, chat_id, info.id)
+	}
+	return ImageResult{ status: .ready, path: path, acked: confirmed }
+}
+
+fn (api Api) confirm_local_media(dir string, chat_id int, file_id int) bool {
+	api.file_seen(chat_id, file_id) or { return false }
+	mark_image_acked(dir, chat_id, file_id)
+	return true
 }
 
 fn image_result(path string, acked bool) ImageResult {
@@ -214,6 +245,10 @@ fn image_result(path string, acked bool) ImageResult {
 // ack_image tells the server, once, that this device keeps an ephemeral
 // image it has shown. Only an unreachable server is worth trying again.
 fn ack_image(mut a App, chat_id int, file_id int) {
+	ack_local_media(mut a, chat_id, file_id, images_dir())
+}
+
+fn ack_local_media(mut a App, chat_id int, file_id int, dir string) {
 	key := image_key(chat_id, file_id)
 	st := a.images[key] or { return }
 	if st.status != .ready || st.acked || st.acking || now_ms() < st.ack_after {
@@ -225,18 +260,8 @@ fn ack_image(mut a App, chat_id int, file_id int) {
 	}
 	gen := a.session_gen
 	api := a.api
-	spawn fn [gen, api, chat_id, file_id, key] () {
-		mut done := true
-		_ := api.file_seen(chat_id, file_id) or {
-			// A client error will not change on retry; a server or network
-			// error, or an expired session, might.
-			code := err.code()
-			done = code >= 400 && code < 500 && code !in [401, 408, 429]
-			false
-		}
-		if done {
-			mark_image_acked(images_dir(), chat_id, file_id)
-		}
+	spawn fn [gen, api, chat_id, file_id, key, dir] () {
+		done := api.confirm_local_media(dir, chat_id, file_id)
 		post(gen, fn [key, done] (mut a App) {
 			st := a.images[key] or { return }
 			a.images[key] = ImageState{
@@ -270,7 +295,7 @@ fn pick_photo(mut a App) {
 	volt_dismiss_keyboard()
 	request := platform_pick_photo(0)
 	if request == 0 {
-		a.status = 'Could not open the photo picker'
+		a.status = 'Could not open the media picker'
 		return
 	}
 	a.status = ''
@@ -282,6 +307,14 @@ fn pick_photo(mut a App) {
 }
 
 fn finish_photo_pick(mut a App, photo PhotoResult) {
+	mut transferred := false
+	defer {
+		$if ios {
+			if !transferred && photo.bytes.len > 0 {
+				unsafe { photo.bytes.free() }
+			}
+		}
+	}
 	pick := a.photo_pick
 	if pick.request == 0 || pick.request != photo.request {
 		return
@@ -299,8 +332,14 @@ fn finish_photo_pick(mut a App, photo PhotoResult) {
 	}
 	if photo.problem != '' {
 		a.status = photo.problem
-	} else if photo.bytes.len > 0 {
+	} else if is_mp4(photo.bytes) {
+		transferred = true
+		choose_image_visibility(mut a, photo.bytes, video_mime, 0, 0, 'video')
+	} else if sniff_image_mime(photo.bytes) == 'image/jpeg' {
+		transferred = true
 		choose_image_visibility(mut a, photo.bytes, 'image/jpeg', photo.width, photo.height, 'photo')
+	} else if photo.bytes.len > 0 {
+		a.status = 'Could not read the selected attachment'
 	}
 }
 
@@ -358,6 +397,7 @@ fn choose_image_visibility(mut a App, bytes []u8, mime string, width int, height
 			width:     width
 			height:    height
 			mime:      mime
+			is_video:  mime == video_mime
 			ephemeral: a.chat.private
 		}
 	}
@@ -389,8 +429,8 @@ fn send_image(mut a App, blurred bool) {
 	manifest := FileManifest{
 		...pending.manifest
 		// Older clients show a file row and keep the image out of the transcript.
-		is_image: !blurred
-		blurred:  blurred
+		is_image: !blurred && !pending.manifest.is_video
+		blurred:  blurred && !pending.manifest.is_video
 	}
 	client_id := rand.uuid_v4()
 	bytes := pending.bytes
@@ -401,9 +441,10 @@ fn send_image(mut a App, blurred bool) {
 			}
 		}
 		mut cr := c
-		msg := cr.send_image(chat, bytes, manifest, client_id, reply_to_id) or {
+		msg := cr.send_media(chat, bytes, manifest, client_id, reply_to_id) or {
 			reason := err.msg()
-			post(gen, fn [reason, reply_to_id, reply_scope] (mut a App) {
+			kind := if manifest.is_video { 'Video' } else { 'Image' }
+			post(gen, fn [reason, reply_to_id, reply_scope, kind] (mut a App) {
 				a.sending--
 				if reply_to_id > 0 && a.reply_scope == reply_scope && a.reply_to_id == 0 {
 					source := reply_source(a, reply_to_id)
@@ -411,7 +452,7 @@ fn send_image(mut a App, blurred bool) {
 						a.reply_to_id = reply_to_id
 					}
 				}
-				a.status = 'Image not sent: ${reason}'
+				a.status = '${kind} not sent: ${reason}'
 			})
 			return
 		}
@@ -423,12 +464,10 @@ fn send_image(mut a App, blurred bool) {
 	}()
 }
 
-// send_image uploads an image, keeps the local copy and sends the message
-// that shows it. The server counts the uploader as holding a copy, so the
-// image is marked acknowledged here.
-fn (mut c Crypto) send_image(chat ChatItem, bytes []u8, manifest FileManifest, client_id string, reply_to_id int) !MsgItem {
+// The uploader counts as having a copy. Persist it before posting the message.
+fn (mut c Crypto) send_media(chat ChatItem, bytes []u8, manifest FileManifest, client_id string, reply_to_id int) !MsgItem {
 	file_id := c.upload_chat_file(chat, bytes, manifest.ephemeral)!
-	dir := images_dir()
+	dir := if manifest.is_video { videos_dir(c.user_id) } else { images_dir() }
 	write_private_file(os.join_path(dir, local_image_name(chat.id, file_id, manifest.mime)),
 		bytes) or { return error('could not keep a local copy: ${err.msg()}') }
 	if manifest.ephemeral {
@@ -438,5 +477,6 @@ fn (mut c Crypto) send_image(chat ChatItem, bytes []u8, manifest FileManifest, c
 		...manifest
 		id: file_id
 	})
-	return c.send_with_bridge_text(chat, text, '[Image]', client_id, reply_to_id)
+	bridge_text := if manifest.is_video { '[Video]' } else { '[Image]' }
+	return c.send_with_bridge_text(chat, text, bridge_text, client_id, reply_to_id)
 }

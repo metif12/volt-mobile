@@ -13,6 +13,7 @@
 		A1000010 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A2000010 /* Foundation.framework */; };
 		A1000011 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A2000011 /* UIKit.framework */; };
 		A1000012 /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A2000012 /* AVFoundation.framework */; };
+		A1000020 /* AVKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A2000020 /* AVKit.framework */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -24,6 +25,7 @@
 		A2000010 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
 		A2000011 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
 		A2000012 /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
+		A2000020 /* AVKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVKit.framework; path = System/Library/Frameworks/AVKit.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -34,6 +36,7 @@
 				A1000010 /* Foundation.framework in Frameworks */,
 				A1000011 /* UIKit.framework in Frameworks */,
 				A1000012 /* AVFoundation.framework in Frameworks */,
+				A1000020 /* AVKit.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -66,6 +69,7 @@
 				A2000010 /* Foundation.framework */,
 				A2000011 /* UIKit.framework */,
 				A2000012 /* AVFoundation.framework */,
+				A2000020 /* AVKit.framework */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
@@ -223,6 +227,10 @@
 					"-lobjc",
 					"-lm",
 					"-framework",
+					CoreGraphics,
+					"-framework",
+					CoreMedia,
+					"-framework",
 					PhotosUI,
 					"-framework",
 					Speech,
@@ -256,6 +264,10 @@
 				OTHER_LDFLAGS = (
 					"-lobjc",
 					"-lm",
+					"-framework",
+					CoreGraphics,
+					"-framework",
+					CoreMedia,
 					"-framework",
 					PhotosUI,
 					"-framework",

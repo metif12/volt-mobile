@@ -80,6 +80,9 @@ esac
 transcription_assets="$script_dir/../../static/voice-transcription"
 "$script_dir/../../scripts/prepare_voice_transcription.sh"
 mkdir -p "$out_dir"
+video_assets=$(mktemp -d "$out_dir/video-assets.XXXXXX")
+trap 'rm -rf "$video_assets"' EXIT
+"$script_dir/../../scripts/prepare-video-codec.sh" "$video_assets"
 "$vab" \
 	--name "Volt" \
 	--package-id im.volt.android \
@@ -90,6 +93,7 @@ mkdir -p "$out_dir"
 	--cflag "-include \"$app_dir/vgc_android.h\"" \
 	--package-overrides "$script_dir/java" \
 	--assets "$transcription_assets" \
+	--assets "$video_assets" \
 	--archs "$archs" \
 	"${v_flags[@]}" \
 	${extra[@]+"${extra[@]}"} \

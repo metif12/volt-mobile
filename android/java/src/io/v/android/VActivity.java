@@ -95,6 +95,7 @@ public class VActivity extends Activity {
 	private int photoPngLimit;
 	private boolean workspaceOpened;
 	private final VoiceTranscription transcription = new VoiceTranscription(this);
+	private VideoAttachment videoAttachment;
 	private final VoiceMessageAudio voiceMessages = new VoiceMessageAudio(this);
 	private final VoiceCall voiceCall = new VoiceCall(this);
 	private static final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -209,6 +210,7 @@ public class VActivity extends Activity {
 	protected void onDestroy() {
 		transcription.interrupt();
 		voiceMessages.destroy();
+		if (videoAttachment != null) videoAttachment.cancel();
 		if (activeActivity == this) activeActivity = null;
 		voltViews.close();
 		connectionClient.detach();
@@ -575,7 +577,7 @@ public class VActivity extends Activity {
 	public void pickPhoto(final int request, final int pngLimit) {
 		runOnUiThread(new Runnable() {
 			public void run() {
-				if (isFinishing() || isDestroyed() || photoRequest != 0) {
+				if (isFinishing() || isDestroyed() || photoRequest != 0 || videoAttachment != null) {
 					nativeOnPhotoPicked(request, PHOTO_PICKER_FAILED, null, 0, 0);
 					return;
 				}
@@ -595,14 +597,18 @@ public class VActivity extends Activity {
 		if (Build.VERSION.SDK_INT >= 33 || (Build.VERSION.SDK_INT >= 30
 				&& SdkExtensions.getExtensionVersion(Build.VERSION_CODES.R) >= 2)) {
 			try {
-				startActivityForResult(new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*"), PICK_PHOTO);
+				Intent photos = new Intent(MediaStore.ACTION_PICK_IMAGES);
+				if (photoPngLimit > 0) photos.setType("image/*");
+				startActivityForResult(photos, PICK_PHOTO);
 				return;
 			} catch (ActivityNotFoundException e) {
 				// The device may not have the system Photo Picker installed.
 			}
 		}
 		Intent documents = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
-		startActivityForResult(documents.setType("image/*"), PICK_PHOTO);
+		if (photoPngLimit > 0) documents.setType("image/*");
+		else documents.setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"image/*", "video/*"});
+		startActivityForResult(documents, PICK_PHOTO);
 	}
 
 	@Override
@@ -623,12 +629,29 @@ public class VActivity extends Activity {
 			nativeOnPhotoPicked(request, PHOTO_READ_FAILED, null, 0, 0);
 			return;
 		}
+		String mime = getContentResolver().getType(uri);
+		if (pngLimit == 0 && mime != null && mime.startsWith("video/")) {
+			videoAttachment = new VideoAttachment(this, request);
+			videoAttachment.prepare(uri);
+			return;
+		}
 		// Decoding a photo can involve downloading it from a cloud provider.
 		new Thread(new Runnable() {
 			public void run() {
 				preparePhoto(request, uri, pngLimit);
 			}
 		}, "Volt photo picker").start();
+	}
+
+	void videoPrepared(int request, int status, byte[] video) {
+		videoAttachment = null;
+		nativeOnPhotoPicked(request, status, video, 0, 0);
+	}
+
+	public void playVideo(final String path) {
+		runOnUiThread(new Runnable() {
+			public void run() { VideoAttachment.play(VActivity.this, path); }
+		});
 	}
 
 	// Called from the native attachment worker.

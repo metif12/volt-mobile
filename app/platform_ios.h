@@ -62,6 +62,7 @@ static double volt_ios_safe_bottom(void) {
 
 // The upload limit; a larger PNG is offered as JPEG instead.
 #define VOLT_IOS_MAX_IMAGE (4 * 1024 * 1024)
+#include "video_ios.h"
 
 static int volt_ios_clipboard_has_image(void) {
 	// hasImages does not count as reading the clipboard, so it shows no
@@ -158,7 +159,7 @@ static int volt_ios_take_paste(void) {
 }
 
 // The photo provider owns the file until its completion block returns.
-// Read and resize there, then publish the finished PNG on the main queue.
+// Prepare the selected attachment, then publish the result on the main queue.
 struct VoltPhotoResult {
 	int request;
 	int status;
@@ -173,12 +174,15 @@ static int volt_ios_photo_next = 0;
 static int volt_ios_photo_request = 0;
 static void (*volt_ios_photo_cb)(void) = NULL;
 
-static NSData *volt_ios_wallpaper_png(NSURL *file, NSUInteger limit) {
+static NSData *volt_ios_prepare_photo(NSURL *file, NSUInteger limit, int *width, int *height) {
 	if (file == nil) return nil;
 	CGImageSourceRef source = CGImageSourceCreateWithURL((CFURLRef)file, NULL);
 	if (source == NULL) return nil;
 	NSData *data = nil;
-	for (NSNumber *side in @[@1024, @768, @512, @320]) {
+	BOOL wallpaper = limit > 0;
+	if (!wallpaper) limit = VOLT_IOS_MAX_IMAGE;
+	NSArray *sizes = wallpaper ? @[@1024, @768, @512, @320] : @[@2048, @1536, @1024, @768];
+	for (NSNumber *side in sizes) {
 		NSDictionary *options = @{
 			(NSString *)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
 			(NSString *)kCGImageSourceCreateThumbnailWithTransform: @YES,
@@ -186,27 +190,30 @@ static NSData *volt_ios_wallpaper_png(NSURL *file, NSUInteger limit) {
 		};
 		CGImageRef thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, (CFDictionaryRef)options);
 		if (thumbnail == NULL) break;
-		NSData *png = UIImagePNGRepresentation([UIImage imageWithCGImage:thumbnail]);
-		CFRelease(thumbnail);
-		if (png.length > 0 && png.length <= limit) {
-			data = png;
-			break;
+		UIImage *image = [UIImage imageWithCGImage:thumbnail];
+		NSData *encoded = wallpaper ? UIImagePNGRepresentation(image) : UIImageJPEGRepresentation(image, 0.85);
+		if (encoded.length > 0 && encoded.length <= limit) {
+			*width = (int)CGImageGetWidth(thumbnail);
+			*height = (int)CGImageGetHeight(thumbnail);
+			data = encoded;
 		}
+		CFRelease(thumbnail);
+		if (data != nil) break;
 	}
 	CFRelease(source);
 	return data;
 }
 
-static void volt_ios_finish_photo(int request, NSData *png, int status) {
+static void volt_ios_finish_photo(int request, NSData *data, int status, int width, int height) {
 	if (request != volt_ios_photo_request) return;
 	volt_ios_photo_request = 0;
 	free(volt_ios_photo_result.data);
-	volt_ios_photo_result = (struct VoltPhotoResult){.request = request, .status = status};
-	if (png.length > 0) {
-		volt_ios_photo_result.data = malloc(png.length);
+	volt_ios_photo_result = (struct VoltPhotoResult){.request = request, .status = status, .width = width, .height = height};
+	if (data.length > 0) {
+		volt_ios_photo_result.data = malloc(data.length);
 		if (volt_ios_photo_result.data != NULL) {
-			memcpy(volt_ios_photo_result.data, png.bytes, png.length);
-			volt_ios_photo_result.len = (int)png.length;
+			memcpy(volt_ios_photo_result.data, data.bytes, data.length);
+			volt_ios_photo_result.len = (int)data.length;
 		} else {
 			volt_ios_photo_result.status = 2;
 		}
@@ -214,34 +221,46 @@ static void volt_ios_finish_photo(int request, NSData *png, int status) {
 	if (volt_ios_photo_cb) volt_ios_photo_cb();
 }
 
-@interface VoltWallpaperPicker : NSObject <PHPickerViewControllerDelegate>
+@interface VoltMediaPicker : NSObject <PHPickerViewControllerDelegate>
 @property(nonatomic, assign) NSUInteger pngLimit;
 @end
 
-@implementation VoltWallpaperPicker
+@implementation VoltMediaPicker
 - (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results {
 	int request = volt_ios_photo_request;
 	NSUInteger limit = self.pngLimit;
 	[picker dismissViewControllerAnimated:YES completion:nil];
 	NSItemProvider *provider = results.firstObject.itemProvider;
 	if (provider == nil) {
-		volt_ios_finish_photo(request, nil, 0);
+		volt_ios_finish_photo(request, nil, 0, 0, 0);
+		return;
+	}
+	if (limit == 0 && [provider hasItemConformingToTypeIdentifier:@"public.movie"]) {
+		[provider loadFileRepresentationForTypeIdentifier:@"public.movie"
+			completionHandler:^(NSURL *file, NSError *error) {
+				volt_ios_prepare_video(error == nil ? file : nil, ^(NSData *data, int status) {
+					dispatch_async(dispatch_get_main_queue(), ^{
+						volt_ios_finish_photo(request, data, status, 0, 0);
+					});
+				});
+			}];
 		return;
 	}
 	[provider loadFileRepresentationForTypeIdentifier:@"public.image"
 		completionHandler:^(NSURL *file, NSError *error) {
 			@autoreleasepool {
-				NSData *png = error == nil ? volt_ios_wallpaper_png(file, limit) : nil;
+				int width = 0, height = 0;
+				NSData *data = error == nil ? volt_ios_prepare_photo(file, limit, &width, &height) : nil;
 				dispatch_async(dispatch_get_main_queue(), ^{
-					volt_ios_finish_photo(request, png, png == nil ? 2 : 0);
+					volt_ios_finish_photo(request, data, data == nil ? 2 : 0, width, height);
 				});
 			}
 		}];
 }
 @end
 
-static int volt_ios_pick_wallpaper(int limit, void (*cb)(void)) {
-	if (limit <= 0 || volt_ios_photo_request != 0) return 0;
+static int volt_ios_pick_photo(int limit, void (*cb)(void)) {
+	if (limit < 0 || volt_ios_photo_request != 0) return 0;
 	UIViewController *root = nil;
 	for (UIWindow *window in [UIApplication sharedApplication].windows) {
 		if (window.isKeyWindow) {
@@ -250,11 +269,13 @@ static int volt_ios_pick_wallpaper(int limit, void (*cb)(void)) {
 		}
 	}
 	if (root == nil || root.presentedViewController != nil) return 0;
-	static VoltWallpaperPicker *delegate;
-	if (delegate == nil) delegate = [[VoltWallpaperPicker alloc] init];
+	static VoltMediaPicker *delegate;
+	if (delegate == nil) delegate = [[VoltMediaPicker alloc] init];
 	delegate.pngLimit = (NSUInteger)limit;
 	PHPickerConfiguration *config = [[PHPickerConfiguration alloc] init];
-	config.filter = [PHPickerFilter imagesFilter];
+	config.filter = limit > 0 ? [PHPickerFilter imagesFilter] : [PHPickerFilter anyFilterMatchingSubfilters:
+		@[[PHPickerFilter imagesFilter], [PHPickerFilter videosFilter]]];
+	config.preferredAssetRepresentationMode = PHPickerConfigurationAssetRepresentationModeCurrent;
 	config.selectionLimit = 1;
 	PHPickerViewController *picker = [[PHPickerViewController alloc] initWithConfiguration:config];
 	[config release];

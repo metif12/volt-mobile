@@ -232,6 +232,20 @@ static int volt_android_take_photo(struct VoltPhotoResult *result) {
 	return result->request != 0;
 }
 
+static void volt_android_play_video(const char *path) {
+	jobject activity = NULL;
+	int attached = 0;
+	JNIEnv *env = volt_android_env(&activity, &attached);
+	if (env == NULL) return;
+	jclass cls = (*env)->GetObjectClass(env, activity);
+	jmethodID method = (*env)->GetMethodID(env, cls, "playVideo", "(Ljava/lang/String;)V");
+	jstring file = (*env)->NewStringUTF(env, path);
+	if (file != NULL && method != NULL) (*env)->CallVoidMethod(env, activity, method, file);
+	(*env)->DeleteLocalRef(env, file);
+	(*env)->DeleteLocalRef(env, cls);
+	volt_android_release_env(env, activity, attached);
+}
+
 static void volt_android_free_buffer(void *data) {
 	free(data);
 }

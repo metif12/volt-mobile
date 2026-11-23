@@ -487,10 +487,23 @@ fn image_viewer(image ImageViewer, b ui2.Rect, top f64) ui2.Element {
 	])
 }
 
-fn send_image_dialog(b ui2.Rect, bottom f64) ui2.Element {
+fn send_image_dialog(b ui2.Rect, bottom f64, video bool) ui2.Element {
 	width := math.min(300.0, b.width - 2 * pad)
-	height := 206.0
+	send_y := if video { 50.0 } else { 100.0 }
+	height := send_y + 106
 	button_w := width - 24
+	kind := if video { 'video' } else { 'image' }
+	mut options := [
+		label('Send ${kind}?', ui2.rect(12, 8, button_w, 36), centered(c_text, 17, true)),
+		ui2.button('send_normal_image', 'Send ${kind}', ui2.rect(12, send_y, button_w, 44),
+			box(c_input, 8), centered(c_text, 15, true)),
+		ui2.button('cancel_image', 'Cancel', ui2.rect(12, send_y + 50, button_w, 44),
+			box(c_panel, 8), centered(c_dim, 15, false)),
+	]
+	if !video {
+		options.insert(1, ui2.button('send_blurred_image', 'Send blurred', ui2.rect(12, 50, button_w, 44),
+			box(c_input, 8), centered(c_accent, 15, true)))
+	}
 	return ui2.view('send_image_dialog', b, ui2.BoxStyle{ transparent: true }, [
 		ui2.Element{
 			...ui2.button('cancel_image_backdrop', '', b, ui2.BoxStyle{ transparent: true },
@@ -498,15 +511,7 @@ fn send_image_dialog(b ui2.Rect, bottom f64) ui2.Element {
 			accessibility_role: 'presentation'
 		},
 		ui2.view('send_image_options', ui2.rect((b.width - width) / 2,
-			math.max(pad, (b.height - bottom - height) / 2), width, height), box(c_panel, 12), [
-			label('Send image?', ui2.rect(12, 8, button_w, 36), centered(c_text, 17, true)),
-			ui2.button('send_blurred_image', 'Send blurred', ui2.rect(12, 50, button_w, 44),
-				box(c_input, 8), centered(c_accent, 15, true)),
-			ui2.button('send_normal_image', 'Send image', ui2.rect(12, 100, button_w, 44),
-				box(c_input, 8), centered(c_text, 15, true)),
-			ui2.button('cancel_image', 'Cancel', ui2.rect(12, 150, button_w, 44),
-				box(c_panel, 8), centered(c_dim, 15, false)),
-		]),
+			math.max(pad, (b.height - bottom - height) / 2), width, height), box(c_panel, 12), options),
 	])
 }
 
@@ -640,7 +645,7 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 			image_w = math.min(image_w, inner_limit)
 			inner_w = math.max(inner_w, image_w)
 			body_h = image_h + if inline_status { image_status_h } else { 0.0 }
-		} else if m.file.is_voice_message() {
+		} else if m.file.is_voice_message() || m.file.is_video_message() {
 			inner_w = math.max(inner_w, 208.0)
 			body_h = voice_message_h + if inline_status { image_status_h } else { 0.0 }
 		} else {
@@ -837,8 +842,13 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 			content << send_status(a, m, ui2.rect(status_x, ty, status_w, image_status_h))
 			ty += image_status_h
 		}
-	} else if m.file.is_voice_message() {
-		content << voice_message_button(a, m, ui2.rect(bubble_pad_x, ty, w, voice_message_h))
+	} else if m.file.is_voice_message() || m.file.is_video_message() {
+		frame := ui2.rect(bubble_pad_x, ty, w, voice_message_h)
+		content << if m.file.is_video_message() {
+			video_attachment_button(mut a, m, frame)
+		} else {
+			voice_message_button(a, m, frame)
+		}
 		ty += voice_message_h
 		if inline_status {
 			content << send_status(a, m, ui2.rect(status_x, ty, status_w, image_status_h))
@@ -891,7 +901,13 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		box: box(panel_bg, 0)
 	}
 	bottom := a.bottom_inset
-	status := if a.media.jump_id > 0 { 'Finding message…' } else { a.status }
+	status := if a.media.jump_id > 0 {
+		'Finding message…'
+	} else if a.photo_pick.request != 0 && a.photo_pick.chat_id == a.chat.id {
+		'Preparing attachment…'
+	} else {
+		a.status
+	}
 	status_h := if status != '' { 28.0 } else { 0.0 }
 	reply_h := if a.reply_to_id > 0 { reply_quote_h + 2 * reply_gap } else { 0.0 }
 	list_y := top + header_h
@@ -1058,7 +1074,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	}
 	if photo {
 		picking := a.photo_pick.request != 0
-		bar << icon_button('pick_photo', 'Choose photo', 'photo', '+',
+		bar << icon_button('pick_photo', 'Choose photo or video', 'photo', '+',
 			ui2.rect(composer_pad, button_y, action_w, action_w), action_bg,
 			if picking { c_line } else { c_dim }, 20, !picking)
 	}

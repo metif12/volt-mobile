@@ -44,8 +44,13 @@ ui2 must be linked into `~/.vmodules/ui2`.
   showing one (`POST /api/chats/:id/files/:file/seen`), once per image.
 - Paste images with Cmd+V (Ctrl+V) in a chat, or with the **Image** button
   (**Paste** on Android) when the clipboard holds an image. The limit is 4 MB.
-- On Android, tap **Photos** beside the composer and select a photo to send
-  it to the open chat. Volt prepares it as a JPEG within the 4 MB limit.
+- On Android and iOS, use the composer picker to send a photo or video.
+  Volt compresses videos on the device to MP4 before encrypting them.
+  Clips can be up to two minutes and 128 MiB before compression, with a 4 MiB
+  limit on the resulting file. Download a video once to keep a local copy and
+  play it. In a private chat, downloading and saving the last participant’s
+  copy immediately removes the server copy.
+  Android packages the same WebAssembly encoder used by the web client.
 - On Android, tap **Call** in a direct message to start a voice call with
   another Android or web client. Volt asks for microphone permission on the
   first call. Tap an incoming call notification to open Volt and answer.
