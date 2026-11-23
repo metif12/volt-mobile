@@ -227,23 +227,6 @@ fn android_wrap(text string, style ui2.TextStyle, width f64) []string {
 	if width <= 0 {
 		return text.split('\n')
 	}
-	mut lines := []string{}
-	for paragraph in text.split('\n') {
-		mut line := ''
-		for word in paragraph.split(' ') {
-			if line == '' {
-				line = word
-				continue
-			}
-			candidate := line + ' ' + word
-			if android_measure(candidate, style) <= width {
-				line = candidate
-			} else {
-				lines << line
-				line = word
-			}
-		}
-		lines << line
-	}
-	return lines
+	runes := text.runes()
+	return composer_rows(runes, width, style).map(runes[it.start..it.end].string())
 }

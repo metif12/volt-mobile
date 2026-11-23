@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
+import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
@@ -350,7 +351,7 @@ final class VoltViews {
 			text.setGravity((align == 0 ? Gravity.LEFT : align == 1 ? Gravity.CENTER_HORIZONTAL : Gravity.RIGHT)
 				| (valign == 0 ? Gravity.TOP : valign == 1 ? Gravity.CENTER_VERTICAL : Gravity.BOTTOM));
 			if (text instanceof EditText) {
-				text.setHintTextColor(0xff808a9c);
+				text.setHintTextColor(0xff9298ac);
 				text.setHint(node.getString("hint"));
 			} else {
 				int lines = node.getInt("lines");
@@ -358,6 +359,16 @@ final class VoltViews {
 				text.setEllipsize(TextUtils.TruncateAt.END);
 				if (!TextUtils.equals(text.getText(), node.getString("text"))) text.setText(node.getString("text"));
 			}
+		}
+
+		if (view instanceof ImageView) {
+			ImageView image = (ImageView)view;
+			boolean icon = node.getString("path").startsWith("drawable:");
+			image.setImageTintList(icon ? ColorStateList.valueOf(rgb(node.getInt("color"), 1)) : null);
+			image.setImportantForAccessibility(icon ? View.IMPORTANT_FOR_ACCESSIBILITY_NO : ACCESSIBILITY_AUTO);
+			boolean rounded = node.getDouble("radius") > 0;
+			image.setBackground(rounded ? new JSONBackground(node) : null);
+			image.setClipToOutline(rounded);
 		}
 
 		boolean press = kind.equals("button") || kind.equals("switch_control") || node.getBoolean("press");
@@ -400,6 +411,12 @@ final class VoltViews {
 	private void setImage(ImageView view, String path) {
 		if (path.isEmpty() || path.equals(view.getTag())) return;
 		view.setTag(path);
+		if (path.startsWith("drawable:")) {
+			int id = activity.getResources().getIdentifier(path.substring("drawable:".length()),
+				"drawable", activity.getPackageName());
+			view.setImageResource(id);
+			return;
+		}
 		view.setImageDrawable(null);
 		Bitmap cached = images.get(path);
 		if (cached != null) {
@@ -598,6 +615,10 @@ final class VoltViews {
 			mask.setColor(0xffffffff);
 			mask.setCornerRadius(radius);
 			return mask;
+		}
+
+		@Override public void getOutline(Outline outline) {
+			outline.setRoundRect(getBounds(), radius);
 		}
 
 		@Override protected void onBoundsChange(Rect bounds) {

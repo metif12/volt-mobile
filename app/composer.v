@@ -5,8 +5,8 @@ import ui2
 
 const composer_text_inset = 8.0
 const composer_scroll_gutter = 12.0
-const composer_font_size = 16.0
-const composer_line_height = 20.0
+const composer_font_size = 15.0
+const composer_line_height = 22.0
 const composer_max_rows = 5
 
 struct ComposerLayout {
@@ -47,12 +47,19 @@ fn composer_rows(text []rune, width f64, text_style ui2.TextStyle) []ComposerRow
 fn wrap_composer_paragraph(mut rows []ComposerRow, text []rune, from int, to int, width f64, text_style ui2.TextStyle) {
 	mut row_start := from
 	for {
-		if volt_measure_text_width(text[row_start..to].string(), text_style) <= width {
-			rows << ComposerRow{row_start, to}
-			return
+		// Find the edge of this row without measuring the rest of a long paragraph.
+		mut probe := math.min(row_start + 32, to)
+		mut fitted := row_start
+		for volt_measure_text_width(text[row_start..probe].string(), text_style) <= width {
+			if probe == to {
+				rows << ComposerRow{row_start, to}
+				return
+			}
+			fitted = probe
+			probe = math.min(row_start + 2 * (probe - row_start), to)
 		}
-		mut low := row_start + 1
-		mut high := to
+		mut low := math.max(row_start + 1, fitted)
+		mut high := probe - 1
 		for low < high {
 			mid := (low + high + 1) / 2
 			if volt_measure_text_width(text[row_start..mid].string(), text_style) <= width {
@@ -84,8 +91,9 @@ fn wrap_composer_paragraph(mut rows []ComposerRow, text []rune, from int, to int
 	}
 }
 
-fn chat_composer(mut a App, placeholder string, width f64, available_height f64) (ui2.Element, f64) {
+fn chat_composer(mut a App, placeholder string, x f64, width f64, available_height f64) (ui2.Element, f64) {
 	text_style := style(c_text, composer_font_size, false)
+	background := ui2.BoxStyle{ transparent: true }
 	$if android {
 		value := volt_text('composer')
 		previous := a.composer_layout
@@ -99,19 +107,21 @@ fn chat_composer(mut a App, placeholder string, width f64, available_height f64)
 		height := math.max(composer_button_h, math.min(content_height, max_height))
 		a.composer_layout = ComposerLayout{ text: value, width: width, rows: rows, height: height }
 		return ui2.Element{
-			...ui2.text_area('composer', '', ui2.rect(10, composer_pad, width, height), field_box(), text_style)
-			placeholder: placeholder
+			...ui2.text_area('composer', '', ui2.rect(x, composer_pad, width, height), background,
+				text_style)
+			placeholder:  placeholder
+			padding_left: composer_text_inset
 		}, height
 	} $else $if macos && ui2_custom_rendering ? {
-		return multiline_composer(mut a, placeholder, width, available_height, text_style)
+		return multiline_composer(mut a, placeholder, x, width, available_height, text_style)
 	} $else {
-		return ui2.text_field_with_submit('composer', 'send', placeholder, '', ui2.rect(10,
-			composer_pad, width, composer_button_h), field_box(), text_style, ui2.keyboard_default), composer_button_h
+		return ui2.text_field_with_submit('composer', 'send', placeholder, '', ui2.rect(x,
+			composer_pad, width, composer_button_h), background, text_style, ui2.keyboard_default), composer_button_h
 	}
 }
 
 $if !android {
-	fn multiline_composer(mut a App, placeholder string, width f64, available_height f64, text_style ui2.TextStyle) (ui2.Element, f64) {
+	fn multiline_composer(mut a App, placeholder string, x f64, width f64, available_height f64, text_style ui2.TextStyle) (ui2.Element, f64) {
 		value := volt_text('composer')
 		previous := a.composer_layout
 		exact := volt_text_measurement_exact()
@@ -166,7 +176,8 @@ $if !android {
 		}
 		mut children := [
 			ui2.Element{
-				...ui2.text_area('composer', '', ui2.rect(0, 0, width, height), field_box(), text_style)
+				...ui2.text_area('composer', '', ui2.rect(0, 0, width, height),
+					ui2.BoxStyle{ transparent: true }, text_style)
 				padding_left:        composer_text_inset
 				accessibility_label: placeholder
 			},
@@ -180,15 +191,16 @@ $if !android {
 		if focused && ui2.text_area_selection_length('composer') == 0 {
 			row := rows[row_index]
 			prefix := value.runes()[row.start..math.min(caret, row.end)].string()
-			x := composer_text_inset + math.min(volt_measure_text_width(prefix, text_style), text_width - 1)
+			caret_x := composer_text_inset + math.min(volt_measure_text_width(prefix,
+				text_style), text_width - 1)
 			y := composer_text_inset + row_y - offset + 2
 			top := math.max(y, composer_text_inset)
 			bottom := math.min(y + composer_line_height - 4, height - composer_text_inset)
 			if bottom > top {
-				children << ui2.view('', ui2.rect(x, top, 2, bottom - top), box(c_text, 0), [])
+				children << ui2.view('', ui2.rect(caret_x, top, 2, bottom - top), box(c_text, 0), [])
 			}
 		}
-		return ui2.view('', ui2.rect(10, composer_pad, width, height), ui2.BoxStyle{
+		return ui2.view('', ui2.rect(x, composer_pad, width, height), ui2.BoxStyle{
 			transparent: true
 		}, children), height
 	}

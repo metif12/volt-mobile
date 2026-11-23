@@ -4,30 +4,29 @@ import math
 import time
 import ui2
 
-// Colors of volt.im's dark theme.
-const c_bg = u32(0x313338)
-const c_panel = u32(0x2b2d31)
-const c_nav = u32(0x1e1f22)
-const c_input = u32(0x383a40)
-const c_text = u32(0xececec)
-const c_dim = u32(0x949ba4)
-const c_accent = u32(0x05a7fc)
-const c_danger = u32(0xf23f42)
-const c_online = u32(0x23a55a)
-const c_line = u32(0x3f4147)
-const c_outgoing = u32(0x304558)
+// The dark chat palette in static/chat.css.
+const c_bg = u32(0x1c1e26)
+const c_panel = u32(0x16181f)
+const c_nav = u32(0x101218)
+const c_input = u32(0x262933)
+const c_text = u32(0xe4e6ef)
+const c_dim = u32(0x9298ac)
+const c_accent = u32(0x96a3ff)
+const c_accent_text = u32(0xc4ccff)
+const c_danger = u32(0xf48185)
+const c_online = u32(0x63c7a0)
+const c_line = u32(0x2b2e39)
+const c_outgoing = u32(0x2b3150)
 
-const header_h = 52.0
-const tabs_h = 44.0
-const row_h = 64.0
-const composer_button_h = 40.0
-const composer_pad = 8.0
+const header_h = 64.0
+const tabs_h = 48.0
+const row_h = 54.0
+const composer_button_h = 44.0
+const composer_pad = 5.0
 const pad = 16.0
-const line_h = 20.0
+const line_h = 23.0
 const text_size = 15.0
 const older_h = 48.0
-
-const username_colors = [u32(0x368ad1), 0x3fa91f, 0xff8700, 0x8e6bff, 0xd600ff, 0xff009f, 0xc7518b]
 
 fn style(color u32, size f64, bold bool) ui2.TextStyle {
 	return ui2.TextStyle{
@@ -57,11 +56,11 @@ fn box(bg u32, radius f64) ui2.BoxStyle {
 	}
 }
 
-fn field_box() ui2.BoxStyle {
+fn bordered_box(bg u32, radius f64, border u32) ui2.BoxStyle {
 	return ui2.BoxStyle{
-		bg:            c_input
-		radius:        8
-		border_color:  c_line
+		bg:            bg
+		radius:        radius
+		border_color:  border
 		border_left:   1
 		border_top:    1
 		border_right:  1
@@ -69,29 +68,42 @@ fn field_box() ui2.BoxStyle {
 	}
 }
 
+fn field_box() ui2.BoxStyle {
+	return bordered_box(c_input, 10, c_line)
+}
+
 fn primary_button(id string, title string, frame ui2.Rect, enabled bool) ui2.Element {
 	return ui2.Element{
-		...ui2.button(id, title, frame, box(if enabled { c_accent } else { c_input }, 8),
-			centered(if enabled { u32(0xffffff) } else { c_dim }, 16, true))
+		...ui2.button(id, title, frame, box(if enabled { c_accent } else { c_input }, 10),
+			centered(if enabled { c_nav } else { c_dim }, 15, true))
 		enabled: enabled
 	}
 }
 
 fn link_button(id string, title string, frame ui2.Rect, color u32) ui2.Element {
-	return ui2.button(id, title, frame, box(c_bg, 8), centered(color, 15, false))
+	return ui2.button(id, title, frame, ui2.BoxStyle{ transparent: true, radius: 8 },
+		centered(color, 15, false))
 }
 
-fn username_color(user string) u32 {
-	mut hash := u32(0)
-	for c in user {
-		hash = hash * 31 + u32(c)
+// The Android outlines use the same paths as the corresponding web controls.
+fn icon_button(id string, name string, icon string, fallback string, frame ui2.Rect, bg ui2.BoxStyle, color u32, size f64, enabled bool) ui2.Element {
+	$if android {
+		image := ui2.Element{
+			...ui2.image('', 'drawable:volt_${icon}', ui2.rect((frame.width - size) / 2,
+				(frame.height - size) / 2, size, size))
+			text_style: style(color, size, false)
+		}
+		return ui2.Element{
+			...ui2.button_view(id, frame, bg, [image])
+			accessibility_label: name
+			enabled:             enabled
+		}
 	}
-	return username_colors[hash % u32(username_colors.len)]
-}
-
-fn initial(name string) string {
-	runes := name.trim_left('#@ ').runes()
-	return if runes.len > 0 { runes[0].str().to_upper() } else { '?' }
+	return ui2.Element{
+		...ui2.button(id, fallback, frame, bg, centered(color, size, false))
+		accessibility_label: name
+		enabled:             enabled
+	}
 }
 
 fn relative_time(unix int) string {
@@ -100,7 +112,7 @@ fn relative_time(unix int) string {
 	}
 	diff := int(time.now().unix()) - unix
 	return if diff < 60 {
-		'now'
+		'just now'
 	} else if diff < 3600 {
 		'${diff / 60}m'
 	} else if diff < 86400 {
@@ -119,53 +131,67 @@ fn clock_time(unix i64) string {
 	return '${t.custom_format('MMM D')} ${t.hhmm()}'
 }
 
-// header draws the top bar with an optional button on each side.
-fn header(width f64, top f64, title string, left_id string, left_title string, right_id string, right_title string) ui2.Element {
+fn page_header(width f64, top f64, title string, subtitle string, navigation bool, can_call bool) ui2.Element {
+	y := top + (header_h - 44) / 2
+	title_x := if navigation { 58.0 } else { pad }
+	title_w := width - title_x - if can_call { 58.0 } else { pad }
+	title_y := if subtitle == '' { y + 10 } else { y + 2 }
+	action_bg := ui2.BoxStyle{ transparent: true, radius: 9 }
 	mut children := [
-		label(title, ui2.rect(90, top + 14, width - 180, 24), centered(c_text, 17, true)),
+		label(title, ui2.rect(title_x, title_y, title_w, 24), style(c_text, 16, true)),
+		ui2.view('', ui2.rect(0, top + header_h - 1, width, 1), box(c_line, 0), []),
 	]
-	if left_id != '' {
-		children << ui2.button(left_id, left_title, ui2.rect(4, top + 6, 86, 40), box(c_nav,
-			8), style(c_accent, 16, false))
+	if subtitle != '' {
+		children << label(subtitle, ui2.rect(title_x, y + 25, title_w, 16), style(c_dim, 11,
+			false))
 	}
-	if right_id != '' {
-		children << ui2.button(right_id, right_title, ui2.rect(width - 94, top + 6, 90,
-			40), box(c_nav, 8), centered(c_accent, 15, false))
+	if navigation {
+		children << icon_button('back', if subtitle == '' { 'Back' } else { 'Open conversations' },
+			if subtitle == '' { 'back' } else { 'menu' }, '‹', ui2.rect(8, y, 44, 44),
+			action_bg, c_dim, 20, true)
 	}
-	return ui2.view('header', ui2.rect(0, 0, width, top + header_h), box(c_nav, 0), children)
+	if can_call {
+		children << icon_button('call_start', 'Start voice call', 'call', 'Call',
+			ui2.rect(width - 52, y, 44, 44), action_bg, c_dim, 20, true)
+	}
+	return ui2.view('header', ui2.rect(0, 0, width, top + header_h), box(c_bg, 0), children)
 }
 
 // ── Login ─────────────────────────────────────────────────────────
 
 fn login_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
-	w := if b.width - 2 * pad > 420 { 420.0 } else { b.width - 2 * pad }
+	w := math.min(400.0, b.width - 2 * pad)
 	x := (b.width - w) / 2
-	mut y := top + if b.height > 640 { b.height * 0.16 } else { 40.0 }
-	mut out := []ui2.Element{}
-	out << label('Volt', ui2.rect(x, y, w, 48), centered(c_accent, 40, true))
-	y += 56
-	out << label('Sign in to your account', ui2.rect(x, y, w, 22), centered(c_dim, 15, false))
-	y += 44
-	out << ui2.text_field_with_submit('login_user', 'login_next', 'Username', '', ui2.rect(x,
-		y, w, 46), field_box(), style(c_text, 16, false), ui2.keyboard_default)
-	y += 58
-	out << ui2.with_secure_entry(ui2.text_field_with_submit('login_pass', 'login', 'Password',
-		'', ui2.rect(x, y, w, 46), field_box(), style(c_text, 16, false), ui2.keyboard_default))
-	y += 66
-	out << primary_button('login', if a.busy { 'Signing in…' } else { 'Sign in' }, ui2.rect(x,
-		y, w, 48), !a.busy)
-	y += 64
-	if a.status != '' {
-		lines := volt_wrap_text_to_width(a.status, style(c_danger, 14, false), w)
+	card_pad := 22.0
+	field_w := w - 2 * card_pad
+	button_text := if a.busy { 'Signing in…' } else { 'Sign in' }
+	mut form := [
+		label('Sign in', ui2.rect(card_pad, 18, field_w, 30), centered(c_text, 22, true)),
+		ui2.text_field_with_submit('login_user', 'login_next', 'Username', '', ui2.rect(card_pad,
+			64, field_w, 46), field_box(), style(c_text, 15, false), ui2.keyboard_default),
+		ui2.with_secure_entry(ui2.text_field_with_submit('login_pass', 'login', 'Password',
+			'', ui2.rect(card_pad, 122, field_w, 46), field_box(), style(c_text, 15, false),
+			ui2.keyboard_default)),
+		primary_button('login', button_text, ui2.rect(card_pad, 186, field_w, 46), !a.busy),
+	]
+	mut form_h := 254.0
+	if a.status != '' && a.status != button_text {
 		color := if a.busy { c_dim } else { c_danger }
-		for line in lines {
-			out << label(line, ui2.rect(x, y, w, 20), centered(color, 14, false))
-			y += 20
+		for line in volt_wrap_text_to_width(a.status, style(color, 13, false), field_w) {
+			form << label(line, ui2.rect(card_pad, form_h - 8, field_w, 18),
+				centered(color, 13, false))
+			form_h += 18
 		}
 	}
-	host := base_url.all_after('://')
-	out << label('Server: ${host}', ui2.rect(x, b.height - bottom_inset() - 36, w, 18),
-		centered(c_dim, 12, false))
+	available_h := b.height - top - a.bottom_inset
+	brand_h := if available_h >= form_h + 70 { 52.0 } else { 0.0 }
+	y := top + math.max(8.0, (available_h - form_h - brand_h) / 2)
+	mut out := []ui2.Element{}
+	if brand_h > 0 {
+		out << label('Volt', ui2.rect(x, y, w, 32), centered(c_accent, 20, true))
+	}
+	out << ui2.view('login_card', ui2.rect(x, y + brand_h, w, form_h),
+		bordered_box(c_panel, 16, c_line), form)
 	return out
 }
 
@@ -202,29 +228,36 @@ fn unlock_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 
 // ── Home: conversations and servers ───────────────────────────────
 
-fn avatar(name string, x f64, y f64, size f64, square bool) ui2.Element {
-	return ui2.view('', ui2.rect(x, y, size, size), box(username_color(name), if square {
-		12
-	} else {
-		size / 2
-	}), [
-		label(initial(name), ui2.rect(0, 0, size, size), ui2.TextStyle{
-			color:  0xffffff
-			size:   size * 0.45
-			bold:   true
-			align:  .center
-			valign: .middle
-		}),
+const avatar_backgrounds = [c_input, u32(0x283b3b), 0x3c3146, 0x40372e]
+const avatar_foregrounds = [c_accent, u32(0x91cfbe), 0xd5a7ec, 0xe3bc8b]
+
+fn avatar_tone(name string) int {
+	mut codepoints := 0
+	for character in name.runes() {
+		codepoints += int(character)
+	}
+	return codepoints % avatar_backgrounds.len
+}
+
+fn avatar(name string, x f64, y f64, size f64, server bool) ui2.Element {
+	runes := name.trim_string_left('tg ').trim_left('#@ ').runes()
+	letters := if runes.len > 2 { runes[..2] } else { runes }
+	initials := if letters.len > 0 { letters.string().to_upper() } else { '?' }
+	tone := if server { 0 } else { avatar_tone(name) }
+	bg := if server { bordered_box(c_input, 12, c_line) } else { box(avatar_backgrounds[tone], 10) }
+	return ui2.view('', ui2.rect(x, y, size, size), bg, [
+		label(initials, ui2.rect(0, 0, size, size), centered(avatar_foregrounds[tone],
+			size * 0.34, true)),
 	])
 }
 
 fn badge(count int, right f64, y f64) ui2.Element {
 	text := if count > 99 { '99+' } else { count.str() }
-	w := if text.len > 1 { 14.0 + 8 * text.len } else { 22.0 }
-	return ui2.view('', ui2.rect(right - w, y, w, 22), box(c_danger, 11), [
-		label(text, ui2.rect(0, 0, w, 22), ui2.TextStyle{
+	w := 12.0 + 6 * text.len
+	return ui2.view('', ui2.rect(right - w, y, w, 18), box(0x6574dc, 6), [
+		label(text, ui2.rect(0, 0, w, 18), ui2.TextStyle{
 			color:  0xffffff
-			size:   12
+			size:   10
 			bold:   true
 			align:  .center
 			valign: .middle
@@ -233,30 +266,41 @@ fn badge(count int, right f64, y f64) ui2.Element {
 }
 
 fn list_row(id string, y f64, width f64, title string, subtitle string, subtitle_color u32, unread int, square bool, online bool) ui2.Element {
+	title_x := 52.0
+	title_w := width - title_x - if unread > 0 { 44.0 } else { 12.0 }
+	title_y := if subtitle == '' { 0.0 } else { 6.0 }
+	title_h := if subtitle == '' { row_h } else { 24.0 }
 	mut children := [
-		avatar(title, pad, 12, 40, square),
-		label(title, ui2.rect(pad + 52, 12, width - pad - 52 - 60, 22), style(c_text, 16,
-			unread > 0)),
-		label(subtitle, ui2.rect(pad + 52, 35, width - pad - 52 - 60, 18), style(subtitle_color,
-			13, false)),
-		ui2.view('', ui2.rect(pad + 52, row_h - 1, width - pad - 52, 1), box(c_line, 0),
-			[]),
+		label(title, ui2.rect(title_x, title_y, title_w, title_h), style(if unread > 0 {
+			c_accent_text
+		} else {
+			c_text
+		}, 14, true)),
 	]
+	if subtitle != '' {
+		children << label(subtitle, ui2.rect(title_x, 28, title_w, 18), style(subtitle_color,
+			12, false))
+	}
+	if id.starts_with('channel:') {
+		children << label('#', ui2.rect(10, 0, 32, row_h), centered(c_dim, 20, false))
+	} else {
+		children << avatar(title, 10, 11, 32, square)
+	}
 	if online {
-		children << ui2.view('', ui2.rect(pad + 29, 41, 13, 13), ui2.BoxStyle{
-			bg:            c_online
-			radius:        6.5
-			border_color:  c_bg
-			border_left:   2
-			border_top:    2
-			border_right:  2
-			border_bottom: 2
-		}, [])
+		children << ui2.view('', ui2.rect(33, 34, 10, 10), bordered_box(c_online, 5,
+			if unread > 0 { c_outgoing } else { c_panel }), [])
 	}
 	if unread > 0 {
-		children << badge(unread, width - pad, 21)
+		children << badge(unread, width - 10, (row_h - 18) / 2)
 	}
-	return ui2.button_view(id, ui2.rect(0, y, width, row_h), box(c_bg, 0), children)
+	return ui2.Element{
+		...ui2.button_view(id, ui2.rect(pad / 2, y, width, row_h), box(if unread > 0 {
+			c_outgoing
+		} else {
+			c_panel
+		}, 9), children)
+		accessibility_label: if unread > 0 { '${title}, ${unread} unread' } else { title }
+	}
 }
 
 fn empty_note(text string, y f64, width f64) ui2.Element {
@@ -265,33 +309,35 @@ fn empty_note(text string, y f64, width f64) ui2.Element {
 
 fn home_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 	mut out := []ui2.Element{}
-	out << header(b.width, top, 'Volt', '', '', 'settings', 'Settings')
+	out << page_header(b.width, top, 'Volt', '', false, false)
 	tabs_y := top + header_h
 	half := (b.width - 2 * pad - 4) / 2
-	out << ui2.view('tabs', ui2.rect(0, tabs_y, b.width, tabs_h), box(c_nav, 0), [
-		ui2.button('tab:direct', 'Direct', ui2.rect(pad, 4, half, 34), box(if a.tab == .direct {
-			c_input
+	out << ui2.view('tabs', ui2.rect(0, tabs_y, b.width, tabs_h), box(c_panel, 0), [
+		ui2.button('tab:direct', 'Direct messages', ui2.rect(pad, 6, half, 40), box(if a.tab == .direct {
+			c_outgoing
 		} else {
-			c_nav
-		}, 8), centered(if a.tab == .direct { c_text } else { c_dim }, 15, true)),
-		ui2.button('tab:servers', 'Servers', ui2.rect(pad + half + 4, 4, half, 34), box(if a.tab == .servers {
-			c_input
+			c_panel
+		}, 8), centered(if a.tab == .direct { c_accent_text } else { c_dim }, 14, true)),
+		ui2.button('tab:servers', 'Servers', ui2.rect(pad + half + 4, 6, half, 40), box(if a.tab == .servers {
+			c_outgoing
 		} else {
-			c_nav
-		}, 8), centered(if a.tab == .servers { c_text } else { c_dim }, 15, true)),
+			c_panel
+		}, 8), centered(if a.tab == .servers { c_accent_text } else { c_dim }, 14, true)),
 	])
 	list_y := tabs_y + tabs_h
+	profile_h := 62.0
 	mut status_h := 0.0
 	if a.status != '' && !a.busy {
 		status_h = 52
 	}
-	list_h := b.height - list_y - a.bottom_inset - status_h
+	list_h := math.max(0.0, b.height - list_y - a.bottom_inset - status_h - profile_h)
+	row_w := b.width - pad
 	id, count, row_y := if a.tab == .direct {
-		'list_direct', a.dms.len, 0.0
+		'list_direct', a.dms.len, 8.0
 	} else if a.server.id == 0 {
-		'list_servers', a.servers.len, 0.0
+		'list_servers', a.servers.len, 8.0
 	} else {
-		'list_channels_${a.server.id}', a.channels.len, 48.0
+		'list_channels_${a.server.id}', a.channels.len, 76.0
 	}
 	mut rows := []ui2.Element{}
 	mut first_row := 0
@@ -307,14 +353,17 @@ fn home_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 	if a.tab == .direct {
 		for i in first_row .. end {
 			chat := a.dms[i]
+			last_active := relative_time(chat.last_msg_time)
 			subtitle := if chat.is_partner_online {
 				'online'
-			} else if chat.last_msg_time > 0 {
-				'active ${relative_time(chat.last_msg_time)} ago'
+			} else if last_active == 'just now' {
+				'active just now'
+			} else if last_active != '' {
+				'active ${last_active} ago'
 			} else {
 				''
 			}
-			rows << list_row('chat:${chat.id}', row_h * i, b.width, chat.name, subtitle, if chat.is_partner_online {
+			rows << list_row('chat:${chat.id}', row_y + row_h * i, row_w, chat.name, subtitle, if chat.is_partner_online {
 				c_online
 			} else {
 				c_dim
@@ -332,7 +381,7 @@ fn home_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 			} else {
 				'Server'
 			}
-			rows << list_row('server:${server.id}', row_h * i, b.width, server.name, subtitle, c_dim,
+			rows << list_row('server:${server.id}', row_y + row_h * i, row_w, server.name, subtitle, c_dim,
 				server.nr_unread, true, false)
 		}
 		if a.servers.len == 0 {
@@ -340,28 +389,20 @@ fn home_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 				32, b.width)
 		}
 	} else {
-		rows << ui2.button_view('servers_back', ui2.rect(0, 0, b.width, 48), box(c_panel, 0), [
-			label('‹  All servers', ui2.rect(pad, 14, 120, 20), style(c_accent, 15, false)),
-			label(a.server.name, ui2.rect(140, 14, b.width - 140 - pad, 20), ui2.TextStyle{
-				color: c_text
-				size:  15
-				bold:  true
-				align: .right
-			}),
-		])
+		rows << icon_button('servers_back', 'All servers', 'back', '‹', ui2.rect(8, 4, 44, 44),
+			ui2.BoxStyle{ transparent: true, radius: 9 }, c_dim, 20, true)
+		rows << label(a.server.name, ui2.rect(56, 4, b.width - 56 - pad, 44), style(c_text, 16, true))
+		rows << label('CHANNELS', ui2.rect(pad, 53, row_w, 18), style(c_dim, 11, true))
 		for i in first_row .. end {
 			chat := a.channels[i]
-			rows << list_row('channel:${chat.id}', row_y + row_h * i, b.width, '# ${chat.name}', if chat.nr_unread > 0 {
-				'${chat.nr_unread} new'
-			} else {
-				''
-			}, c_dim, chat.nr_unread, true, false)
+			rows << list_row('channel:${chat.id}', row_y + row_h * i, row_w, chat.name, '', c_dim,
+				chat.nr_unread, true, false)
 		}
 		if a.channels.len == 0 {
 			rows << empty_note('Loading channels…', row_y + 24, b.width)
 		}
 	}
-	out << ui2.scroll(id, ui2.rect(0, list_y, b.width, list_h), c_bg, rows)
+	out << ui2.scroll(id, ui2.rect(0, list_y, b.width, list_h), c_panel, rows)
 	if status_h > 0 {
 		sy := list_y + list_h
 		out << ui2.view('status', ui2.rect(0, sy, b.width, status_h), box(c_panel, 0), [
@@ -374,6 +415,15 @@ fn home_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 				8), centered(c_text, 14, true)),
 		])
 	}
+	profile_y := list_y + list_h + status_h
+	out << ui2.view('profile', ui2.rect(0, profile_y, b.width, profile_h + a.bottom_inset),
+		box(c_panel, 0), [
+			ui2.view('', ui2.rect(0, 0, b.width, 1), box(c_line, 0), []),
+			avatar(a.username, pad, 14, 34, false),
+			label(a.username, ui2.rect(60, 0, b.width - 128, profile_h), style(c_text, 14, true)),
+			icon_button('settings', 'Settings', 'settings', '⚙', ui2.rect(b.width - 56, 9, 44, 44),
+				box(c_input, 10), c_dim, 20, true),
+		])
 	return out
 }
 
@@ -438,7 +488,7 @@ fn send_image_dialog(b ui2.Rect, bottom f64) ui2.Element {
 }
 
 struct MsgRow {
-	y             f64 // Where the body starts, below a group's name line.
+	y             f64
 	end           f64
 	starts_group  bool
 	right_aligned bool
@@ -457,17 +507,22 @@ mut:
 	rows          []MsgRow
 }
 
-const msg_x = 64.0
-// Room at the end of the user's own messages for the clock or checks.
-const status_w = 26.0
-const outgoing_pad = 8.0
+const msg_margin = 12.0
+const msg_avatar_size = 30.0
+const msg_x = msg_margin + msg_avatar_size + 8
+const status_w = 20.0
+const bubble_pad_x = 12.0
+const bubble_pad_y = 7.0
+const message_meta_h = 20.0
+const image_status_h = 16.0
 
 fn transcript_width() f64 {
-	return volt_bounds().width - msg_x - pad
+	return math.min(560.0, volt_bounds().width - msg_x - msg_margin)
 }
 
 fn same_group(prev MsgItem, m MsgItem) bool {
-	return prev.user_id == m.user_id && prev.user == m.user && m.time - prev.time < 600
+	return prev.user_id == m.user_id && prev.user == m.user && m.time >= prev.time
+		&& m.time - prev.time < 600
 }
 
 // Keep the unchanged prefix when messages are appended or confirmed.
@@ -485,63 +540,68 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 		layout.exact = exact
 		layout.messages_left = messages_left
 	}
-	mut y := if layout.rows.len == 0 { 8.0 } else { layout.rows.last().end }
+	mut y := if layout.rows.len == 0 { 10.0 } else { layout.rows.last().end }
 	for i in layout.rows.len .. msgs.len {
 		m := msgs[i]
 		starts_group := i == 0 || !same_group(msgs[i - 1], m)
-		if starts_group && i > 0 {
-			y += 14
+		if i > 0 {
+			y += if starts_group { 10.0 } else { 3.0 }
 		}
-		y += if starts_group { 22.0 } else { 2.0 }
-		body_width := if m.id > 0 { width - reply_action_w - reaction_action_w } else { width }
+		action_space := if m.id > 0 { reply_action_w + reaction_action_w } else { 0.0 }
+		inner_limit := math.max(1.0, width - action_space - 2 * bubble_pad_x)
 		own := m.state != .received
 		right_aligned := own && !messages_left
+		inline_status := own && !starts_group
+		meta_space := if starts_group { message_meta_h } else { 0.0 }
 		quote_space := if m.reply_to_id > 0 { reply_quote_h + reply_gap } else { 0.0 }
-		reactions := reaction_frames(m.reactions, width, right_aligned)
-		reaction_space := if reactions.len > 0 { reactions.last().y + reaction_chip_h } else { 0.0 }
-		if m.file.shows_inline() {
-			image_width := if right_aligned { body_width - status_w } else { width }
-			mut w, mut h := image_display_size(m.file.width, m.file.height, image_width)
-			if m.file.blurred {
-				w = math.max(w, math.min(image_width, 122.0))
-				h = math.max(h, 44.0)
-			}
-			end := y + h + 4 + quote_space + reaction_space
-			layout.rows << MsgRow{
-				y:             y
-				end:           end
-				starts_group:  starts_group
-				right_aligned: right_aligned
-				body_w:        if right_aligned { w + status_w } else { body_width }
-				image_w:       w
-				image_h:       h
-				reactions:     reactions
-			}
-			y = end
-			continue
+		mut inner_w := if starts_group {
+			message_name_width(m) + message_time_width(m) + 8 + if own { status_w } else { 0.0 }
+		} else {
+			0.0
 		}
-		horizontal_padding := if right_aligned { 2 * outgoing_pad } else { 0.0 }
-		non_text_width := horizontal_padding + if own { status_w } else { 0.0 }
-		text_style := message_text_style(m, c_text)
-		lines := volt_wrap_text_to_width(m.text, text_style, body_width - non_text_width)
-		mut fitted_width := body_width
-		if right_aligned {
+		if quote_space > 0 {
+			inner_w = math.max(inner_w, 210.0)
+		}
+		reactions := reaction_frames(m.reactions, inner_limit)
+		for frame in reactions {
+			inner_w = math.max(inner_w, frame.x + frame.width)
+		}
+		reaction_space := if reactions.len > 0 { reactions.last().y + reaction_chip_h } else { 0.0 }
+		mut lines := []string{}
+		mut image_w := 0.0
+		mut image_h := 0.0
+		mut body_h := 0.0
+		if m.file.shows_inline() {
+			image_w, image_h = image_display_size(m.file.width, m.file.height, inner_limit)
+			if m.file.blurred {
+				image_w = math.max(image_w, math.min(inner_limit, 122.0))
+				image_h = math.max(image_h, 44.0)
+			}
+			image_w = math.min(image_w, inner_limit)
+			inner_w = math.max(inner_w, image_w)
+			body_h = image_h + if inline_status { image_status_h } else { 0.0 }
+		} else {
+			status_space := if inline_status { status_w } else { 0.0 }
+			text_style := style(c_text, text_size, false)
+			lines = volt_wrap_text_to_width(m.text, text_style, math.max(1.0, inner_limit -
+				status_space - 2))
 			mut line_width := 0.0
 			for line in lines {
 				line_width = math.max(line_width, volt_measure_text_width(line, text_style))
 			}
-			fitted_width = math.min(body_width, math.ceil(line_width) + non_text_width + 2)
+			inner_w = math.max(inner_w, math.ceil(line_width) + status_space + 2)
+			body_h = line_h * math.max(1.0, f64(lines.len))
 		}
-		body_line_h := if m.reply_to_id > 0 { reply_line_h } else { line_h }
-		end := y + body_line_h * f64(if lines.len > 0 { lines.len } else { 1 }) + quote_space +
-			reaction_space
+		end := y + 2 * bubble_pad_y + meta_space + quote_space + body_h + reaction_space
 		layout.rows << MsgRow{
 			y:             y
 			end:           end
 			starts_group:  starts_group
 			right_aligned: right_aligned
-			body_w:        fitted_width
+			body_w:        math.min(inner_limit, inner_w) + 2 * bubble_pad_x
 			lines:         lines
+			image_w:       image_w
+			image_h:       image_h
 			reactions:     reactions
 		}
 		y = end
@@ -565,7 +625,7 @@ fn transcript_range(rows []MsgRow, scroll f64, height f64) (int, int) {
 		}
 	}
 	mut end := lo
-	for end < rows.len && rows[end].y - 22 < bottom {
+	for end < rows.len && rows[end].y < bottom {
 		end++
 	}
 	return lo, end
@@ -589,9 +649,10 @@ fn image_message(mut a App, m MsgItem, frame ui2.Rect) ui2.Element {
 		if m.file.ephemeral && !st.acked && a.screen == .chat && a.chat.id == m.chat_id {
 			ack_image(mut a, m.chat_id, m.file.id)
 		}
-		thumbnail := ui2.button_view('image:${m.id}', frame, ui2.BoxStyle{ transparent: true }, [
+		thumbnail := ui2.button_view('image:${m.id}', frame, box(c_panel, 8), [
 			ui2.Element{
 				...ui2.image('', st.path, ui2.rect(0, 0, frame.width, frame.height))
+				box:                 box(c_panel, 8)
 				accessibility_label: m.file.name
 			},
 		])
@@ -622,45 +683,124 @@ fn image_message(mut a App, m MsgItem, frame ui2.Rect) ui2.Element {
 // while sending, one check once the server has it, two once another member
 // read it, a red ! when it failed.
 fn send_status(a &App, m MsgItem, frame ui2.Rect) ui2.Element {
-	text, color := match m.state {
-		.pending { '◷', c_dim }
-		.failed { '!', c_danger }
+	text, color, name := match m.state {
+		.pending { '◷', c_dim, 'Sending' }
+		.failed { '!', c_danger, 'Send failed' }
 		else {
-			if m.id > 0 && m.id <= a.read_up_to { '✓✓', c_accent } else { '✓', c_dim }
+			if m.id > 0 && m.id <= a.read_up_to {
+				'✓✓', c_accent, 'Read'
+			} else {
+				'✓', c_dim, 'Sent'
+			}
 		}
 	}
-	return label(text, frame, ui2.TextStyle{
-		color: color
-		size:  13
-		bold:  m.state == .failed
-		align: .right
-	})
+	return ui2.Element{
+		...label(text, frame, ui2.TextStyle{ color: color, size: 11, align: .right })
+		accessibility_label: name
+	}
+}
+
+fn message_name(m MsgItem) string {
+	return m.user.trim_string_left('tg ')
+}
+
+fn message_name_width(m MsgItem) f64 {
+	return math.ceil(volt_measure_text_width(message_name(m), style(c_text, 13, true)))
+}
+
+fn message_time_width(m MsgItem) f64 {
+	return math.ceil(volt_measure_text_width(clock_time(m.time), style(c_dim, 10, false)))
+}
+
+fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, show_image bool) ui2.Element {
+	own := m.state != .received
+	w := row.body_w - 2 * bubble_pad_x
+	status_x := bubble_pad_x + w - status_w
+	mut ty := bubble_pad_y
+	mut content := []ui2.Element{}
+	if row.starts_group {
+		time_w := math.min(message_time_width(m) + 2, w / 2)
+		name_w := math.max(0.0, math.min(message_name_width(m) + 2,
+			w - time_w - 8 - if own { status_w } else { 0.0 }))
+		content << label(message_name(m), ui2.rect(bubble_pad_x, ty, name_w, 18),
+			style(avatar_foregrounds[avatar_tone(m.user)], 13, true))
+		content << label(clock_time(m.time), ui2.rect(bubble_pad_x + name_w + 6, ty, time_w, 18),
+			style(c_dim, 10, false))
+		if own {
+			content << send_status(a, m, ui2.rect(status_x, ty, status_w, 18))
+		}
+		ty += message_meta_h
+	}
+	if m.reply_to_id > 0 {
+		content << reply_quote('quote', reply_source(a, m.reply_to_id), bubble_pad_x, ty, w)
+		ty += reply_quote_h + reply_gap
+	}
+	inline_status := own && !row.starts_group
+	if row.image_h > 0 {
+		if show_image {
+			content << image_message(mut a, m, ui2.rect(bubble_pad_x, ty, row.image_w, row.image_h))
+		}
+		ty += row.image_h
+		if inline_status {
+			content << send_status(a, m, ui2.rect(status_x, ty, status_w, image_status_h))
+			ty += image_status_h
+		}
+	} else {
+		text_w := w - if inline_status { status_w } else { 0.0 }
+		text_color := if m.state == .failed { c_dim } else { c_text }
+		for i, line in row.lines {
+			if line != '' {
+				content << label(line, ui2.rect(bubble_pad_x, ty + line_h * i, text_w, line_h),
+					style(text_color, text_size, false))
+			}
+		}
+		ty += line_h * math.max(1.0, f64(row.lines.len))
+		if inline_status {
+			content << send_status(a, m, ui2.rect(status_x, ty - line_h, status_w, line_h))
+		}
+	}
+	for i, frame in row.reactions {
+		content << reaction_chip(m, m.reactions[i], a.user_id,
+			ui2.rect(bubble_pad_x + frame.x, ty + frame.y, frame.width, frame.height))
+	}
+	frame := ui2.rect(x, y, row.body_w, row.end - row.y)
+	bg := box(if own { c_outgoing } else { c_input }, 12)
+	if m.state == .failed {
+		return ui2.Element{
+			...ui2.button_view('resend:${m.client_id}', frame, bg, content)
+			accessibility_label: 'Retry sending ${m.text}'
+		}
+	}
+	return ui2.view('bubble:${key}', frame, bg, content)
 }
 
 fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	mut out := []ui2.Element{}
 	title := if a.chat.server_id > 0 { '# ${a.chat.name}' } else { a.chat.name }
-	$if android {
-		out << header(b.width, top, title, 'back', '‹ Back', if a.chat.can_call {
-			'call_start'
-		} else {
-			''
-		}, 'Call')
-	} $else {
-		out << header(b.width, top, title, 'back', '‹ Back', '', '')
+	subtitle := if a.chat.bridged {
+		'Bridged chat'
+	} else if !a.chat.private {
+		'Text channel'
+	} else {
+		'End-to-end encrypted'
 	}
+	can_call := $if android { a.chat.can_call } $else { false }
+	out << page_header(b.width, top, title, subtitle, true, can_call)
 	bottom := a.bottom_inset
 	status_h := if a.status != '' { 28.0 } else { 0.0 }
 	reply_h := if a.reply_to_id > 0 { reply_quote_h + 2 * reply_gap } else { 0.0 }
 	list_y := top + header_h
-	send_w := 72.0
-	// Touch screens have no Cmd+V: offer the clipboard's image as a button.
-	paste_w := if clipboard_image(mut a) { 64.0 } else { 0.0 }
-	photo_w := if platform_has_photo_picker() { 70.0 } else { 0.0 }
-	field_w := b.width - 10 - send_w - 14 - paste_w - photo_w
-	available_h := b.height - list_y - bottom - status_h - reply_h
+	bar_w := b.width - 2 * pad
+	photo := platform_has_photo_picker()
+	paste := clipboard_image(mut a)
+	action_w := composer_button_h
+	field_x := composer_pad + (if photo { action_w } else { 0.0 }) +
+		(if paste { action_w } else { 0.0 })
+	field_w := bar_w - field_x - action_w - composer_pad
+	available_h := b.height - list_y - bottom - status_h - reply_h - 20
 	previous_field_h := a.composer_layout.height
-	field, field_h := chat_composer(mut a, 'Message ${title}', field_w, available_h - 2 * composer_pad)
+	field, field_h := chat_composer(mut a, 'Message ${title}', field_x, field_w,
+		available_h - 2 * composer_pad)
 	composer_h := field_h + 2 * composer_pad
 	list_h := math.max(0.0, available_h - composer_h)
 	width := transcript_width()
@@ -705,7 +845,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		scroll = math.clamp(scroll, 0.0, math.max(0.0, content_h + offset - list_h))
 		first_row, end = transcript_range(a.transcript_layout.rows, scroll - offset, list_h)
 		// Keep the same full scroll range when only the visible rows are mounted.
-		children << scroll_extent(content_h + offset - 12)
+		children << scroll_extent(content_h + offset)
 	}
 	if a.has_more && first_row == 0 {
 		children << ui2.button('older', if a.loading_older {
@@ -715,122 +855,35 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		}, ui2.rect(pad, 8, b.width - 2 * pad, 36), box(c_panel, 8), centered(c_accent,
 			14, false))
 	}
+	transcript_inset := (b.width - width - msg_x - msg_margin) / 2
+	left_edge := transcript_inset + msg_x
+	right_edge := b.width - transcript_inset - msg_x
+	avatar_left := transcript_inset + msg_margin
+	avatar_right := b.width - avatar_left - msg_avatar_size
 	for i in first_row .. end {
 		m := a.msgs[i]
 		row := a.transcript_layout.rows[i]
 		y := row.y + offset
-		mut ty := y
-		right_edge := b.width - msg_x
-		body_x := if row.right_aligned { right_edge - row.body_w } else { msg_x }
-		reply_x := if row.right_aligned { body_x - reply_action_w } else { body_x + row.body_w }
-		reaction_x := if row.right_aligned {
-			reply_x - reaction_action_w
-		} else {
-			reply_x + reply_action_w
-		}
-		body_line_h := if m.reply_to_id > 0 { reply_line_h } else { line_h }
+		x := if row.right_aligned { right_edge - row.body_w } else { left_edge }
 		if row.starts_group {
-			top_y := y - 22
-			avatar_x := if row.right_aligned { b.width - pad - 36 } else { pad }
-			children << avatar(m.user, avatar_x, top_y + 2, 36, false)
-			name_style := style(username_color(m.user), 15, true)
-			timestamp := clock_time(m.time)
-			if row.right_aligned {
-				time_style := style(c_dim, 12, false)
-				time_w := volt_measure_text_width(timestamp, time_style) + 4
-				time_x := right_edge - time_w
-				name_w := math.min(volt_measure_text_width(m.user, name_style) + 4, width - time_w - 6)
-				children << label(m.user, ui2.rect(time_x - name_w - 6, top_y, name_w, 20),
-					name_style)
-				children << label(timestamp, ui2.rect(time_x, top_y + 2, time_w, 18), time_style)
-			} else {
-				$if android {
-					time_style := ui2.TextStyle{
-						color: c_dim
-						size:  12
-						align: .right
-					}
-					time_w := volt_measure_text_width(timestamp, time_style) + 4
-					time_x := msg_x + width - time_w
-					children << label(m.user, ui2.rect(msg_x, top_y, width - time_w - 6, 20), name_style)
-					children << label(timestamp, ui2.rect(time_x, top_y + 2, time_w, 18), time_style)
-				} $else {
-					name_w := volt_measure_text_width(m.user, name_style) + 4
-					children << label(m.user, ui2.rect(msg_x, top_y, name_w, 20), name_style)
-					children << label(timestamp, ui2.rect(msg_x + name_w + 6, top_y + 2, 120, 18), style(c_dim, 12, false))
-				}
-			}
+			avatar_x := if row.right_aligned { avatar_right } else { avatar_left }
+			children << avatar(m.user, avatar_x, y, msg_avatar_size, false)
 		}
-		mut body_end := row.end + offset
-		if row.reactions.len > 0 {
-			body_end -= row.reactions.last().y + reaction_chip_h
-			chips_x := if row.right_aligned { right_edge - width } else { msg_x }
-			for j, frame in row.reactions {
-				children << reaction_chip(m, m.reactions[j], a.user_id,
-					ui2.rect(chips_x + frame.x, body_end + frame.y, frame.width, frame.height))
-			}
+		show_image := $if android {
+			a.image_viewer.path == '' && y + row.end - row.y > scroll - 24 && y < scroll + list_h + 24
+		} $else {
+			true
 		}
-		if m.reply_to_id > 0 {
-			key := if m.id > 0 { m.id.str() } else { m.client_id }
-			quote_w := math.min(reply_quote_max_w, width)
-			quote_x := if row.right_aligned { right_edge - quote_w } else { msg_x }
-			children << reply_quote('quote:${key}', reply_source(a, m.reply_to_id), quote_x,
-				body_end - reply_quote_h, quote_w)
-		}
-		if row.image_h > 0 {
-			$if android {
-				// Keep previews near the viewport so a native scroll can move
-				// a short distance before rebuilding without showing gaps.
-				if a.image_viewer.path != '' || y + row.image_h <= scroll - 24 || y >= scroll + list_h + 24 {
-					continue
-				}
-			}
-			children << image_message(mut a, m, ui2.rect(body_x, ty, row.image_w, row.image_h))
-			if m.id > 0 {
-				children << reply_action(m.id, reply_x, y, !row.right_aligned && row.image_w > row.body_w)
-				children << reaction_action(m.id, reaction_x, y, !row.right_aligned && row.image_w > row.body_w + reply_action_w)
-			}
-			if m.state != .received {
-				status_x := body_x + row.image_w + if row.right_aligned { 0.0 } else { 4.0 }
-				children << send_status(a, m, ui2.rect(status_x, ty + row.image_h - line_h,
-					status_w, line_h))
-			}
-			continue
-		}
+		key := if m.id > 0 { m.id.str() } else { m.client_id }
+		children << message_bubble(mut a, m, row, key, x, y, show_image)
 		if m.id > 0 {
-			children << reply_action(m.id, reply_x, y, false)
-			children << reaction_action(m.id, reaction_x, y, false)
-		}
-		h := body_line_h * f64(if row.lines.len > 0 { row.lines.len } else { 1 })
-		inset := if row.right_aligned { outgoing_pad } else { 0.0 }
-		status_x := row.body_w - inset - status_w
-		text_w := if m.state != .received { status_x - inset } else { row.body_w }
-		bubble_frame := ui2.rect(body_x, y, row.body_w, h)
-		bubble_style := if row.right_aligned { box(c_outgoing, 8) } else { box(c_bg, 0) }
-		if m.state == .failed {
-			// The whole message retries on tap.
-			mut inner := []ui2.Element{}
-			for j, line in row.lines {
-				inner << label(line, ui2.rect(inset, body_line_h * j, text_w, body_line_h),
-					message_text_style(m, c_dim))
+			actions_x := if row.right_aligned {
+				avatar_left
+			} else {
+				b.width - avatar_left - reply_action_w - reaction_action_w
 			}
-			inner << send_status(a, m, ui2.rect(status_x, h - line_h, status_w, line_h))
-			children << ui2.button_view('resend:${m.client_id}', bubble_frame, bubble_style, inner)
-			continue
-		}
-		if row.right_aligned {
-			children << ui2.view('', bubble_frame, bubble_style, [])
-		}
-		for line in row.lines {
-			if line != '' {
-				children << label(line, ui2.rect(body_x + inset, ty, text_w, body_line_h),
-					message_text_style(m, c_text))
-			}
-			ty += body_line_h
-		}
-		if m.state != .received {
-			children << send_status(a, m, ui2.rect(body_x + status_x, y + h - line_h, status_w,
-				line_h))
+			children << reaction_action(m.id, actions_x, y)
+			children << reply_action(m.id, actions_x + reaction_action_w, y)
 		}
 	}
 	if a.msgs.len == 0 {
@@ -853,39 +906,33 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		y += status_h
 	}
 	if reply_h > 0 {
-		out << ui2.view('reply_composer', ui2.rect(0, y, b.width, reply_h), box(c_nav, 0), [
-			reply_quote('reply_draft', reply_source(a, a.reply_to_id), composer_pad, reply_gap,
-				b.width - 2 * composer_pad - 36),
-			ui2.Element{
-				...ui2.button('cancel_reply', '×', ui2.rect(b.width - 42, reply_gap, 34, 34),
-					box(c_input, 8), centered(c_text, 20, false))
-				accessibility_label: 'Cancel reply'
-			},
-		])
+		out << reply_quote('reply_draft', reply_source(a, a.reply_to_id), pad, y + reply_gap,
+			bar_w - action_w - 4)
+		out << icon_button('cancel_reply', 'Cancel reply', 'close', '×', ui2.rect(b.width - pad - action_w,
+			y + reply_gap, action_w, action_w), ui2.BoxStyle{ transparent: true, radius: 9 },
+			c_dim, 18, true)
 		y += reply_h
 	}
 	button_y := composer_pad + field_h - composer_button_h
+	action_bg := ui2.BoxStyle{ transparent: true, radius: 9 }
 	mut bar := [
 		field,
-		primary_button('send', if a.sending > 0 { '…' } else { 'Send' }, ui2.rect(b.width - send_w - 10,
-			button_y, send_w, composer_button_h), true),
+		icon_button('send', 'Send message', 'send', '↑',
+			ui2.rect(bar_w - action_w - composer_pad, button_y, action_w, action_w),
+			box(c_outgoing, 9), c_accent, 20, true),
 	]
-	if paste_w > 0 {
-		bar << ui2.button('paste_image', if photo_w > 0 { 'Paste' } else { 'Image' }, ui2.rect(b.width - send_w - 10 - paste_w,
-			button_y, paste_w - 4, composer_button_h), box(c_input, 8), centered(c_accent, 14,
-			true))
-	}
-	if photo_w > 0 {
+	if photo {
 		picking := a.photo_pick.request != 0
-		bar << ui2.Element{
-			...ui2.button('pick_photo', if picking { '…' } else { 'Photos' }, ui2.rect(b.width - send_w - 10 - paste_w - photo_w,
-				button_y, photo_w - 4, composer_button_h), box(c_input, 8), centered(c_accent,
-				14, true))
-			enabled: !picking
-		}
+		bar << icon_button('pick_photo', 'Choose photo', 'photo', '+',
+			ui2.rect(composer_pad, button_y, action_w, action_w), action_bg,
+			if picking { c_line } else { c_dim }, 20, !picking)
 	}
-	out << ui2.view('composer_bar', ui2.rect(0, y, b.width, composer_h + bottom), box(c_nav,
-		0), bar)
+	if paste {
+		paste_x := composer_pad + if photo { action_w } else { 0.0 }
+		bar << icon_button('paste_image', 'Paste image', 'paste', '▤',
+			ui2.rect(paste_x, button_y, action_w, action_w), action_bg, c_dim, 20, true)
+	}
+	out << ui2.view('composer_bar', ui2.rect(pad, y + 8, bar_w, composer_h), field_box(), bar)
 	return out
 }
 
@@ -893,18 +940,18 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 
 fn settings_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 	mut content := []ui2.Element{}
-	mut y := 24.0
-	content << avatar(a.username, (b.width - 72) / 2, y, 72, false)
-	y += 84
-	content << label(a.username, ui2.rect(pad, y, b.width - 2 * pad, 26), centered(c_text, 20,
-		true))
-	y += 30
-	content << label('Messages are end-to-end encrypted', ui2.rect(pad, y, b.width - 2 * pad, 20),
-		centered(c_online, 13, false))
-	y += 40
 	row_width := b.width - 2 * pad
+	content << ui2.view('settings_profile', ui2.rect(pad, 16, row_width, 72),
+		bordered_box(c_panel, 12, c_line), [
+			avatar(a.username, 14, 14, 44, false),
+			label(a.username, ui2.rect(70, 12, row_width - 84, 24), style(c_text, 16, true)),
+			label('Messages are end-to-end encrypted', ui2.rect(70, 38, row_width - 84, 20),
+				style(c_dim, 12, false)),
+		])
+	content << label('APPEARANCE', ui2.rect(pad, 105, row_width, 18), style(c_dim, 11, true))
+	mut y := 128.0
 	alignment_label := 'Show my messages on the left'
-	content << ui2.view('', ui2.rect(pad, y, row_width, 48), box(c_panel, 10), [
+	content << ui2.view('', ui2.rect(pad, y, row_width, 48), bordered_box(c_panel, 10, c_line), [
 		label(alignment_label, ui2.rect(14, 0, row_width - 88, 48), ui2.TextStyle{
 			color:  c_text
 			size:   15
@@ -930,7 +977,7 @@ fn settings_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 		['Version', app_version],
 	]
 	for r in rows {
-		content << ui2.view('', ui2.rect(pad, y, row_width, 48), box(c_panel, 10), [
+		content << ui2.view('', ui2.rect(pad, y, row_width, 48), bordered_box(c_panel, 10, c_line), [
 			label(r[0], ui2.rect(14, 14, 120, 20), style(c_dim, 15, false)),
 			label(r[1], ui2.rect(134, 14, b.width - 2 * pad - 148, 20), ui2.TextStyle{
 				color: c_text
@@ -942,10 +989,10 @@ fn settings_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 	}
 	if platform_has_notifications() {
 		content << ui2.button('notification_settings', 'Notifications  ›', ui2.rect(pad, y, row_width,
-			48), box(c_panel, 10), centered(c_text, 16, false))
+			48), bordered_box(c_panel, 10, c_line), centered(c_text, 15, false))
 		y += 56
 		content << ui2.button('battery_settings', 'Battery optimization  ›', ui2.rect(pad, y, row_width,
-			48), box(c_panel, 10), centered(c_text, 16, false))
+			48), bordered_box(c_panel, 10, c_line), centered(c_text, 15, false))
 		y += 56
 	}
 	y += 16
@@ -953,7 +1000,7 @@ fn settings_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 		10), centered(c_danger, 16, true))
 	list_y := top + header_h
 	return [
-		header(b.width, top, 'Settings', 'back', '‹ Back', '', ''),
+		page_header(b.width, top, 'Settings', '', true, false),
 		ui2.scroll('settings_scroll', ui2.rect(0, list_y, b.width,
 			math.max(0.0, b.height - list_y - a.bottom_inset)), c_bg, content),
 	]

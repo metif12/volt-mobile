@@ -88,14 +88,17 @@ fn test_layout_transcript_reserves_image_height() {
 		},
 	]
 	mut layout := TranscriptLayout{}
-	height := layout.update(msgs, 300, false)
+	width := 280.0 + reply_action_w + reaction_action_w + 2 * bubble_pad_x
+	height := layout.update(msgs, width, false)
 	rows := layout.rows
 	// 560 x 400 shrinks to the 280-point limit: 280 x 200.
 	assert rows[0].image_w == 280 && rows[0].image_h == 200
 	assert rows[0].starts_group && !rows[1].starts_group
-	assert rows[0].y == 8 + 22
-	assert rows[1].y == rows[0].y + 200 + 4 + 2
-	assert height == rows[1].y + 200 + 4 + 12
+	assert rows[0].y == 10
+	assert rows[0].end - rows[0].y == 200 + message_meta_h + 2 * bubble_pad_y
+	assert rows[1].y == rows[0].end + 3
+	assert rows[1].end - rows[1].y == 200 + 2 * bubble_pad_y
+	assert height == rows[1].end + 12
 }
 
 fn test_layout_aligns_outgoing_text_and_images_until_left_alignment_is_enabled() {
@@ -103,10 +106,10 @@ fn test_layout_aligns_outgoing_text_and_images_until_left_alignment_is_enabled()
 		MsgItem{ id: 1, user_id: 2, text: 'Incoming' },
 		MsgItem{ id: 2, user_id: 3, text: 'Hi', reply_to_id: 1, state: .sent },
 		MsgItem{
-			id: 3
+			id:      3
 			user_id: 3
-			state: .sent
-			file: FileInfo{ id: 1, width: 560, height: 400, is_image: true, mime: 'image/png' }
+			state:   .sent
+			file:    FileInfo{ id: 1, width: 560, height: 400, is_image: true, mime: 'image/png' }
 		},
 		MsgItem{ user_id: 3, text: 'Retry me', state: .failed },
 	]
@@ -114,14 +117,16 @@ fn test_layout_aligns_outgoing_text_and_images_until_left_alignment_is_enabled()
 	mut layout := TranscriptLayout{}
 	layout.update(msgs, width, false)
 	assert layout.rows.map(it.right_aligned) == [false, true, true, true]
-	assert layout.rows[1].body_w < width - reply_action_w
-	assert layout.rows[2].body_w <= width - reply_action_w
-	assert layout.rows[2].body_w == layout.rows[2].image_w + status_w
+	assert layout.rows[0].body_w < width - reply_action_w - reaction_action_w
+	assert layout.rows[1].body_w <= width - reply_action_w - reaction_action_w
+	assert layout.rows[2].body_w == layout.rows[2].image_w + 2 * bubble_pad_x
+	assert layout.rows[2].end - layout.rows[2].y == layout.rows[2].image_h + 2 * bubble_pad_y +
+		image_status_h
 	assert layout.rows[3].body_w < width
+	right_widths := layout.rows.map(it.body_w)
 	layout.update(msgs, width, true)
 	assert layout.rows.all(!it.right_aligned)
-	assert layout.rows[1].body_w == width - reply_action_w - reaction_action_w
-	assert layout.rows[3].body_w == width
+	assert layout.rows.map(it.body_w) == right_widths
 	layout.update(msgs, width, false)
 	assert layout.rows[1].right_aligned
 }
@@ -197,9 +202,8 @@ fn test_transcript_range_keeps_group_headers_and_limits_rows_for_long_history() 
 	assert height > 50_000
 	assert layout.update(msgs, 280, false) == height
 	i := 500
-	// The next group's name is already visible even though its body is below
-	// the overscan window.
-	offset := layout.rows[i].y - 10 - 600
+	// Keep the whole bubble mounted when its metadata enters the overscan window.
+	offset := layout.rows[i].y + 10 - 600
 	first, end := transcript_range(layout.rows, offset, 400)
 	assert first < i
 	assert end == i + 1

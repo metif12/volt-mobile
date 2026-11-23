@@ -3,28 +3,14 @@ module main
 import math
 import ui2
 
-const reply_quote_h = 80.0
+const reply_quote_h = 44.0
 const reply_quote_max_w = 286.0
-const reply_line_h = 36.0
 const reply_gap = 4.0
 const reply_action_w = 32.0
-const reply_olive = u32(0x657726)
-const reply_pale = u32(0xf1f2eb)
 
-fn message_text_style(msg MsgItem, color u32) ui2.TextStyle {
-	if msg.reply_to_id > 0 {
-		return ui2.TextStyle{ color: color, font_family: 'monospace', size: 24 }
-	}
-	return style(color, text_size, false)
-}
-
-fn reply_action(id int, x f64, y f64, over_image bool) ui2.Element {
-	background := if over_image { box(c_panel, 6) } else { ui2.BoxStyle{ transparent: true } }
-	return ui2.Element{
-		...ui2.button('reply:${id}', '↩', ui2.rect(x, y, reply_action_w, line_h), background,
-			centered(if over_image { c_text } else { c_dim }, 16, false))
-		accessibility_label: 'Reply'
-	}
+fn reply_action(id int, x f64, y f64) ui2.Element {
+	return icon_button('reply:${id}', 'Reply', 'reply', '↩', ui2.rect(x, y, reply_action_w, 36),
+		ui2.BoxStyle{ transparent: true, radius: 8 }, c_dim, 16, true)
 }
 
 fn begin_reply(mut a App, id int) {
@@ -133,27 +119,18 @@ fn reply_preview(source MsgItem) (string, string) {
 
 fn reply_quote(id string, source MsgItem, x f64, y f64, width f64) ui2.Element {
 	w := math.min(reply_quote_max_w, width)
-	stripe := 6.0 / w
+	stripe := math.min(4.0 / w, 1.0)
 	// Two stops at the same position keep the stripe sharp and clipped to the card.
 	bg := ui2.BoxStyle{
-		bg:       reply_pale
-		radius:   12
-		gradient: ui2.linear_gradient(0, ui2.gradient_stop(reply_olive, 0),
-			ui2.gradient_stop(reply_olive, stripe), ui2.gradient_stop(reply_pale, stripe),
-			ui2.gradient_stop(reply_pale, 1))
+		bg:       c_panel
+		radius:   8
+		gradient: ui2.linear_gradient(0, ui2.gradient_stop(c_accent, 0),
+			ui2.gradient_stop(c_accent, stripe), ui2.gradient_stop(c_panel, stripe),
+			ui2.gradient_stop(c_panel, 1))
 	}
 	author, text := reply_preview(source)
-	name_style := ui2.TextStyle{
-		color:       reply_olive
-		font_family: 'monospace'
-		size:        24
-	}
-	text_style := ui2.TextStyle{
-		...name_style
-		color: 0
-	}
 	return ui2.view(id, ui2.rect(x, y, w, reply_quote_h), bg, [
-		label(author, ui2.rect(18, 4, w - 30, reply_line_h), name_style),
-		label(text, ui2.rect(18, 4 + reply_line_h, w - 30, reply_line_h), text_style),
+		label(author, ui2.rect(12, 4, w - 22, 18), style(c_accent_text, 12, true)),
+		label(text, ui2.rect(12, 22, w - 22, 18), style(c_dim, 12, false)),
 	])
 }

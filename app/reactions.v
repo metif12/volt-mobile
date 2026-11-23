@@ -9,7 +9,7 @@ const quick_reaction_names = ['Thumbs up', 'Heart', 'Fire', 'Clapping hands', 'G
 	'Party popper', 'Thumbs down', 'Smiling face with hearts', 'Thinking face', 'Crying face',
 	'Face screaming in fear', 'Clown face']
 const reaction_action_w = 32.0
-const reaction_chip_h = 26.0
+const reaction_chip_h = 28.0
 const reaction_gap = 4.0
 const reaction_error = 'Could not update the reaction.'
 
@@ -57,13 +57,10 @@ fn toggle_reaction(mut a App, id int, emoji string) {
 	}()
 }
 
-fn reaction_action(id int, x f64, y f64, over_image bool) ui2.Element {
-	background := if over_image { box(c_panel, 6) } else { ui2.BoxStyle{ transparent: true } }
-	return ui2.Element{
-		...ui2.button('reaction_picker:${id}', '☺', ui2.rect(x, y, reaction_action_w, line_h),
-			background, centered(if over_image { c_text } else { c_dim }, 18, false))
-		accessibility_label: 'Add reaction'
-	}
+fn reaction_action(id int, x f64, y f64) ui2.Element {
+	return icon_button('reaction_picker:${id}', 'Add reaction', 'reaction', '☺',
+		ui2.rect(x, y, reaction_action_w, 36), ui2.BoxStyle{ transparent: true, radius: 8 },
+		c_dim, 17, true)
 }
 
 fn reaction_picker(b ui2.Rect, bottom f64) ui2.Element {
@@ -94,7 +91,7 @@ fn reaction_picker(b ui2.Rect, bottom f64) ui2.Element {
 	])
 }
 
-fn reaction_frames(reactions []ApiReaction, width f64, right_aligned bool) []ui2.Rect {
+fn reaction_frames(reactions []ApiReaction, width f64) []ui2.Rect {
 	mut frames := []ui2.Rect{cap: reactions.len}
 	mut x := 0.0
 	mut y := reaction_gap
@@ -104,8 +101,7 @@ fn reaction_frames(reactions []ApiReaction, width f64, right_aligned bool) []ui2
 			x = 0
 			y += reaction_chip_h + reaction_gap
 		}
-		frames << ui2.rect(if right_aligned { width - x - chip_width } else { x }, y,
-			chip_width, reaction_chip_h)
+		frames << ui2.rect(x, y, chip_width, reaction_chip_h)
 		x += chip_width + reaction_gap
 	}
 	return frames
@@ -118,8 +114,9 @@ fn reaction_chip(m MsgItem, reaction ApiReaction, user_id int, frame ui2.Rect) u
 	name := if index >= 0 { quick_reaction_names[index] } else { emoji }
 	return ui2.Element{
 		...ui2.button('reaction:${m.id}:${emoji}', '${emoji} ${reaction.count}', frame,
-			box(if selected { c_outgoing } else { c_panel }, 13),
-			centered(if selected { c_accent } else { c_text }, 14, false))
+			bordered_box(if selected { c_outgoing } else { c_panel }, 14,
+				if selected { c_accent } else { c_line }),
+			centered(if selected { c_accent_text } else { c_text }, 13, false))
 		accessibility_label: '${name}, ${reaction.count}'
 		accessibility_value: if selected { 'Selected' } else { '' }
 	}

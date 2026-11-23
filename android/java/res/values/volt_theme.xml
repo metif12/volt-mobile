@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+	<style name="VoltTheme" parent="android:style/Theme.Material.NoActionBar">
+		<item name="android:colorAccent">#96a3ff</item>
+		<item name="android:windowBackground">#1c1e26</item>
+		<item name="android:statusBarColor">#101218</item>
+		<item name="android:navigationBarColor">#101218</item>
+	</style>
+</resources>
