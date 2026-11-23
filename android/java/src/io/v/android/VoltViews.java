@@ -1,0 +1,625 @@
+package im.volt.android;
+
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.ColorFilter;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.RippleDrawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.util.Log;
+import android.util.LruCache;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import java.lang.ref.WeakReference;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+// Mounts Volt's visible ui2 tree as Android views. Keep matching controls
+// across frames so Android retains focus, selection, IME composition and flings.
+final class VoltViews {
+	private static final int ACCESSIBILITY_AUTO = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO;
+	private static final int ACCESSIBILITY_HIDDEN = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS;
+	private static final int RIPPLE_COLOR = 0x227f9dc7;
+	private static final int SCROLL_MOUNT_STEP_DP = 24;
+	private static final int IMAGE_CACHE_BYTES = 12 * 1024 * 1024;
+
+	final FrameLayout root;
+	private final VActivity activity;
+	private final float density;
+	private final Handler main = new Handler(Looper.getMainLooper());
+	private final AtomicBoolean framePending = new AtomicBoolean();
+	private volatile boolean resumed;
+	private final Paint measure = new Paint(Paint.ANTI_ALIAS_FLAG);
+	private final HashMap<String, Typeface> fonts = new HashMap<>();
+	private final HashMap<String, Mounted> mounted = new HashMap<>();
+	private final HashMap<String, EditText> fields = new HashMap<>();
+	private final HashMap<String, NativeScroll> scrolls = new HashMap<>();
+	private final HashMap<String, Double> scrollTargets = new HashMap<>();
+	private String focusTarget;
+	private int generation;
+	private final LruCache<String, Bitmap> images = new LruCache<String, Bitmap>(IMAGE_CACHE_BYTES) {
+		@Override protected int sizeOf(String key, Bitmap image) {
+			return image.getAllocationByteCount();
+		}
+	};
+	private final ThreadPoolExecutor decoder = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS,
+		new ArrayBlockingQueue<Runnable>(16));
+
+	VoltViews(VActivity activity) {
+		this.activity = activity;
+		density = activity.getResources().getDisplayMetrics().density;
+		root = new FrameLayout(activity);
+		root.setFocusableInTouchMode(true);
+		root.requestFocus();
+		root.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+			@Override public void onLayoutChange(View v, int l, int t, int r, int b,
+					int oldL, int oldT, int oldR, int oldB) {
+				if (r - l != oldR - oldL || b - t != oldB - oldT) requestFrame();
+			}
+		});
+	}
+
+	void setResumed(boolean resumed) {
+		this.resumed = resumed;
+		if (resumed) requestFrame();
+	}
+
+	void close() {
+		resumed = false;
+		main.removeCallbacksAndMessages(null);
+		decoder.shutdownNow();
+		images.evictAll();
+	}
+
+	// May be called by JNI from any worker.
+	void requestFrame() {
+		if (!resumed || !framePending.compareAndSet(false, true)) return;
+		root.postOnAnimation(new Runnable() {
+			@Override public void run() {
+				framePending.set(false);
+				if (resumed && root.getWidth() > 0 && root.getHeight() > 0) {
+					VActivity.nativeRenderUi(root.getWidth() / (double)density, root.getHeight() / (double)density);
+				}
+			}
+		});
+	}
+
+	void event(final String action) {
+		if (action.isEmpty()) return;
+		main.post(new Runnable() {
+			@Override public void run() {
+				if (resumed) VActivity.nativeUiEvent(action.getBytes(StandardCharsets.UTF_8));
+			}
+		});
+	}
+
+	byte[] text(String id) {
+		EditText field = fields.get(id);
+		return field == null ? null : field.getText().toString().getBytes(StandardCharsets.UTF_8);
+	}
+
+	void setText(String id, String text) {
+		EditText field = fields.get(id);
+		if (field != null && !TextUtils.equals(field.getText(), text)) {
+			field.setText(text);
+			field.setSelection(field.length());
+		}
+	}
+
+	void focus(String id) {
+		InputMethodManager ime = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
+		if (id.isEmpty()) {
+			focusTarget = null;
+			root.requestFocus();
+			ime.hideSoftInputFromWindow(root.getWindowToken(), 0);
+			return;
+		}
+		EditText field = fields.get(id);
+		if (field == null) {
+			focusTarget = id;
+		} else {
+			focusTarget = null;
+			field.requestFocus();
+			ime.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT);
+		}
+	}
+
+	double scrollOffset(String id) {
+		Double target = scrollTargets.get(id);
+		if (target != null) return target;
+		NativeScroll scroll = scrolls.get(id);
+		return scroll == null ? 0 : scroll.getScrollY() / (double)density;
+	}
+
+	void scrollTo(String id, double offset) {
+		scrollTargets.put(id, offset);
+	}
+
+	double measure(String text, double size, String family, int flags) {
+		measure.setTypeface(typeface(family, flags));
+		measure.setTextSize((float)(size * density));
+		return measure.measureText(text) / density;
+	}
+
+	private Typeface typeface(String family, int flags) {
+		int style = flags & 3;
+		String key = family + ":" + style;
+		Typeface font = fonts.get(key);
+		if (font == null) {
+			font = Typeface.create(family.isEmpty() ? "sans-serif" : family, style);
+			fonts.put(key, font);
+		}
+		return font;
+	}
+
+	void render(byte[] bytes) {
+		try {
+			mount(new JSONArray(new String(bytes, StandardCharsets.UTF_8)));
+		} catch (JSONException error) {
+			Log.e("VoltViews", "Invalid view tree", error);
+		}
+	}
+
+	private void mount(JSONArray nodes) throws JSONException {
+		generation++;
+		fields.clear();
+		scrolls.clear();
+		ArrayList<Mounted> order = new ArrayList<>(nodes.length());
+		for (int i = 0; i < nodes.length(); i++) {
+			JSONObject node = nodes.getJSONObject(i);
+			int parentIndex = node.getInt("parent");
+			Mounted parent = parentIndex < 0 ? null : order.get(parentIndex);
+			String kind = node.getString("kind");
+			String key = parent == null ? "" : parent.key + "/" + kind + ":" + node.getString("key");
+			Mounted item = mounted.get(key);
+			if (item == null) {
+				View view = parent == null ? root : create(kind, node);
+				item = new Mounted(key, view);
+				mounted.put(key, item);
+				if (parent != null) parent.container().addView(view);
+			}
+			item.generation = generation;
+			order.add(item);
+			// Only sibling ordering affects which control draws and receives input on top.
+			if (parent != null) {
+				item.place(node);
+				if (item.view instanceof EditText) fields.put(node.getString("id"), (EditText)item.view);
+				if (item.view instanceof NativeScroll) scrolls.put(node.getString("id"), (NativeScroll)item.view);
+			}
+			String signature = node.toString();
+			if (!signature.equals(item.signature)) {
+				configure(item, kind, node);
+				item.signature = signature;
+			}
+			if (item.view instanceof ImageView) setImage((ImageView)item.view, node.getString("path"));
+		}
+
+		Iterator<Mounted> stale = mounted.values().iterator();
+		while (stale.hasNext()) {
+			Mounted item = stale.next();
+			if (item.generation == generation) continue;
+			ViewGroup parent = (ViewGroup)item.view.getParent();
+			if (parent != null) parent.removeView(item.view);
+			stale.remove();
+		}
+		orderChildren(order, nodes);
+		for (Map.Entry<String, Double> target : scrollTargets.entrySet()) {
+			NativeScroll scroll = scrolls.get(target.getKey());
+			if (scroll != null) scroll.applyOffset(px(target.getValue()));
+		}
+		scrollTargets.clear();
+		for (NativeScroll scroll : scrolls.values()) scroll.renderedY = scroll.getScrollY();
+		if (focusTarget != null && fields.containsKey(focusTarget)) focus(focusTarget);
+	}
+
+	private void orderChildren(ArrayList<Mounted> order, JSONArray nodes) throws JSONException {
+		int[] nextChild = new int[order.size()];
+		boolean[] reorder = new boolean[order.size()];
+		View modal = null;
+		for (int i = 1; i < order.size(); i++) {
+			int parent = nodes.getJSONObject(i).getInt("parent");
+			ViewGroup container = order.get(parent).container();
+			View view = order.get(i).view;
+			if (reorder[parent] || container.getChildAt(nextChild[parent]++) != view) {
+				reorder[parent] = true;
+				// Reordering in place preserves the active editor and its input connection.
+				view.bringToFront();
+			}
+			if (parent == 0 && isModal(nodes.getJSONObject(i).getString("id"))) modal = view;
+		}
+		for (int i = 0; i < root.getChildCount(); i++) {
+			View child = root.getChildAt(i);
+			int importance = modal != null && modal != child ? ACCESSIBILITY_HIDDEN : ACCESSIBILITY_AUTO;
+			if (child.getImportantForAccessibility() != importance) child.setImportantForAccessibility(importance);
+		}
+	}
+
+	private static boolean isModal(String id) {
+		return id.equals("image_viewer") || id.equals("reaction_picker") || id.equals("send_image_dialog")
+			|| id.equals("voice_call");
+	}
+
+	private View create(String kind, JSONObject node) throws JSONException {
+		switch (kind) {
+			case "view":
+				return new FrameLayout(activity);
+			case "scroll":
+				return new NativeScroll(activity);
+			case "label":
+				return new TextView(activity);
+			case "button":
+				Button button = new Button(activity);
+				button.setAllCaps(false);
+				button.setMinWidth(0);
+				button.setMinHeight(0);
+				button.setMinimumWidth(0);
+				button.setMinimumHeight(0);
+				button.setStateListAnimator(null);
+				button.setPadding(0, 0, 0, 0);
+				return button;
+			case "text_field":
+			case "text_area":
+				return new NativeField(node.getString("id"), kind.equals("text_area"), node);
+			case "switch_control":
+				return new Switch(activity);
+			case "image":
+				ImageView image = new ImageView(activity);
+				image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+				return image;
+			default:
+				throw new JSONException("Unknown Volt control " + kind);
+		}
+	}
+
+	private void configure(Mounted item, String kind, JSONObject node) throws JSONException {
+		View view = item.view;
+		final String action = node.getString("action");
+		String name = node.getString("name");
+		boolean enabled = node.getBoolean("enabled");
+		if (view.isEnabled() != enabled) view.setEnabled(enabled);
+		view.setContentDescription(name.isEmpty() ? null : name);
+		if (view instanceof TextView && !(view instanceof Switch)) {
+			TextView text = (TextView)view;
+			int flags = node.getInt("flags");
+			text.setTextColor(rgb(node.getInt("color"), 1));
+			text.setTextSize(TypedValue.COMPLEX_UNIT_DIP, (float)node.getDouble("size"));
+			text.setTypeface(typeface(node.getString("font"), flags));
+			text.setIncludeFontPadding(false);
+			text.setPaintFlags((text.getPaintFlags() & ~(Paint.UNDERLINE_TEXT_FLAG | Paint.STRIKE_THRU_TEXT_FLAG))
+				| ((flags & 4) != 0 ? Paint.UNDERLINE_TEXT_FLAG : 0)
+				| ((flags & 8) != 0 ? Paint.STRIKE_THRU_TEXT_FLAG : 0));
+			int align = node.getInt("align");
+			int valign = node.getInt("valign");
+			text.setGravity((align == 0 ? Gravity.LEFT : align == 1 ? Gravity.CENTER_HORIZONTAL : Gravity.RIGHT)
+				| (valign == 0 ? Gravity.TOP : valign == 1 ? Gravity.CENTER_VERTICAL : Gravity.BOTTOM));
+			if (text instanceof EditText) {
+				text.setHintTextColor(0xff808a9c);
+				text.setHint(node.getString("hint"));
+			} else {
+				int lines = node.getInt("lines");
+				text.setMaxLines(lines > 0 ? lines : Integer.MAX_VALUE);
+				text.setEllipsize(TextUtils.TruncateAt.END);
+				if (!TextUtils.equals(text.getText(), node.getString("text"))) text.setText(node.getString("text"));
+			}
+		}
+
+		boolean press = kind.equals("button") || kind.equals("switch_control") || node.getBoolean("press");
+		if (kind.equals("switch_control")) {
+			Switch toggle = (Switch)view;
+			toggle.setChecked(node.getBoolean("checked"));
+			int tint = rgb(node.getInt("tint"), 1);
+			toggle.setTrackTintList(new ColorStateList(
+				new int[][] {new int[] {android.R.attr.state_checked}, new int[0]},
+				new int[] {tint, 0xff565a63}));
+		} else if (!kind.equals("image") && !kind.equals("label")) {
+			JSONBackground background = new JSONBackground(node);
+			view.setBackground(press && enabled
+				? new RippleDrawable(ColorStateList.valueOf(RIPPLE_COLOR), background, background.mask())
+				: background);
+			if (view instanceof EditText) {
+				int padding = px(node.getDouble("padding"));
+				((EditText)view).setPadding(padding, px(6), padding, px(6));
+			}
+		}
+
+		if (press && !action.isEmpty()) {
+			view.setOnClickListener(new View.OnClickListener() {
+				@Override public void onClick(View v) { event(action); }
+			});
+		} else if (isModal(node.getString("id"))) {
+			view.setClickable(true);
+		}
+		if (node.getBoolean("long_press") && !action.isEmpty()) {
+			view.setOnLongClickListener(new View.OnLongClickListener() {
+				@Override public boolean onLongClick(View v) {
+					event("long:" + action);
+					return true;
+				}
+			});
+		}
+
+	}
+
+	private void setImage(ImageView view, String path) {
+		if (path.isEmpty() || path.equals(view.getTag())) return;
+		view.setTag(path);
+		view.setImageDrawable(null);
+		Bitmap cached = images.get(path);
+		if (cached != null) {
+			view.setImageBitmap(cached);
+			return;
+		}
+		WeakReference<ImageView> target = new WeakReference<>(view);
+		// Drop an offscreen decode before admitting a new one when scrolling quickly.
+		if (decoder.getQueue().remainingCapacity() == 0) {
+			Runnable oldest = decoder.getQueue().poll();
+			if (oldest instanceof ImageDecode) ((ImageDecode)oldest).discard();
+		}
+		if (!decoder.isShutdown()) decoder.execute(new ImageDecode(path, target));
+	}
+
+	private final class ImageDecode implements Runnable {
+		private final String path;
+		private final WeakReference<ImageView> target;
+
+		ImageDecode(String path, WeakReference<ImageView> target) {
+			this.path = path;
+			this.target = target;
+		}
+
+		void discard() {
+			ImageView view = target.get();
+			if (view != null && path.equals(view.getTag())) view.setTag(null);
+		}
+
+		@Override public void run() {
+			if (target.get() == null || Thread.currentThread().isInterrupted()) return;
+			final Bitmap bitmap = BitmapFactory.decodeFile(path);
+			if (bitmap == null || Thread.currentThread().isInterrupted()) return;
+			images.put(path, bitmap);
+			main.post(new Runnable() {
+				@Override public void run() {
+					ImageView image = target.get();
+					if (image != null && image.isAttachedToWindow() && path.equals(image.getTag())) {
+						image.setImageBitmap(bitmap);
+					}
+				}
+			});
+		}
+	}
+
+	private int px(double value) { return (int)Math.round(value * density); }
+
+	private static int rgb(int value, double opacity) {
+		return (value & 0xffffff) | ((int)Math.round(255 * opacity) << 24);
+	}
+
+	private final class Mounted {
+		final String key;
+		final View view;
+		int generation;
+		String signature = "";
+
+		Mounted(String key, View view) {
+			this.key = key;
+			this.view = view;
+		}
+
+		FrameLayout container() {
+			return view instanceof NativeScroll ? ((NativeScroll)view).content : (FrameLayout)view;
+		}
+
+		void place(JSONObject node) throws JSONException {
+			int left = px(node.getDouble("x"));
+			int top = px(node.getDouble("y"));
+			int width = Math.max(0, px(node.getDouble("x") + node.getDouble("width")) - left);
+			int height = Math.max(0, px(node.getDouble("y") + node.getDouble("height")) - top);
+			ViewGroup.LayoutParams current = view.getLayoutParams();
+			if (current instanceof FrameLayout.LayoutParams) {
+				FrameLayout.LayoutParams p = (FrameLayout.LayoutParams)current;
+				if (p.width == width && p.height == height && p.leftMargin == left && p.topMargin == top) return;
+			}
+			FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(width, height, Gravity.TOP | Gravity.LEFT);
+			p.leftMargin = left;
+			p.topMargin = top;
+			view.setLayoutParams(p);
+		}
+	}
+
+	private final class NativeScroll extends ScrollView {
+		final FrameLayout content;
+		private Integer requestedOffset;
+		int renderedY;
+
+		NativeScroll(Context context) {
+			super(context);
+			setFillViewport(true);
+			setDescendantFocusability(FOCUS_AFTER_DESCENDANTS);
+			content = new FrameLayout(context);
+			addView(content, new ScrollView.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+		}
+
+		void applyOffset(int offset) {
+			requestedOffset = offset;
+			if (!isLayoutRequested()) {
+				scrollTo(0, offset);
+				requestedOffset = null;
+			}
+		}
+
+		@Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+			super.onLayout(changed, left, top, right, bottom);
+			if (requestedOffset != null) {
+				scrollTo(0, requestedOffset);
+				requestedOffset = null;
+			}
+		}
+
+		@Override protected void onScrollChanged(int x, int y, int oldX, int oldY) {
+			super.onScrollChanged(x, y, oldX, oldY);
+			// The overscan rows cover small shifts while the native list scrolls.
+			int step = Math.max(1, Math.min(px(SCROLL_MOUNT_STEP_DP), getHeight() / 8));
+			if (Math.abs(y - renderedY) >= step) requestFrame();
+		}
+	}
+
+	private final class NativeField extends EditText {
+		private final boolean composer;
+
+		NativeField(String id, boolean multiline, JSONObject node) throws JSONException {
+			super(activity);
+			composer = id.equals("composer");
+			boolean secure = node.getBoolean("secure");
+			setSingleLine(!multiline);
+			setInputType(InputType.TYPE_CLASS_TEXT
+				| (secure ? InputType.TYPE_TEXT_VARIATION_PASSWORD : 0)
+				| (multiline ? InputType.TYPE_TEXT_FLAG_MULTI_LINE : 0)
+				| (node.getBoolean("autocorrect") && !secure
+					? InputType.TYPE_TEXT_FLAG_AUTO_CORRECT : InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS));
+			setHorizontallyScrolling(!multiline);
+			setImeOptions(multiline ? EditorInfo.IME_FLAG_NO_ENTER_ACTION
+				: id.equals("login_user") ? EditorInfo.IME_ACTION_NEXT : EditorInfo.IME_ACTION_DONE);
+			setText(node.getString("text"));
+			final String submit = node.getString("submit");
+			if (!submit.isEmpty()) {
+				setOnEditorActionListener(new TextView.OnEditorActionListener() {
+					@Override public boolean onEditorAction(TextView v, int action, KeyEvent key) {
+						if (key == null || key.getAction() == KeyEvent.ACTION_DOWN) event(submit);
+						return true;
+					}
+				});
+			}
+			if (composer) {
+				addTextChangedListener(new TextWatcher() {
+					@Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+					@Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+					@Override public void afterTextChanged(Editable text) { requestFrame(); }
+				});
+			}
+		}
+
+		@Override public boolean onTextContextMenuItem(int action) {
+			if (composer && (action == android.R.id.paste || action == android.R.id.pasteAsPlainText)
+					&& activity.clipboardHasImage()) {
+				event("paste_image");
+				return true;
+			}
+			return super.onTextContextMenuItem(action);
+		}
+	}
+
+	private final class JSONBackground extends Drawable {
+		private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+		private final RectF shape = new RectF();
+		private final int fill;
+		private final int border;
+		private final float radius;
+		private final int[] edges = new int[4];
+		private final int[] colors;
+		private final float[] stops;
+		private final double angle;
+
+		JSONBackground(JSONObject node) throws JSONException {
+			fill = node.getBoolean("transparent") ? 0 : rgb(node.getInt("bg"), node.getDouble("opacity"));
+			border = rgb(node.getInt("border"), 1);
+			radius = px(node.getDouble("radius"));
+			JSONArray widths = node.getJSONArray("edges");
+			for (int i = 0; i < edges.length; i++) edges[i] = px(widths.getDouble(i));
+			JSONArray gradient = node.getJSONArray("stops");
+			colors = new int[gradient.length()];
+			stops = new float[gradient.length()];
+			for (int i = 0; i < colors.length; i++) {
+				JSONObject stop = gradient.getJSONObject(i);
+				colors[i] = rgb(stop.getInt("color"), stop.getDouble("opacity"));
+				stops[i] = (float)stop.getDouble("position");
+			}
+			angle = Math.toRadians(node.getDouble("angle"));
+		}
+
+		Drawable mask() {
+			android.graphics.drawable.GradientDrawable mask = new android.graphics.drawable.GradientDrawable();
+			mask.setColor(0xffffffff);
+			mask.setCornerRadius(radius);
+			return mask;
+		}
+
+		@Override protected void onBoundsChange(Rect bounds) {
+			shape.set(bounds);
+			if (colors.length < 2) return;
+			final double x = Math.cos(angle);
+			final double y = Math.sin(angle);
+			final double half = (Math.abs(x) * shape.width() + Math.abs(y) * shape.height()) / 2;
+			if (half > 0) {
+				paint.setShader(new LinearGradient((float)(shape.centerX() - x * half),
+					(float)(shape.centerY() - y * half), (float)(shape.centerX() + x * half),
+					(float)(shape.centerY() + y * half), colors, stops, Shader.TileMode.CLAMP));
+			}
+		}
+
+		@Override public void draw(Canvas canvas) {
+			Shader gradient = paint.getShader();
+			if (fill != 0 || gradient != null) {
+				paint.setColor(gradient == null ? fill : 0xffffffff);
+				canvas.drawRoundRect(shape, radius, radius, paint);
+			}
+			if (edges[0] + edges[1] + edges[2] + edges[3] == 0) return;
+			paint.setShader(null);
+			paint.setColor(border);
+			if (edges[0] == edges[1] && edges[0] == edges[2] && edges[0] == edges[3]) {
+				paint.setStyle(Paint.Style.STROKE);
+				paint.setStrokeWidth(edges[0]);
+				float half = edges[0] / 2f;
+				canvas.drawRoundRect(shape.left + half, shape.top + half, shape.right - half,
+					shape.bottom - half, Math.max(0, radius - half), Math.max(0, radius - half), paint);
+				paint.setStyle(Paint.Style.FILL);
+			} else {
+				canvas.drawRect(shape.left, shape.top, shape.left + edges[0], shape.bottom, paint);
+				canvas.drawRect(shape.left, shape.top, shape.right, shape.top + edges[1], paint);
+				canvas.drawRect(shape.right - edges[2], shape.top, shape.right, shape.bottom, paint);
+				canvas.drawRect(shape.left, shape.bottom - edges[3], shape.right, shape.bottom, paint);
+			}
+			paint.setShader(gradient);
+		}
+
+		@Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
+		@Override public void setColorFilter(ColorFilter filter) { paint.setColorFilter(filter); }
+		@Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+	}
+}

@@ -3,7 +3,7 @@
 package im.volt.android;
 
 import android.Manifest;
-import android.app.NativeActivity;
+import android.app.Activity;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -31,16 +31,6 @@ import android.os.Looper;
 import android.os.ext.SdkExtensions;
 import android.provider.MediaStore;
 import android.provider.Settings;
-import android.text.InputType;
-import android.view.KeyEvent;
-import android.view.View;
-import android.view.ViewGroup;
-import android.view.ViewTreeObserver;
-import android.view.WindowInsets;
-import android.view.inputmethod.BaseInputConnection;
-import android.view.inputmethod.EditorInfo;
-import android.view.inputmethod.InputConnection;
-import android.view.inputmethod.InputMethodManager;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 import java.io.ByteArrayOutputStream;
@@ -52,25 +42,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 
-// NativeActivity has no text input of its own: the IME needs a focused view
-// with an input connection. VActivity adds an invisible one and forwards what
-// the keyboard commits to the native queue. It also hands Back to the app
-// (Android 13+) while the app is not on its root screen; sokol would
-// otherwise close the activity on any Back press. And it reports how much of
-// the window the keyboard covers: the native surface keeps its size under
-// adjustResize (sokol ignores content rect changes), so the app has to leave
-// that room at the bottom itself. It reads images from the clipboard and
-// opens the system photo picker. ConnectionService owns the WebSocket in
-// a separate process and forwards live events to this activity.
-public class VActivity extends NativeActivity {
+public class VActivity extends Activity {
 	static {
 		System.loadLibrary("v");
 	}
 
-	static final int KEY_BACKSPACE = 1;
-	static final int KEY_ENTER = 2;
-	static final int KEY_BACK = 3;
-	static final int KEY_PASTE_IMAGE = 4;
 	// The upload limit and the largest side of a photo prepared for chat.
 	static final int MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 	static final int MAX_PHOTO_SIDE = 2048;
@@ -79,9 +55,10 @@ public class VActivity extends NativeActivity {
 	static final int PHOTO_PICKER_FAILED = 1;
 	static final int PHOTO_READ_FAILED = 2;
 
-	static native void nativeOnText(byte[] text);
-	static native void nativeOnKey(int code);
-	static native void nativeOnInsets(int topPixels, int bottomPixels);
+	static native void nativeStartUi(String filesDir);
+	static native void nativeRenderUi(double width, double height);
+	static native void nativeUiEvent(byte[] action);
+	static native void nativeUiTimer(long id);
 	static native void nativeInit();
 	static native void nativeOnForeground(boolean foreground);
 	static native void nativeOnOpenChat(int chatId, int serverId);
@@ -107,11 +84,11 @@ public class VActivity extends NativeActivity {
 	// Per chat: the lines its notification shows.
 	static final HashMap<Integer, ArrayList<String[]>> notifiedLines = new HashMap<Integer, ArrayList<String[]>>();
 
-	private InputView inputView;
+	static volatile VActivity activeActivity;
+	private VoltViews voltViews;
+	private ConnectionClient connectionClient;
 	private Object backCallback;
 	private boolean backEnabled;
-	private int keyboardCovered = -1;
-	private int statusBarCovered = -1;
 	private ClipboardManager clipboard;
 	private int photoRequest;
 	private final VoiceCall voiceCall = new VoiceCall(this);
@@ -122,7 +99,8 @@ public class VActivity extends NativeActivity {
 	protected void onCreate(Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
 		appContext = getApplicationContext();
-		connection = new ConnectionClient(this);
+		connectionClient = new ConnectionClient(this);
+		connection = connectionClient;
 		nativeInit();
 		createChannels(this);
 		if (Build.VERSION.SDK_INT >= 33
@@ -130,27 +108,11 @@ public class VActivity extends NativeActivity {
 			requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 1);
 		}
 		openChatFrom(getIntent());
-		// Got on the UI thread: the render thread has no Java looper.
 		clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-		inputView = new InputView(this);
-		addContentView(inputView, new ViewGroup.LayoutParams(1, 1));
-		final View decor = getWindow().getDecorView();
-		decor.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
-			public void onGlobalLayout() {
-				reportKeyboard();
-			}
-		});
-		decor.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
-			public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-				// The visible frame follows the insets once they are laid out.
-				v.post(new Runnable() {
-					public void run() {
-						reportKeyboard();
-					}
-				});
-				return v.onApplyWindowInsets(insets);
-			}
-		});
+		voltViews = new VoltViews(this);
+		activeActivity = this;
+		setContentView(voltViews.root);
+		nativeStartUi(getFilesDir().getAbsolutePath());
 	}
 
 	@Override
@@ -164,13 +126,15 @@ public class VActivity extends NativeActivity {
 	protected void onResume() {
 		super.onResume();
 		ConnectionService.start(this);
-		connection.setForeground(true);
+		connectionClient.setForeground(true);
+		voltViews.setResumed(true);
 		nativeOnForeground(true);
 	}
 
 	@Override
 	protected void onPause() {
-		connection.setForeground(false);
+		connectionClient.setForeground(false);
+		voltViews.setResumed(false);
 		nativeOnForeground(false);
 		super.onPause();
 	}
@@ -205,7 +169,10 @@ public class VActivity extends NativeActivity {
 
 	@Override
 	protected void onDestroy() {
-		connection.detach();
+		if (activeActivity == this) activeActivity = null;
+		voltViews.close();
+		connectionClient.detach();
+		if (connection == connectionClient) connection = null;
 		if (photoRequest != 0) {
 			nativeOnPhotoPicked(photoRequest, PHOTO_OK, null, 0, 0);
 		}
@@ -334,7 +301,7 @@ public class VActivity extends NativeActivity {
 		}
 	}
 
-	// Called from the render thread through JNI when a chat is opened: its
+	// Called from V through JNI when a chat is opened: its
 	// messages have been seen.
 	static void cancelChatNotification(final int chatId) {
 		Context ctx = appContext;
@@ -352,7 +319,7 @@ public class VActivity extends NativeActivity {
 		nm.cancel(NOTIFICATION_TAG, chatId);
 	}
 
-	// Called from the render thread through JNI on sign out: no notification
+	// Called from V through JNI on sign out: no notification
 	// of the old account stays behind.
 	static void cancelAllNotifications() {
 		Context ctx = appContext;
@@ -408,7 +375,7 @@ public class VActivity extends NativeActivity {
 		ConnectionService.deliver(generation, frame, id, caller, kind, expiresAt);
 	}
 
-	// Called from the render thread through JNI.
+	// Called from V through JNI.
 	static void openNotificationSettings() {
 		Context ctx = appContext;
 		if (ctx == null) {
@@ -440,81 +407,78 @@ public class VActivity extends NativeActivity {
 		}
 	}
 
-	// Report where the status bar and keyboard overlap the native surface.
-	void reportKeyboard() {
-		View decor = getWindow().getDecorView();
-		Rect visible = new Rect();
-		decor.getWindowVisibleDisplayFrame(visible);
-		int[] origin = new int[2];
-		decor.getLocationOnScreen(origin);
-		int top = Math.max(0, visible.top - origin[1]);
-		int covered = Math.max(0, origin[1] + decor.getHeight() - visible.bottom);
-		if (top != statusBarCovered || covered != keyboardCovered) {
-			statusBarCovered = top;
-			keyboardCovered = covered;
-			nativeOnInsets(top, covered);
+	static void requestVoltFrame() {
+		VActivity activity = activeActivity;
+		if (activity != null) activity.voltViews.requestFrame();
+	}
+
+	static void renderVoltTree(byte[] data) {
+		activeActivity.voltViews.render(data);
+	}
+
+	static byte[] voltText(String id) {
+		return activeActivity == null ? null : activeActivity.voltViews.text(id);
+	}
+
+	static void setVoltText(String id, String text) {
+		if (activeActivity != null) activeActivity.voltViews.setText(id, text);
+	}
+
+	static void focusVoltField(String id) {
+		if (activeActivity != null) activeActivity.voltViews.focus(id);
+	}
+
+	static double voltScrollOffset(String id) {
+		return activeActivity.voltViews.scrollOffset(id);
+	}
+
+	static void scrollVoltTo(String id, double offset) {
+		activeActivity.voltViews.scrollTo(id, offset);
+	}
+
+	static double measureVoltText(String text, double size, String family, int flags) {
+		return activeActivity.voltViews.measure(text, size, family, flags);
+	}
+
+	static void scheduleVoltTimer(final long id, long delay) {
+		mainHandler.postDelayed(new Runnable() {
+			public void run() {
+				nativeUiTimer(id);
+			}
+		}, delay);
+	}
+
+	public void setBackEnabled(boolean enabled) {
+		if (enabled == backEnabled) return;
+		backEnabled = enabled;
+		if (Build.VERSION.SDK_INT >= 33) {
+			OnBackInvokedDispatcher dispatcher = getOnBackInvokedDispatcher();
+			if (backCallback == null) {
+				backCallback = new OnBackInvokedCallback() {
+					public void onBackInvoked() {
+						voltViews.event("back");
+					}
+				};
+			}
+			if (enabled) {
+				dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+					(OnBackInvokedCallback) backCallback);
+			} else {
+				dispatcher.unregisterOnBackInvokedCallback((OnBackInvokedCallback) backCallback);
+			}
 		}
 	}
 
-	// Called from the render thread through JNI.
-	public void showKeyboard(final boolean show, final boolean multiline) {
-		runOnUiThread(new Runnable() {
-			public void run() {
-				InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-				if (show) {
-					inputView.multiline = multiline;
-					inputView.setFocusableInTouchMode(true);
-					inputView.requestFocus();
-					imm.restartInput(inputView);
-					imm.showSoftInput(inputView, InputMethodManager.SHOW_IMPLICIT);
-				} else {
-					imm.hideSoftInputFromWindow(inputView.getWindowToken(), 0);
-				}
-			}
-		});
-	}
-
-	public void resetComposerInput() {
-		runOnUiThread(new Runnable() {
-			public void run() {
-				if (inputView.multiline && inputView.hasFocus()) {
-					InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-					imm.restartInput(inputView);
-				}
-			}
-		});
-	}
-
-	// Called from the render thread through JNI.
-	public void setBackEnabled(final boolean enabled) {
-		if (Build.VERSION.SDK_INT < 33) {
-			return;
+	@Override
+	public void onBackPressed() {
+		if (backEnabled) {
+			voltViews.event("back");
+		} else {
+			super.onBackPressed();
 		}
-		runOnUiThread(new Runnable() {
-			public void run() {
-				if (enabled == backEnabled) {
-					return;
-				}
-				backEnabled = enabled;
-				OnBackInvokedDispatcher dispatcher = getOnBackInvokedDispatcher();
-				if (backCallback == null) {
-					backCallback = new OnBackInvokedCallback() {
-						public void onBackInvoked() {
-							nativeOnKey(KEY_BACK);
-						}
-					};
-				}
-				if (enabled) {
-					dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-						(OnBackInvokedCallback) backCallback);
-				} else {
-					dispatcher.unregisterOnBackInvokedCallback((OnBackInvokedCallback) backCallback);
-				}
-			}
-		});
 	}
 
-	// Called from the render thread through JNI. Android 10+ lets only the
+	// Called from V through JNI. Android 10+ lets only the
 	// focused app read the clipboard, which the app is while it asks.
 	public boolean clipboardHasImage() {
 		ClipDescription description = clipboard == null ? null : clipboard.getPrimaryClipDescription();
@@ -529,7 +493,7 @@ public class VActivity extends NativeActivity {
 		return false;
 	}
 
-	// Called from the render thread through JNI: copies the first image on the
+	// Called from V through JNI: copies the first image on the
 	// clipboard, as it was encoded, to path. Copying stops soon after the
 	// size limit; the app reports a file over it as too large.
 	public boolean saveClipboardImage(String path) {
@@ -566,7 +530,7 @@ public class VActivity extends NativeActivity {
 		return false;
 	}
 
-	// Called from the render thread. Both pickers grant read access to the
+	// Called from V. Both pickers grant read access to the
 	// selected URI without requesting library-wide access.
 	public void pickPhoto(final int request) {
 		runOnUiThread(new Runnable() {
@@ -744,146 +708,4 @@ public class VActivity extends NativeActivity {
 		}
 	}
 
-	// Queue UTF-8 a code point at a time so the native input queue can keep
-	// supplementary characters (such as emoji) whole.
-	static void sendText(CharSequence text) {
-		String s = text.toString();
-		int i = 0;
-		while (i < s.length()) {
-			int cp = s.codePointAt(i);
-			int n = Character.charCount(cp);
-			if (cp == '\n') {
-				nativeOnKey(KEY_ENTER);
-			} else if (cp >= 0x20) {
-				nativeOnText(new String(Character.toChars(cp)).getBytes(StandardCharsets.UTF_8));
-			}
-			i += n;
-		}
-	}
-
-	static class InputView extends View {
-		boolean multiline;
-
-		InputView(Context context) {
-			super(context);
-			setFocusable(true);
-			setFocusableInTouchMode(true);
-		}
-
-		@Override
-		public boolean onCheckIsTextEditor() {
-			return true;
-		}
-
-		@Override
-		public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
-			outAttrs.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
-				| InputType.TYPE_TEXT_FLAG_CAP_SENTENCES;
-			outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN;
-			if (multiline) {
-				outAttrs.inputType |= InputType.TYPE_TEXT_FLAG_MULTI_LINE;
-				outAttrs.imeOptions |= EditorInfo.IME_FLAG_NO_ENTER_ACTION | EditorInfo.IME_ACTION_NONE;
-			} else {
-				outAttrs.imeOptions |= EditorInfo.IME_ACTION_SEND;
-			}
-			return new BaseInputConnection(this, false) {
-				// Keyboards with suggestions type into composing text and commit
-				// it at the end of a word. The field shows it as it is typed:
-				// each change erases the previous composing text and sends the
-				// new one.
-				private String composing = "";
-
-				private void replaceComposing(String text) {
-					int n = composing.codePointCount(0, composing.length());
-					for (int i = 0; i < n; i++) {
-						nativeOnKey(KEY_BACKSPACE);
-					}
-					composing = text;
-				}
-
-				@Override
-				public boolean setComposingText(CharSequence text, int newCursorPosition) {
-					String next = text.toString();
-					if (!next.equals(composing)) {
-						replaceComposing(next);
-						sendText(next);
-					}
-					return true;
-				}
-
-				@Override
-				public boolean finishComposingText() {
-					composing = "";
-					return true;
-				}
-
-				@Override
-				public boolean commitText(CharSequence text, int newCursorPosition) {
-					replaceComposing("");
-					sendText(text);
-					return true;
-				}
-
-				@Override
-				public boolean deleteSurroundingText(int beforeLength, int afterLength) {
-					composing = "";
-					for (int i = 0; i < beforeLength; i++) {
-						nativeOnKey(KEY_BACKSPACE);
-					}
-					return true;
-				}
-
-				@Override
-				public boolean deleteSurroundingTextInCodePoints(int beforeLength, int afterLength) {
-					return deleteSurroundingText(beforeLength, afterLength);
-				}
-
-				@Override
-				public boolean performEditorAction(int action) {
-					composing = "";
-					nativeOnKey(KEY_ENTER);
-					return true;
-				}
-
-				@Override
-				public boolean sendKeyEvent(KeyEvent event) {
-					if (event.getAction() == KeyEvent.ACTION_DOWN) {
-						composing = "";
-						handleKey(event);
-					}
-					return true;
-				}
-			};
-		}
-
-		// Hardware keyboards, and IMEs that fall back to key events.
-		@Override
-		public boolean onKeyDown(int keyCode, KeyEvent event) {
-			return handleKey(event) || super.onKeyDown(keyCode, event);
-		}
-
-		boolean handleKey(KeyEvent event) {
-			if (event.getKeyCode() == KeyEvent.KEYCODE_V && event.isCtrlPressed()
-					&& ((VActivity) getContext()).clipboardHasImage()) {
-				nativeOnKey(KEY_PASTE_IMAGE);
-				return true;
-			}
-			switch (event.getKeyCode()) {
-				case KeyEvent.KEYCODE_DEL:
-					nativeOnKey(KEY_BACKSPACE);
-					return true;
-				case KeyEvent.KEYCODE_ENTER:
-				case KeyEvent.KEYCODE_NUMPAD_ENTER:
-					nativeOnKey(KEY_ENTER);
-					return true;
-				default:
-					int cp = event.getUnicodeChar();
-					if (cp > 0) {
-						sendText(new String(Character.toChars(cp)));
-						return true;
-					}
-					return false;
-			}
-		}
-	}
 }

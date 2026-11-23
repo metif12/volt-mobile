@@ -64,7 +64,7 @@ fn start_voice_call(mut a App) {
 		phase:      .preparing
 	}
 	a.call_notice = ''
-	ui2.dismiss_keyboard()
+	volt_dismiss_keyboard()
 	set_voice_deadline(mut a, 45, 'Could not open the microphone', '')
 	start_voice_media(mut a, 'offer', '')
 }
@@ -92,7 +92,7 @@ fn receive_voice_signal(mut a App, signal VoiceSignal) {
 			phase:      .incoming
 		}
 		a.call_notice = ''
-		ui2.dismiss_keyboard()
+		volt_dismiss_keyboard()
 		set_voice_deadline(mut a, f64(remaining) / 1000, 'Missed call', '')
 		return
 	}
@@ -159,9 +159,9 @@ fn voice_exit_signal(phase VoicePhase) string {
 }
 
 fn set_voice_deadline(mut a App, seconds f64, message string, signal string) {
-	ui2.cancel_timer(a.call.deadline)
+	volt_cancel_timer(a.call.deadline)
 	generation := a.call.generation
-	a.call.deadline = ui2.after(seconds, fn [generation, message, signal] () {
+	a.call.deadline = volt_after(seconds, fn [generation, message, signal] () {
 		mut current := app()
 		if current.call.generation == generation {
 			finish_voice_call(mut current, message, signal)
@@ -174,7 +174,7 @@ fn finish_voice_call(mut a App, message string, signal string) {
 	if call.phase == .idle {
 		return
 	}
-	ui2.cancel_timer(call.deadline)
+	volt_cancel_timer(call.deadline)
 	if call.phase == .incoming {
 		platform_clear_call_ring(call.id)
 	}
@@ -246,7 +246,7 @@ fn voice_media_events(mut a App) {
 			}
 			'connected' {
 				if a.call.phase == .connecting {
-					ui2.cancel_timer(a.call.deadline)
+					volt_cancel_timer(a.call.deadline)
 					a.call.phase = .connected
 				}
 			}
@@ -325,10 +325,8 @@ fn platform_take_voice_event() ?VoiceMediaEvent {
 				kind:       unsafe { cstring_to_vstring(kind) }
 				value:      unsafe { cstring_to_vstring(value) }
 			}
-			unsafe {
-				free(kind)
-				free(value)
-			}
+			C.volt_android_free_buffer(kind)
+			C.volt_android_free_buffer(value)
 			return ev
 		}
 	}

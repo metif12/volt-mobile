@@ -1,185 +1,58 @@
-// Soft keyboard bridge for Volt's NativeActivity (mobile/android/java).
-// VActivity hosts an invisible view with an input connection; the IME's text
-// arrives here on the Java UI thread and waits in a queue. A pipe registered
-// on the render thread's looper wakes that thread, which asks ui2 for a build
-// that takes the queue. Byte 1 is backspace, byte 2 is enter,
-// byte 3 is Back (Android 13+, while the app has asked to handle it) and
-// byte 4 is Ctrl+V with an image on the clipboard.
-//
-// It also carries notifications: VActivity's static methods post them, called
-// from the socket process through a class reference kept since nativeInit.
+// JNI bridge for Volt’s Android activity and foreground connection service.
 #ifndef VOLT_PLATFORM_ANDROID_H
 #define VOLT_PLATFORM_ANDROID_H
 
-#include <fcntl.h>
 #include <jni.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
-#include <android/looper.h>
-#include <android/native_activity.h>
 
-const void *sapp_android_get_native_activity(void);
+static JavaVM *volt_vm = NULL;
+static jclass volt_activity_class = NULL;
+static jfieldID volt_activity_field;
+static pthread_once_t volt_runtime = PTHREAD_ONCE_INIT;
 
-#define VOLT_INPUT_CAP 16384
+extern void _vinit(void);
 
-static pthread_mutex_t volt_input_mutex = PTHREAD_MUTEX_INITIALIZER;
-static unsigned char volt_input_buf[VOLT_INPUT_CAP];
-static int volt_input_len = 0;
-
-static int volt_wake_fds[2] = {-1, -1};
-static void (*volt_wake_cb)(void) = NULL;
-
-static int volt_looper_cb(int fd, int events, void *data) {
-	(void)events;
-	(void)data;
-	char drain[64];
-	while (read(fd, drain, sizeof(drain)) > 0) {
-	}
-	if (volt_wake_cb != NULL) {
-		volt_wake_cb();
-	}
-	return 1;
-}
-
-// volt_android_install_wake must run on the render thread: it registers the
-// wake pipe with that thread's looper, which then runs cb there.
-static void volt_android_install_wake(void (*cb)(void)) {
-	if (volt_wake_fds[0] >= 0) {
-		return;
-	}
-	ALooper *looper = ALooper_forThread();
-	if (looper == NULL || pipe(volt_wake_fds) != 0) {
-		return;
-	}
-	fcntl(volt_wake_fds[0], F_SETFL, O_NONBLOCK);
-	fcntl(volt_wake_fds[1], F_SETFL, O_NONBLOCK);
-	volt_wake_cb = cb;
-	ALooper_addFd(looper, volt_wake_fds[0], ALOOPER_POLL_CALLBACK, ALOOPER_EVENT_INPUT,
-		volt_looper_cb, NULL);
-}
+static JNIEnv *volt_static_env(int *attached);
+static void volt_static_release(JNIEnv *env, int attached);
+static void volt_static_call(const char *name, const char *sig, int value);
 
 static void volt_wake(void) {
-	if (volt_wake_fds[1] >= 0) {
-		unsigned char one = 1;
-		ssize_t ignored = write(volt_wake_fds[1], &one, 1);
-		(void)ignored;
-	}
+	volt_static_call("requestVoltFrame", "()V", 0);
 }
 
-static void volt_input_push(const unsigned char *bytes, int len) {
-	pthread_mutex_lock(&volt_input_mutex);
-	if (volt_input_len + len <= VOLT_INPUT_CAP) {
-		memcpy(volt_input_buf + volt_input_len, bytes, (size_t)len);
-		volt_input_len += len;
-	}
-	pthread_mutex_unlock(&volt_input_mutex);
-	volt_wake();
-}
-
-// Surface pixels covered by the status bar and by the keyboard.
-static volatile int volt_status_bar_px = 0;
-static volatile int volt_keyboard_px = 0;
-
-static int volt_android_status_bar_px(void) {
-	return volt_status_bar_px;
-}
-
-static int volt_android_keyboard_px(void) {
-	return volt_keyboard_px;
-}
-
-JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeOnInsets(JNIEnv *env, jclass cls,
-		jint top, jint bottom) {
-	(void)env;
-	(void)cls;
-	volt_status_bar_px = (int)top;
-	volt_keyboard_px = (int)bottom;
-	volt_wake();
-}
-
-// volt_android_take_input moves up to cap queued bytes into buf, keeping
-// UTF-8 sequences whole, and returns how many it moved.
-static int volt_android_take_input(unsigned char *buf, int cap) {
-	pthread_mutex_lock(&volt_input_mutex);
-	int n = volt_input_len < cap ? volt_input_len : cap;
-	while (n > 0 && n < volt_input_len && (volt_input_buf[n] & 0xc0) == 0x80) {
-		n--;
-	}
-	if (n > 0) {
-		memcpy(buf, volt_input_buf, (size_t)n);
-		memmove(volt_input_buf, volt_input_buf + n, (size_t)(volt_input_len - n));
-		volt_input_len -= n;
-	}
-	pthread_mutex_unlock(&volt_input_mutex);
-	return n;
-}
-
-JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeOnText(JNIEnv *env, jclass cls,
-		jbyteArray text) {
-	(void)cls;
-	jsize len = (*env)->GetArrayLength(env, text);
-	unsigned char utf[4];
-	if (len > 0 && len <= sizeof(utf)) {
-		(*env)->GetByteArrayRegion(env, text, 0, len, (jbyte *)utf);
-		volt_input_push(utf, len);
-	}
-}
-
-JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeOnKey(JNIEnv *env, jclass cls,
-		jint code) {
-	(void)env;
-	(void)cls;
-	unsigned char c = (unsigned char)code;
-	if (c >= 1 && c <= 4) {
-		volt_input_push(&c, 1);
-	}
-}
-
-// volt_android_env returns a JNI environment for the calling thread (the
-// render thread), attaching it to the VM if needed; pass the activity and
-// `attached` to volt_android_release_env afterwards.
-static JNIEnv *volt_android_env(const ANativeActivity **activity_out, int *attached) {
-	const ANativeActivity *activity = (const ANativeActivity *)sapp_android_get_native_activity();
-	*attached = 0;
-	if (activity == NULL || activity->vm == NULL) {
+static JNIEnv *volt_android_env(jobject *activity, int *attached) {
+	JNIEnv *env = volt_static_env(attached);
+	if (env == NULL) {
 		return NULL;
 	}
-	JavaVM *vm = activity->vm;
-	JNIEnv *env = NULL;
-	if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) {
-		if ((*vm)->AttachCurrentThread(vm, &env, NULL) != JNI_OK) {
-			return NULL;
-		}
-		*attached = 1;
+	*activity = (*env)->GetStaticObjectField(env, volt_activity_class, volt_activity_field);
+	if (*activity == NULL) {
+		volt_static_release(env, *attached);
+		return NULL;
 	}
-	*activity_out = activity;
 	return env;
 }
 
-static void volt_android_release_env(JNIEnv *env, const ANativeActivity *activity, int attached) {
-	if ((*env)->ExceptionCheck(env)) {
-		(*env)->ExceptionClear(env);
-	}
-	if (attached) {
-		(*activity->vm)->DetachCurrentThread(activity->vm);
-	}
+static void volt_android_release_env(JNIEnv *env, jobject activity, int attached) {
+	(*env)->DeleteLocalRef(env, activity);
+	volt_static_release(env, attached);
 }
 
-// Call a void method of VActivity from the render thread.
+// Call a void method of the active activity.
 static void volt_android_call_activity(const char *name, const char *signature, const jvalue *args) {
-	const ANativeActivity *activity = NULL;
+	jobject activity = NULL;
 	int attached = 0;
 	JNIEnv *env = volt_android_env(&activity, &attached);
 	if (env == NULL) {
 		return;
 	}
-	jclass cls = (*env)->GetObjectClass(env, activity->clazz);
+	jclass cls = (*env)->GetObjectClass(env, activity);
 	jmethodID method = (*env)->GetMethodID(env, cls, name, signature);
 	if (method != NULL) {
-		(*env)->CallVoidMethodA(env, activity->clazz, method, args);
+		(*env)->CallVoidMethodA(env, activity, method, args);
 	}
 	(*env)->DeleteLocalRef(env, cls);
 	volt_android_release_env(env, activity, attached);
@@ -188,17 +61,17 @@ static void volt_android_call_activity(const char *name, const char *signature, 
 // volt_android_clipboard_has_image asks VActivity whether the clipboard
 // holds an image.
 static int volt_android_clipboard_has_image(void) {
-	const ANativeActivity *activity = NULL;
+	jobject activity = NULL;
 	int attached = 0;
 	JNIEnv *env = volt_android_env(&activity, &attached);
 	if (env == NULL) {
 		return 0;
 	}
 	jboolean result = JNI_FALSE;
-	jclass cls = (*env)->GetObjectClass(env, activity->clazz);
+	jclass cls = (*env)->GetObjectClass(env, activity);
 	jmethodID method = (*env)->GetMethodID(env, cls, "clipboardHasImage", "()Z");
 	if (method != NULL) {
-		result = (*env)->CallBooleanMethod(env, activity->clazz, method);
+		result = (*env)->CallBooleanMethod(env, activity, method);
 	}
 	if ((*env)->ExceptionCheck(env)) {
 		result = JNI_FALSE;
@@ -211,18 +84,18 @@ static int volt_android_clipboard_has_image(void) {
 // volt_android_save_clipboard_image has VActivity copy the clipboard's
 // image, as it was encoded, to path.
 static int volt_android_save_clipboard_image(const char *path) {
-	const ANativeActivity *activity = NULL;
+	jobject activity = NULL;
 	int attached = 0;
 	JNIEnv *env = volt_android_env(&activity, &attached);
 	if (env == NULL) {
 		return 0;
 	}
 	jboolean result = JNI_FALSE;
-	jclass cls = (*env)->GetObjectClass(env, activity->clazz);
+	jclass cls = (*env)->GetObjectClass(env, activity);
 	jmethodID method = (*env)->GetMethodID(env, cls, "saveClipboardImage", "(Ljava/lang/String;)Z");
 	jstring jpath = (*env)->NewStringUTF(env, path);
 	if (method != NULL && jpath != NULL) {
-		result = (*env)->CallBooleanMethod(env, activity->clazz, method, jpath);
+		result = (*env)->CallBooleanMethod(env, activity, method, jpath);
 	}
 	if ((*env)->ExceptionCheck(env)) {
 		result = JNI_FALSE;
@@ -251,14 +124,14 @@ static int volt_photo_request = 0;
 static struct VoltPhotoResult volt_photo_result;
 
 static int volt_android_pick_photo(void) {
-	const ANativeActivity *activity = NULL;
+	jobject activity = NULL;
 	int attached = 0;
 	JNIEnv *env = volt_android_env(&activity, &attached);
 	if (env == NULL) {
 		return 0;
 	}
 	int request = 0;
-	jclass cls = (*env)->GetObjectClass(env, activity->clazz);
+	jclass cls = (*env)->GetObjectClass(env, activity);
 	jmethodID method = (*env)->GetMethodID(env, cls, "pickPhoto", "(I)V");
 	if (method != NULL) {
 		pthread_mutex_lock(&volt_photo_mutex);
@@ -266,7 +139,7 @@ static int volt_android_pick_photo(void) {
 		free(volt_photo_result.data);
 		volt_photo_result = (struct VoltPhotoResult){0};
 		pthread_mutex_unlock(&volt_photo_mutex);
-		(*env)->CallVoidMethod(env, activity->clazz, method, (jint)request);
+		(*env)->CallVoidMethod(env, activity, method, (jint)request);
 	}
 	if ((*env)->ExceptionCheck(env)) {
 		request = 0;
@@ -309,15 +182,13 @@ static int volt_android_take_photo(struct VoltPhotoResult *result) {
 	return result->request != 0;
 }
 
-static void volt_android_free_photo(unsigned char *data) {
+static void volt_android_free_buffer(void *data) {
 	free(data);
 }
 
 // ── Notifications ─────────────────────────────────────────────────
 
-static JavaVM *volt_vm = NULL;
-static jclass volt_activity_class = NULL;
-static volatile int volt_foreground = 0;
+static _Atomic int volt_foreground = 0;
 static pthread_mutex_t volt_open_mutex = PTHREAD_MUTEX_INITIALIZER;
 static int volt_open_chat_id = 0;
 static int volt_open_server_id = 0;
@@ -327,6 +198,7 @@ JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeInit(JNIEnv *env, jc
 	if (volt_activity_class == NULL) {
 		(*env)->GetJavaVM(env, &volt_vm);
 		volt_activity_class = (jclass)(*env)->NewGlobalRef(env, cls);
+		volt_activity_field = (*env)->GetStaticFieldID(env, cls, "activeActivity", "Lim/volt/android/VActivity;");
 	}
 }
 
@@ -334,7 +206,7 @@ JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeOnForeground(JNIEnv 
 		jboolean foreground) {
 	(void)env;
 	(void)cls;
-	volt_foreground = foreground ? 1 : 0;
+	atomic_store(&volt_foreground, foreground ? 1 : 0);
 	volt_wake();
 }
 
@@ -350,7 +222,7 @@ JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeOnOpenChat(JNIEnv *e
 }
 
 static int volt_android_is_foreground(void) {
-	return volt_foreground;
+	return atomic_load(&volt_foreground);
 }
 
 // volt_android_take_open_chat returns the chat of a tapped notification, once,
@@ -533,15 +405,12 @@ static void volt_android_clear_call_ring(const char *id) {
 	volt_static_release(env, attached);
 }
 
-// The service's process has no NativeActivity to initialize the V runtime.
-// Its main looper calls this before any of the V workers are spawned.
-extern void _vinit(void);
+// Initialize the service process on its main looper before spawning workers.
 extern int volt_connection_start(char *path, int generation);
 
 JNIEXPORT jboolean JNICALL Java_im_volt_android_VActivity_nativeStartConnection(JNIEnv *env, jclass cls,
 		jstring path, jint generation) {
-	static pthread_once_t runtime = PTHREAD_ONCE_INIT;
-	pthread_once(&runtime, _vinit);
+	pthread_once(&volt_runtime, _vinit);
 	char *filename = (char *)(*env)->GetStringUTFChars(env, path, NULL);
 	if (filename == NULL) {
 		return JNI_FALSE;
@@ -634,15 +503,6 @@ static void volt_android_open_battery_settings(void) {
 	volt_static_call("openBatterySettings", "()V", 0);
 }
 
-static void volt_android_show_keyboard(int show, int multiline) {
-	jvalue args[] = {{.z = show != 0}, {.z = multiline != 0}};
-	volt_android_call_activity("showKeyboard", "(ZZ)V", args);
-}
-
-static void volt_android_reset_composer_input(void) {
-	volt_android_call_activity("resetComposerInput", "()V", NULL);
-}
-
 static void volt_android_set_back_enabled(int enabled) {
 	jvalue args[] = {{.z = enabled != 0}};
 	volt_android_call_activity("setBackEnabled", "(Z)V", args);
@@ -708,11 +568,11 @@ static char *volt_android_take_voice_event(int *generation, char **kind) {
 
 static void volt_android_call_voice(int generation, const char *script, const char *action,
 		const char *argument) {
-	const ANativeActivity *activity = NULL;
+	jobject activity = NULL;
 	int attached = 0;
 	JNIEnv *env = volt_android_env(&activity, &attached);
 	if (env == NULL) return;
-	jclass cls = (*env)->GetObjectClass(env, activity->clazz);
+	jclass cls = (*env)->GetObjectClass(env, activity);
 	jmethodID method = script != NULL
 		? (*env)->GetMethodID(env, cls, "startVoice", "(ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V")
 		: (*env)->GetMethodID(env, cls, "voiceCommand", "(ILjava/lang/String;Ljava/lang/String;)V");
@@ -721,10 +581,10 @@ static void volt_android_call_voice(int generation, const char *script, const ch
 		jstring jargument = volt_jstring(env, argument);
 		if (script != NULL) {
 			jstring jscript = volt_jstring(env, script);
-			(*env)->CallVoidMethod(env, activity->clazz, method, generation, jscript, jaction, jargument);
+			(*env)->CallVoidMethod(env, activity, method, generation, jscript, jaction, jargument);
 			(*env)->DeleteLocalRef(env, jscript);
 		} else {
-			(*env)->CallVoidMethod(env, activity->clazz, method, generation, jaction, jargument);
+			(*env)->CallVoidMethod(env, activity, method, generation, jaction, jargument);
 		}
 		(*env)->DeleteLocalRef(env, jargument);
 		(*env)->DeleteLocalRef(env, jaction);

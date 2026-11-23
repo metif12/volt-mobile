@@ -5,7 +5,6 @@ import rand
 import sync
 import time
 import x.json2
-import ui2
 
 enum Screen {
 	login
@@ -164,23 +163,23 @@ mut:
 	keys        &KeyCache = &KeyCache{}
 	// Account preference shared with the mobile web view.
 	mobile_messages_left bool
-	alignment_busy        bool
-	alignment_error       string
+	alignment_busy       bool
+	alignment_error      string
 	// Data
-	dms           []ChatItem
-	servers       []ServerItem
-	server        ServerItem // Open in the servers tab; id 0 lists servers.
-	channels      []ChatItem
-	chat          ChatItem
-	msgs          []MsgItem
-	reply_to_id   int
-	reply_sources map[int]MsgItem
-	reply_scope   int
-	reaction_target int
+	dms               []ChatItem
+	servers           []ServerItem
+	server            ServerItem // Open in the servers tab; id 0 lists servers.
+	channels          []ChatItem
+	chat              ChatItem
+	msgs              []MsgItem
+	reply_to_id       int
+	reply_sources     map[int]MsgItem
+	reply_scope       int
+	reaction_target   int
 	pending_reactions map[string]bool
-	has_more      bool
-	loading_older bool
-	sending       int
+	has_more          bool
+	loading_older     bool
+	sending           int
 	// Typed messages not yet confirmed, sent one at a time in order.
 	outbox          []Outgoing
 	outbox_busy     bool
@@ -199,7 +198,6 @@ mut:
 	image_viewer      ImageViewer
 	// The Android draft's layout and Send tap are processed on the UI thread.
 	composer_layout ComposerLayout
-	send_pressed    bool
 	// Images by image_key: what each shows and whether its copy was acked.
 	images          map[string]ImageState
 	image_queue     []ImageJob
@@ -217,9 +215,8 @@ mut:
 	pending_open OpenChatRequest // A tapped notification's chat, until it can open.
 	home_loaded  bool
 	// Platform
-	keyboard_field string
-	back_enabled   bool
-	bottom_inset   f64 // Keyboard or home indicator height last laid out.
+	back_enabled bool
+	bottom_inset f64 // Keyboard or home indicator height last laid out.
 	// Results from workers, applied on the UI thread at the next build.
 	inbox_mu &sync.Mutex = sync.new_mutex()
 	inbox    []fn ()
@@ -243,7 +240,7 @@ fn post(gen int, f fn (mut a App)) {
 		}
 	}
 	a.inbox_mu.unlock()
-	ui2.request_refresh()
+	volt_request_refresh()
 }
 
 fn drain_inbox(mut a App) {
@@ -325,13 +322,13 @@ fn do_login(mut a App) {
 	if a.busy {
 		return
 	}
-	username := ui2.text('login_user').trim_space()
-	password := ui2.text('login_pass')
+	username := volt_text('login_user').trim_space()
+	password := volt_text('login_pass')
 	if username == '' || password == '' {
 		a.status = 'Enter your username and password'
 		return
 	}
-	ui2.dismiss_keyboard()
+	volt_dismiss_keyboard()
 	a.busy = true
 	a.status = 'Signing in…'
 	gen := a.session_gen
@@ -385,12 +382,12 @@ fn do_unlock(mut a App) {
 	if a.busy {
 		return
 	}
-	material := ui2.text('unlock_key')
+	material := volt_text('unlock_key')
 	if material == '' {
 		a.status = 'Enter your encryption key'
 		return
 	}
-	ui2.dismiss_keyboard()
+	volt_dismiss_keyboard()
 	a.busy = true
 	a.status = 'Unlocking your messages…'
 	gen := a.session_gen
@@ -430,8 +427,8 @@ fn unlock_with(gen int, api Api, name string, id int, enc EncryptionMe, material
 			wrap_key: hex.encode(wrap)
 			host:     base_url
 		})
-		ui2.set_text('login_pass', '')
-		ui2.set_text('unlock_key', '')
+		volt_set_text('login_pass', '')
+		volt_set_text('unlock_key', '')
 		enter_home(mut a)
 	})
 }
@@ -462,7 +459,11 @@ fn update_message_alignment(mut a App, choice ?bool) {
 		} else {
 			api.message_alignment()
 		} or {
-			message := if choice == none { 'Could not load message alignment' } else { 'Could not save message alignment' }
+			message := if choice == none {
+				'Could not load message alignment'
+			} else {
+				'Could not save message alignment'
+			}
 			post(gen, fn [message] (mut a App) {
 				a.alignment_busy = false
 				a.alignment_error = message
@@ -605,8 +606,7 @@ fn open_chat(mut a App, chat ChatItem) {
 	a.loading_older = true
 	a.status = ''
 	a.screen = .chat
-	ui2.set_text('composer', '')
-	platform_reset_composer_input()
+	volt_set_text('composer', '')
 	mark_read(mut a, chat.id)
 	platform_seen_chat(chat.id)
 	gen := a.session_gen
@@ -751,12 +751,11 @@ fn mark_read(mut a App, chat_id int) {
 
 // send_current shows the typed message at once and queues it for sending.
 fn send_current(mut a App) {
-	text := ui2.text('composer').trim_space()
+	text := volt_text('composer').trim_space()
 	if text == '' || a.chat.id == 0 {
 		return
 	}
-	ui2.set_text('composer', '')
-	platform_reset_composer_input()
+	volt_set_text('composer', '')
 	a.status = ''
 	item := MsgItem{
 		user:        a.username

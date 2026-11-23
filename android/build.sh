@@ -17,7 +17,6 @@ set -euo pipefail
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 app_dir="$(cd -- "$script_dir/../app" && pwd)"
 out_dir="$script_dir/build"
-ui2_assets="${VMODULES:-$HOME/.vmodules}/ui2/assets"
 mode="${1:-debug}"
 
 find_vab() {
@@ -57,11 +56,7 @@ fi
 export PATH="${JAVA_HOME:+$JAVA_HOME/bin:}$PATH"
 
 vab="$(find_vab)"
-if [ ! -f "$ui2_assets/fonts/NotoEmoji-Regular.ttf" ]; then
-	echo "ui2's emoji font is missing from $ui2_assets/fonts" >&2
-	exit 1
-fi
-v_flags=(-f '-enable-globals' -f '-d sokol_gles3')
+v_flags=(-f '-enable-globals' -f '-d ui2_headless' -f '-gc vgc')
 case "${VOLT_DEV:-}" in
 	1 | true | yes | on) v_flags+=(-f '-d volt_dev') ;;
 esac
@@ -90,7 +85,7 @@ mkdir -p "$out_dir"
 	--version-code 3 \
 	--min-sdk-version 24 \
 	--icon "$script_dir/../icon.png" \
-	--assets "$ui2_assets" \
+	--cflag "-include \"$app_dir/vgc_android.h\"" \
 	--package-overrides "$script_dir/java" \
 	--archs "$archs" \
 	"${v_flags[@]}" \

@@ -33,7 +33,7 @@ fn begin_reply(mut a App, id int) {
 		return
 	}
 	a.reply_to_id = id
-	ui2.focus('composer')
+	volt_focus('composer')
 }
 
 fn reply_source(a &App, id int) MsgItem {

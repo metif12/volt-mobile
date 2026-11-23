@@ -2,24 +2,16 @@ module main
 
 import ui2
 
-// Volt for Android and iOS: one ui2 code base. ui2 draws it with its own gg
-// renderer on Android and with native UIKit controls on iOS; on the desktop it
-// runs in a phone-sized window for development.
-
 const app_version = '0.3.0'
 
 fn main() {
-	$if android || (macos && ui2_custom_rendering ?) {
-		// ui2 rebuilds on scroll when a handler is registered. The lists
-		// need that rebuild to mount rows entering the viewport.
-		ui2.on_scroll(fn (_ string) {})
-	}
-	$if !ios {
-		ui2.on_key_event(on_key_event)
-	}
 	$if ios {
 		ui2.run(build, on_event)
-	} $else {
+	} $else $if !android {
+		$if macos && ui2_custom_rendering ? {
+			ui2.on_scroll(fn (_ string) {})
+		}
+		ui2.on_key_event(on_key_event)
 		ui2.run_window('Volt', 400, 820, build, on_event)
 	}
 }
@@ -31,24 +23,9 @@ fn build() ui2.Element {
 	}
 	drain_inbox(mut a)
 	voice_media_events(mut a)
-	if input := platform_frame(mut a) {
-		if a.call.phase == .idle && a.call_notice == '' && a.image_viewer.path == '' && a.reaction_target == 0 && a.pending_image.bytes.len == 0
-			&& apply_android_input(a.keyboard_field, input) {
-			submit_field(mut a, a.keyboard_field)
-		}
-		if input.back {
-			go_back(mut a)
-		}
-		if input.paste && a.screen == .chat && a.image_viewer.path == '' && a.reaction_target == 0 && a.call.phase == .idle
-			&& a.call_notice == '' {
-			paste_image(mut a)
-		}
-	}
-	if a.send_pressed {
-		a.send_pressed = false
-		if a.screen == .chat && a.pending_image.bytes.len == 0 {
-			send_current(mut a)
-		}
+	if platform_take_paste() && a.screen == .chat && a.image_viewer.path == ''
+		&& a.reaction_target == 0 && a.call.phase == .idle && a.call_notice == '' {
+		paste_image(mut a)
 	}
 	if req := platform_take_open_chat() {
 		a.image_viewer = ImageViewer{}
@@ -73,7 +50,7 @@ fn build() ui2.Element {
 		a.scroll_bottom = 2
 	}
 	a.bottom_inset = inset
-	b := ui2.bounds()
+	b := volt_bounds()
 	top := top_inset()
 	mut children := match a.screen {
 		.login { login_screen(a, b, top) }
@@ -95,16 +72,6 @@ fn build() ui2.Element {
 		children << voice_call_view(a.call, a.call_notice, b)
 	}
 	return ui2.screen(c_bg, children)
-}
-
-// submit_field handles Return in a text field.
-fn submit_field(mut a App, field string) {
-	match field {
-		'login_user' { ui2.focus('login_pass') }
-		'login_pass' { do_login(mut a) }
-		'unlock_key' { do_unlock(mut a) }
-		else {}
-	}
 }
 
 fn go_back(mut a App) {
@@ -129,7 +96,7 @@ fn go_back(mut a App) {
 	}
 	match a.screen {
 		.chat, .settings {
-			ui2.dismiss_keyboard()
+			volt_dismiss_keyboard()
 			a.reply_to_id = 0
 			a.status = ''
 			a.screen = .home
@@ -149,15 +116,15 @@ fn go_back(mut a App) {
 
 // on_key_event catches Cmd+V (Ctrl+V) with an image on the clipboard before
 // the composer pastes it as nothing. iOS has its own key command
-// (platform_ios.h), and Android's keyboard goes through VActivity.
+// (platform_ios.h), and Android handles paste in the native text field.
 fn on_key_event(event ui2.KeyEvent) {
-	$if !ios {
+	$if !ios && !android {
 		mut a := app()
 		if a.reaction_target > 0 || a.pending_image.bytes.len > 0 {
 			if event.code == .escape {
 				go_back(mut a)
 				ui2.consume_key()
-				ui2.refresh()
+				volt_refresh()
 			}
 			return
 		}
@@ -169,7 +136,7 @@ fn on_key_event(event ui2.KeyEvent) {
 		}
 		ui2.consume_key()
 		paste_image(mut a)
-		ui2.refresh()
+		volt_refresh()
 	}
 }
 
@@ -177,13 +144,13 @@ fn on_event(id string) {
 	mut a := app()
 	if a.call.phase != .idle || a.call_notice != '' {
 		voice_action(mut a, id)
-		ui2.refresh()
+		volt_refresh()
 		return
 	}
 	if a.image_viewer.path != '' {
-		if id == 'close_image' {
+		if id == 'close_image' || id == 'back' {
 			go_back(mut a)
-			ui2.refresh()
+			volt_refresh()
 		}
 		return
 	}
@@ -195,7 +162,7 @@ fn on_event(id string) {
 			'cancel_image', 'cancel_image_backdrop', 'back' { discard_pending_image(mut a) }
 			else {}
 		}
-		ui2.refresh()
+		volt_refresh()
 		return
 	}
 	if a.reaction_target > 0 {
@@ -205,12 +172,12 @@ fn on_event(id string) {
 		} else if id == 'close_reaction_picker' || id == 'back' {
 			a.reaction_target = 0
 		}
-		ui2.refresh()
+		volt_refresh()
 		return
 	}
 	match id {
 		'login_next' {
-			ui2.focus('login_pass')
+			volt_focus('login_pass')
 		}
 		'login' {
 			do_login(mut a)
@@ -247,12 +214,7 @@ fn on_event(id string) {
 			}
 		}
 		'send' {
-			$if android {
-				// The IME can have text queued when the user taps Send.
-				a.send_pressed = true
-			} $else {
-				send_current(mut a)
-			}
+			send_current(mut a)
 		}
 		'cancel_reply' {
 			a.reply_to_id = 0
@@ -323,5 +285,5 @@ fn on_event(id string) {
 			}
 		}
 	}
-	ui2.refresh()
+	volt_refresh()
 }

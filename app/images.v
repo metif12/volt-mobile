@@ -266,7 +266,7 @@ fn pick_photo(mut a App) {
 	if a.screen != .chat || a.chat.id == 0 || a.photo_pick.request != 0 || a.pending_image.bytes.len > 0 {
 		return
 	}
-	ui2.dismiss_keyboard()
+	volt_dismiss_keyboard()
 	request := platform_pick_photo()
 	if request == 0 {
 		a.status = 'Could not open the photo picker'
@@ -340,7 +340,7 @@ fn paste_image(mut a App) {
 }
 
 fn choose_image_visibility(mut a App, bytes []u8, mime string, width int, height int, name string) {
-	ui2.dismiss_keyboard()
+	volt_dismiss_keyboard()
 	discard_pending_image(mut a)
 	a.pending_image = PendingImage{
 		bytes:    bytes

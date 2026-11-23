@@ -1,13 +1,13 @@
 # Volt for Android and iOS
 
 One [ui2](https://github.com/medvednikov/ui2) code base, in `app/`, builds both
-apps. ui2 draws it with its own gg renderer on Android and with native UIKit
-controls on iOS. The same code runs on the desktop in a phone-sized window,
+apps. Android mounts the shared views as platform widgets, and iOS uses ui2’s
+UIKit backend. The same code runs on the desktop in a phone-sized window,
 which is the quickest way to work on it:
 
 ```sh
 v -enable-globals run mobile/app                                # ui2's native macOS backend
-v -enable-globals -d ui2_custom_rendering run mobile/app        # the renderer Android uses
+v -enable-globals -d ui2_custom_rendering run mobile/app        # ui2’s custom renderer
 v -enable-globals -d volt_dev run mobile/app                    # against http://localhost:8077
 v -enable-globals test mobile/app                               # crypto and app logic tests
 ```
@@ -63,7 +63,7 @@ password, so the app reopens without the slow derivation.
 | `app/transport_ios.v`, `app/transport_ios.h` | iOS: NSURLSession, since V's `net` does not build for iOS |
 | `app/notify.v` | Which live messages notify, decided on the socket thread |
 | `app/platform*.v/h` | Data directory, keyboard, Back, clipboard images, photo picker and notifications |
-| `android/` | vab packaging, manifest and `VActivity` |
+| `android/` | Native widgets in `VoltViews`, activity, connection service and vab packaging |
 | `ios/` | Build script, Info.plist, launch screen, icon, Xcode project for signing |
 
 ## Android
@@ -80,10 +80,10 @@ mobile/android/build.sh run        # install and launch on a connected device
 
 The APK is signed with vab's debug key. Android 7.0 (API 24) or newer.
 
-NativeActivity gets no text from the soft keyboard on its own. `VActivity` adds an
-invisible view with an input connection and queues what the IME commits,
-composing text included; a pipe on the render thread's looper wakes ui2 to take
-it. On Android 13+ Back goes back a screen; sokol would otherwise close the app.
+Android uses the system editor, input method, scrolling and accessibility tree.
+The activity renders the visible view tree when state changes or the user
+scrolls. The activity and connection service both use VGC, with Volt’s
+shared-library data scanned as collector roots.
 
 While signed in, Volt's foreground connection service owns the WebSocket and
 sends presence heartbeats. It runs in a separate process, so going Home or

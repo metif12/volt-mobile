@@ -18,7 +18,7 @@ fn begin_reaction(mut a App, id int) {
 	if a.screen != .chat || id <= 0 || i == a.msgs.len || a.msgs[i].id != id {
 		return
 	}
-	ui2.dismiss_keyboard()
+	volt_dismiss_keyboard()
 	a.reaction_target = id
 }
 

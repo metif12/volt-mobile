@@ -126,7 +126,7 @@ fn read_android_socket(session int, alive fn () bool, on_open fn (), on_frame fn
 			continue
 		}
 		defer {
-			unsafe { free(frame) }
+			C.volt_android_free_buffer(frame)
 		}
 		if !alive() {
 			return

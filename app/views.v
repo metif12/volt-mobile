@@ -156,7 +156,7 @@ fn login_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 		y, w, 48), !a.busy)
 	y += 64
 	if a.status != '' {
-		lines := ui2.wrap_text_to_width(a.status, style(c_danger, 14, false), w)
+		lines := volt_wrap_text_to_width(a.status, style(c_danger, 14, false), w)
 		color := if a.busy { c_dim } else { c_danger }
 		for line in lines {
 			out << label(line, ui2.rect(x, y, w, 20), centered(color, 14, false))
@@ -176,7 +176,7 @@ fn unlock_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 	mut out := []ui2.Element{}
 	out << label('Unlock messages', ui2.rect(x, y, w, 30), centered(c_text, 24, true))
 	y += 44
-	for line in ui2.wrap_text_to_width('Your account uses a separate encryption key. Enter it to read and send messages.',
+	for line in volt_wrap_text_to_width('Your account uses a separate encryption key. Enter it to read and send messages.',
 		style(c_dim, 15, false), w) {
 		out << label(line, ui2.rect(x, y, w, 20), centered(c_dim, 15, false))
 		y += 20
@@ -191,7 +191,7 @@ fn unlock_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 	out << link_button('logout', 'Sign out', ui2.rect(x, y, w, 40), c_dim)
 	y += 52
 	if a.status != '' {
-		for line in ui2.wrap_text_to_width(a.status, style(c_danger, 14, false), w) {
+		for line in volt_wrap_text_to_width(a.status, style(c_danger, 14, false), w) {
 			out << label(line, ui2.rect(x, y, w, 20), centered(if a.busy { c_dim } else { c_danger },
 				14, false))
 			y += 20
@@ -299,7 +299,7 @@ fn home_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 	$if android || (macos && ui2_custom_rendering ?) {
 		if count > 0 {
 			layout := ui2.virtual_list_fixed(count, row_h, 0) or { panic(err) }
-			range := layout.range(math.max(0.0, list_h), ui2.scroll_offset(id) - row_y, 4)
+			range := layout.range(math.max(0.0, list_h), volt_scroll_offset(id) - row_y, 4)
 			first_row, end = range.start, range.end
 			rows << scroll_extent(row_y + range.total)
 		}
@@ -389,7 +389,7 @@ fn open_image(mut a App, key string) {
 	if a.screen != .chat || st.status != .ready {
 		return
 	}
-	ui2.dismiss_keyboard()
+	volt_dismiss_keyboard()
 	a.image_viewer = ImageViewer{
 		path: st.path
 		size: ui2.image_natural_size(st.path) or { ui2.ImageSize{} }
@@ -463,7 +463,7 @@ const status_w = 26.0
 const outgoing_pad = 8.0
 
 fn transcript_width() f64 {
-	return ui2.bounds().width - msg_x - pad
+	return volt_bounds().width - msg_x - pad
 }
 
 fn same_group(prev MsgItem, m MsgItem) bool {
@@ -478,7 +478,7 @@ fn (mut layout TranscriptLayout) invalidate_from(index int) {
 }
 
 fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left bool) f64 {
-	exact := ui2.text_measurement_exact()
+	exact := volt_text_measurement_exact()
 	if width != layout.width || exact != layout.exact || messages_left != layout.messages_left {
 		layout.rows.clear()
 		layout.width = width
@@ -523,12 +523,12 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 		horizontal_padding := if right_aligned { 2 * outgoing_pad } else { 0.0 }
 		non_text_width := horizontal_padding + if own { status_w } else { 0.0 }
 		text_style := message_text_style(m, c_text)
-		lines := ui2.wrap_text_to_width(m.text, text_style, body_width - non_text_width)
+		lines := volt_wrap_text_to_width(m.text, text_style, body_width - non_text_width)
 		mut fitted_width := body_width
 		if right_aligned {
 			mut line_width := 0.0
 			for line in lines {
-				line_width = math.max(line_width, ui2.measure_text_width(line, text_style))
+				line_width = math.max(line_width, volt_measure_text_width(line, text_style))
 			}
 			fitted_width = math.min(body_width, math.ceil(line_width) + non_text_width + 2)
 		}
@@ -542,7 +542,7 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 			right_aligned: right_aligned
 			body_w:        fitted_width
 			lines:         lines
-			reactions:    reactions
+			reactions:     reactions
 		}
 		y = end
 	}
@@ -667,7 +667,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	content_h := a.transcript_layout.update(a.msgs, width, a.mobile_messages_left)
 	offset := if a.has_more { older_h } else { 0.0 }
 	transcript_id := 'transcript_${a.chat.id}_${a.transcript_gen}'
-	old_scroll := ui2.scroll_offset(transcript_id)
+	old_scroll := volt_scroll_offset(transcript_id)
 	if field_h > previous_field_h && previous_field_h > 0
 		&& old_scroll + list_h + field_h - previous_field_h >= content_h + offset - 2 * line_h {
 		// Keep the newest messages visible when the composer grows at the end.
@@ -685,8 +685,8 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		a.scroll_bottom = 0
 	}
 	if a.scroll_builds > 0 {
-		ui2.scroll_to_offset(transcript_id, a.scroll_target)
-		scroll = ui2.scroll_offset(transcript_id)
+		volt_scroll_to_offset(transcript_id, a.scroll_target)
+		scroll = volt_scroll_offset(transcript_id)
 		if a.transcript_new {
 			// The fresh scroll view will apply the requested position as it mounts.
 			scroll = a.scroll_target
@@ -694,7 +694,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		a.scroll_builds--
 		if a.scroll_builds > 0 {
 			// Clamped to the old range now, the next build reaches the new end.
-			ui2.after(0, fn () {})
+			volt_after(0, fn () {})
 		}
 	}
 	a.transcript_new = false
@@ -723,7 +723,11 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		right_edge := b.width - msg_x
 		body_x := if row.right_aligned { right_edge - row.body_w } else { msg_x }
 		reply_x := if row.right_aligned { body_x - reply_action_w } else { body_x + row.body_w }
-		reaction_x := if row.right_aligned { reply_x - reaction_action_w } else { reply_x + reply_action_w }
+		reaction_x := if row.right_aligned {
+			reply_x - reaction_action_w
+		} else {
+			reply_x + reply_action_w
+		}
 		body_line_h := if m.reply_to_id > 0 { reply_line_h } else { line_h }
 		if row.starts_group {
 			top_y := y - 22
@@ -733,9 +737,9 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 			timestamp := clock_time(m.time)
 			if row.right_aligned {
 				time_style := style(c_dim, 12, false)
-				time_w := ui2.measure_text_width(timestamp, time_style) + 4
+				time_w := volt_measure_text_width(timestamp, time_style) + 4
 				time_x := right_edge - time_w
-				name_w := math.min(ui2.measure_text_width(m.user, name_style) + 4, width - time_w - 6)
+				name_w := math.min(volt_measure_text_width(m.user, name_style) + 4, width - time_w - 6)
 				children << label(m.user, ui2.rect(time_x - name_w - 6, top_y, name_w, 20),
 					name_style)
 				children << label(timestamp, ui2.rect(time_x, top_y + 2, time_w, 18), time_style)
@@ -743,15 +747,15 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 				$if android {
 					time_style := ui2.TextStyle{
 						color: c_dim
-						size: 12
+						size:  12
 						align: .right
 					}
-					time_w := ui2.measure_text_width(timestamp, time_style) + 4
+					time_w := volt_measure_text_width(timestamp, time_style) + 4
 					time_x := msg_x + width - time_w
 					children << label(m.user, ui2.rect(msg_x, top_y, width - time_w - 6, 20), name_style)
 					children << label(timestamp, ui2.rect(time_x, top_y + 2, time_w, 18), time_style)
 				} $else {
-					name_w := ui2.measure_text_width(m.user, name_style) + 4
+					name_w := volt_measure_text_width(m.user, name_style) + 4
 					children << label(m.user, ui2.rect(msg_x, top_y, name_w, 20), name_style)
 					children << label(timestamp, ui2.rect(msg_x + name_w + 6, top_y + 2, 120, 18), style(c_dim, 12, false))
 				}
@@ -775,9 +779,9 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		}
 		if row.image_h > 0 {
 			$if android {
-				// ui2 preloads every image element, even ones in the overscan
-				// rows that it then culls and evicts. Only mount visible images.
-				if a.image_viewer.path != '' || y + row.image_h <= scroll || y >= scroll + list_h {
+				// Keep previews near the viewport so a native scroll can move
+				// a short distance before rebuilding without showing gaps.
+				if a.image_viewer.path != '' || y + row.image_h <= scroll - 24 || y >= scroll + list_h + 24 {
 					continue
 				}
 			}
@@ -902,18 +906,18 @@ fn settings_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 	alignment_label := 'Show my messages on the left'
 	content << ui2.view('', ui2.rect(pad, y, row_width, 48), box(c_panel, 10), [
 		label(alignment_label, ui2.rect(14, 0, row_width - 88, 48), ui2.TextStyle{
-			color: c_text
-			size: 15
-			lines: 2
+			color:  c_text
+			size:   15
+			lines:  2
 			valign: .middle
 		}),
 		ui2.switch_control(ui2.SwitchConfig{
-			id: 'mobile_messages_left'
-			frame: ui2.rect(row_width - 70, 0, 60, 48)
-			active: a.mobile_messages_left
-			enabled: !a.alignment_busy
+			id:                  'mobile_messages_left'
+			frame:               ui2.rect(row_width - 70, 0, 60, 48)
+			active:              a.mobile_messages_left
+			enabled:             !a.alignment_busy
 			accessibility_label: alignment_label
-			style: ui2.SwitchStyle{ active_track_color: c_accent }
+			style:               ui2.SwitchStyle{ active_track_color: c_accent }
 		}),
 	])
 	y += 56

@@ -1,0 +1,233 @@
+module main
+
+import json2
+import math
+import ui2
+
+#include "@DIR/native_ui_android.h"
+
+fn C.volt_ui_tree(data &u8, len int)
+fn C.volt_ui_text(id &char, len &int) &u8
+fn C.volt_ui_set_text(id &char, text &char)
+fn C.volt_ui_focus(id &char)
+fn C.volt_ui_scroll_offset(id &char) f64
+fn C.volt_ui_scroll_to(id &char, offset f64)
+fn C.volt_ui_measure(text &char, size f64, family &char, flags int) f64
+fn C.volt_ui_timer(id u64, ms i64)
+fn C.volt_wake()
+
+__global (
+	android_files_dir string
+	android_bounds    ui2.Rect
+	android_timers    map[u64]ui2.TimerFn
+	android_timer_id  u64
+	android_widths    map[string]f64
+)
+
+struct AndroidStop {
+	color    u32
+	opacity  f64
+	position f64
+}
+
+struct AndroidNode {
+	parent      int
+	kind        string
+	id          string
+	key         string
+	action      string
+	submit      string
+	name        string
+	x           f64
+	y           f64
+	width       f64
+	height      f64
+	bg          u32
+	radius      f64
+	opacity     f64
+	transparent bool
+	border      u32
+	edges       []f64
+	angle       f64
+	stops       []AndroidStop
+	color       u32
+	size        f64
+	align       int
+	valign      int
+	lines       int
+	font        string
+	flags       int
+	text        string
+	hint        string
+	path        string
+	enabled     bool
+	press       bool
+	long_press  bool
+	secure      bool
+	autocorrect bool
+	padding     f64
+	checked     bool
+	tint        u32
+}
+
+fn append_android_node(mut nodes []AndroidNode, el ui2.Element, parent int, index int) {
+	if el.hidden {
+		return
+	}
+	node := nodes.len
+	b := el.box
+	t := el.text_style
+	nodes << AndroidNode{
+		parent:      parent
+		kind:        el.kind.str()
+		id:          el.id
+		key:         if el.key != '' {
+			el.key
+		} else if el.id != '' {
+			el.id
+		} else {
+			index.str()
+		}
+		action:      if el.action_id != '' { el.action_id } else { el.id }
+		submit:      el.submit_id
+		name:        el.accessibility_label
+		x:           el.frame.x
+		y:           el.frame.y
+		width:       el.frame.width
+		height:      el.frame.height
+		bg:          b.bg
+		radius:      b.radius
+		opacity:     b.opacity
+		transparent: b.transparent || el.kind == .label
+		border:      b.border_color
+		edges:       [b.border_left, b.border_top, b.border_right, b.border_bottom]
+		angle:       b.gradient.angle
+		stops:       b.gradient.stops.map(AndroidStop{ color: it.color, opacity: it.opacity, position: it.position })
+		color:       t.color
+		size:        t.size
+		align:       int(t.align)
+		valign:      int(t.valign)
+		lines:       t.lines
+		font:        t.font_family
+		flags:       android_font_flags(t)
+		text:        el.text
+		hint:        el.placeholder
+		path:        el.image_path
+		enabled:     el.enabled
+		press:       el.clickable || el.button_behavior
+		long_press:  el.long_press
+		secure:      el.secure
+		autocorrect: el.autocorrect
+		padding:     el.padding_left
+		checked:     el.checked
+		tint:        el.switch_style.active_track_color
+	}
+	for i, child in el.children {
+		append_android_node(mut nodes, child, node, i)
+	}
+}
+
+@[export: 'volt_ui_start']
+fn android_ui_start(dir &char) {
+	android_files_dir = unsafe { cstring_to_vstring(dir) }
+	C.volt_android_set_back_enabled(if app().back_enabled { 1 } else { 0 })
+}
+
+@[export: 'volt_ui_render']
+fn android_ui_render(width f64, height f64) {
+	mut a := app()
+	if android_bounds.height > height && android_bounds.width == width && a.screen == .chat {
+		a.scroll_bottom = 2
+	}
+	android_bounds = ui2.rect(0, 0, width, height)
+	mut nodes := []AndroidNode{cap: 128}
+	append_android_node(mut nodes, build(), -1, 0)
+	tree := json2.encode(nodes)
+	C.volt_ui_tree(tree.str, tree.len)
+}
+
+@[export: 'volt_ui_event']
+fn android_ui_event(data &u8, len int) {
+	id := unsafe { data.vstring_with_len(len) }
+	if id == 'back' {
+		mut a := app()
+		go_back(mut a)
+		volt_refresh()
+		return
+	}
+	on_event(id)
+}
+
+fn android_text(id string) string {
+	mut len := 0
+	data := C.volt_ui_text(id.str, &len)
+	if data == unsafe { nil } {
+		return ''
+	}
+	value := unsafe { data.vstring_with_len(len).clone() }
+	C.volt_android_free_buffer(data)
+	return value
+}
+
+fn android_after(seconds f64, callback ui2.TimerFn) ui2.TimerId {
+	android_timer_id++
+	android_timers[android_timer_id] = callback
+	C.volt_ui_timer(android_timer_id, i64(math.max(0, seconds) * 1000))
+	return ui2.TimerId(android_timer_id)
+}
+
+fn delete_android_timer(id ui2.TimerId) {
+	android_timers.delete(u64(id))
+}
+
+@[export: 'volt_ui_fire_timer']
+fn android_fire_timer(id u64) {
+	callback := android_timers[id] or { return }
+	android_timers.delete(id)
+	callback()
+	volt_refresh()
+}
+
+fn android_font_flags(style ui2.TextStyle) int {
+	return (if style.bold { 1 } else { 0 }) | (if style.italic { 2 } else { 0 }) |
+		(if style.underline { 4 } else { 0 }) | (if style.strikethrough { 8 } else { 0 })
+}
+
+fn android_measure(text string, style ui2.TextStyle) f64 {
+	flags := android_font_flags(style)
+	key := '${style.size}|${style.font_family}|${flags}|${text}'
+	if width := android_widths[key] {
+		return width
+	}
+	width := C.volt_ui_measure(text.str, style.size, style.font_family.str, flags)
+	if android_widths.len >= 4096 {
+		android_widths.clear()
+	}
+	android_widths[key] = width
+	return width
+}
+
+fn android_wrap(text string, style ui2.TextStyle, width f64) []string {
+	if width <= 0 {
+		return text.split('\n')
+	}
+	mut lines := []string{}
+	for paragraph in text.split('\n') {
+		mut line := ''
+		for word in paragraph.split(' ') {
+			if line == '' {
+				line = word
+				continue
+			}
+			candidate := line + ' ' + word
+			if android_measure(candidate, style) <= width {
+				line = candidate
+			} else {
+				lines << line
+				line = word
+			}
+		}
+		lines << line
+	}
+	return lines
+}
