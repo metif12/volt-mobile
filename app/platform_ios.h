@@ -7,6 +7,7 @@
 #import <UIKit/UIKit.h>
 #import <ImageIO/ImageIO.h>
 #import <PhotosUI/PhotosUI.h>
+#import <SafariServices/SafariServices.h>
 #import <objc/runtime.h>
 
 // V's iOS println goes through this (thirdparty/ios/ios.m), but V emits no
@@ -270,6 +271,39 @@ static int volt_ios_take_photo(struct VoltPhotoResult *result) {
 	*result = volt_ios_photo_result;
 	volt_ios_photo_result = (struct VoltPhotoResult){0};
 	return result->request != 0;
+}
+
+static void (*volt_ios_workspace_closed)(void);
+
+@interface VoltWorkspaceDelegate : NSObject <SFSafariViewControllerDelegate>
+@end
+
+@implementation VoltWorkspaceDelegate
+- (void)safariViewControllerDidFinish:(SFSafariViewController *)controller {
+	if (volt_ios_workspace_closed) volt_ios_workspace_closed();
+}
+@end
+
+static int volt_ios_open_web_workspace(const char *url, void (*closed)(void)) {
+	NSURL *address = [NSURL URLWithString:[NSString stringWithUTF8String:url]];
+	if (address == nil) return 0;
+	UIViewController *root = nil;
+	for (UIWindow *window in [UIApplication sharedApplication].windows) {
+		if (window.isKeyWindow) {
+			root = window.rootViewController;
+			break;
+		}
+	}
+	if (root == nil || root.presentedViewController != nil) return 0;
+	static VoltWorkspaceDelegate *delegate;
+	if (delegate == nil) delegate = [[VoltWorkspaceDelegate alloc] init];
+	volt_ios_workspace_closed = closed;
+	SFSafariViewController *browser = [[SFSafariViewController alloc] initWithURL:address];
+	browser.delegate = delegate;
+	browser.preferredBarTintColor = [UIColor colorWithRed:22.0/255 green:24.0/255 blue:31.0/255 alpha:1];
+	[root presentViewController:browser animated:YES completion:nil];
+	[browser release];
+	return 1;
 }
 
 #endif

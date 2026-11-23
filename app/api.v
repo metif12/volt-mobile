@@ -98,7 +98,7 @@ struct ApiMsg {
 	reactions   []ApiReaction
 }
 
-struct ApiMediaHistory {
+struct ApiChatHistory {
 	cleared_id  int
 	messages    []ApiMsg
 	next_before int
@@ -206,6 +206,25 @@ fn (api Api) set_message_alignment(left bool) !MobileMessageAlignment {
 	return api.post[MobileMessageAlignment]('/me/message-alignment', body)
 }
 
+struct ChatAppearance {
+	color               string
+	bubble_transparency int
+}
+
+struct ChatAppearanceChange {
+	color               ?string
+	bubble_transparency ?int
+}
+
+fn (api Api) chat_appearance() !ChatAppearance {
+	return api.get[ChatAppearance]('/me/chat-appearance')
+}
+
+fn (api Api) save_chat_appearance(change ChatAppearanceChange) !ChatAppearance {
+	return json2.decode[ChatAppearance](api.request('PATCH', '/me/chat-appearance',
+		json2.encode(change))!)!
+}
+
 struct ChatWallpaperData {
 	data string
 }
@@ -259,9 +278,9 @@ fn (api Api) messages(chat_id int, before int) ![]ApiMsg {
 	return api.get[[]ApiMsg]('/chats/${chat_id}/messages${query}')
 }
 
-fn (api Api) media_history(chat_id int, before int) !ApiMediaHistory {
+fn (api Api) chat_history(chat_id int, before int) !ApiChatHistory {
 	query := if before > 0 { '?before=${before}' } else { '' }
-	return api.get[ApiMediaHistory]('/chats/${chat_id}/history${query}')
+	return api.get[ApiChatHistory]('/chats/${chat_id}/history${query}')
 }
 
 fn (api Api) reply_source(chat_id int, message_id int) !ApiMsg {

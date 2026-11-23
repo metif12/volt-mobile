@@ -24,7 +24,7 @@ fn build() ui2.Element {
 	drain_inbox(mut a)
 	voice_media_events(mut a)
 	if platform_take_paste() && a.screen == .chat && a.image_viewer.path == ''
-		&& !a.media.open && !a.rename_contact.open && a.voice_draft.id == 0
+		&& !a.media.open && !a.history_search.open && !a.rename_contact.open && a.voice_draft.id == 0
 		&& a.reaction_target == 0 && a.call.phase == .idle && a.call_notice == '' {
 		paste_image(mut a)
 	}
@@ -67,6 +67,9 @@ fn build() ui2.Element {
 	if a.media.open && a.screen == .chat {
 		children << media_gallery(mut a, b, top)
 	}
+	if a.history_search.open && a.screen == .chat {
+		children << history_search_view(a, b, top)
+	}
 	if a.rename_contact.open {
 		children << contact_rename_dialog(a, b)
 	}
@@ -82,7 +85,12 @@ fn build() ui2.Element {
 	if a.call.phase != .idle || a.call_notice != '' {
 		children << voice_call_view(a.call, a.call_notice, b)
 	}
-	return ui2.screen(c_bg, children)
+	return ui2.screen(if a.screen == .chat {
+		chat_panel_color(a.appearance.saved.color)
+	} else {
+		c_bg
+	},
+		children)
 }
 
 fn go_back(mut a App) {
@@ -113,6 +121,10 @@ fn go_back(mut a App) {
 	}
 	if a.media.open {
 		reset_chat_media(mut a)
+		return
+	}
+	if a.history_search.open {
+		close_history_search(mut a)
 		return
 	}
 	if a.rename_contact.open {
@@ -155,7 +167,8 @@ fn go_back(mut a App) {
 fn on_key_event(event ui2.KeyEvent) {
 	$if !ios && !android {
 		mut a := app()
-		if a.media.open || a.rename_contact.open || a.reaction_target > 0 || a.pending_image.bytes.len > 0 || a.voice_draft.id != 0 {
+		if a.media.open || a.history_search.open || a.rename_contact.open || a.reaction_target > 0
+			|| a.pending_image.bytes.len > 0 || a.voice_draft.id != 0 {
 			if event.code == .escape {
 				go_back(mut a)
 				ui2.consume_key()
@@ -246,12 +259,37 @@ fn on_event(id string) {
 		volt_refresh()
 		return
 	}
+	if a.history_search.open {
+		match id {
+			'back' { close_history_search(mut a) }
+			'search_submit' { start_history_search(mut a) }
+			'search_older' {
+				if a.history_search.before > 0 {
+					load_history_search(mut a)
+				}
+			}
+			else {
+				if id.starts_with('search_jump:') {
+					message_id := id.all_after(':').int()
+					if a.history_search.results.any(it.id == message_id) {
+						close_history_search(mut a)
+						jump_to_chat_message(mut a, message_id)
+					}
+				}
+			}
+		}
+		volt_refresh()
+		return
+	}
 	match id {
 		'rename_contact' {
 			open_contact_rename(mut a)
 		}
 		'open_media' {
 			open_chat_media(mut a)
+		}
+		'open_history_search' {
+			open_history_search(mut a)
 		}
 		'login_next' {
 			volt_focus('login_pass')
@@ -270,6 +308,7 @@ fn on_event(id string) {
 			a.status = ''
 			a.screen = .settings
 			update_message_alignment(mut a, none)
+			update_chat_appearance(mut a, none)
 			load_wallpaper(mut a)
 		}
 		'mobile_messages_left' {
@@ -283,6 +322,19 @@ fn on_event(id string) {
 		}
 		'tab:servers' {
 			a.tab = .servers
+		}
+		'open_web_workspace' {
+			if !platform_open_web_workspace() {
+				a.status = 'Could not open the web workspace'
+			}
+		}
+		'web_workspace_return' {
+			if a.screen == .home && a.private_key.is_valid() {
+				load_home(mut a)
+				update_message_alignment(mut a, none)
+				update_chat_appearance(mut a, none)
+				load_wallpaper(mut a)
+			}
 		}
 		'retry' {
 			a.status = ''
@@ -326,6 +378,17 @@ fn on_event(id string) {
 		'save_wallpaper' {
 			save_wallpaper(mut a)
 		}
+		'save_chat_appearance' {
+			save_appearance(mut a)
+		}
+		'reset_chat_color' {
+			volt_set_text(appearance_color_field, '')
+		}
+		transparency_slider {
+			$if !android {
+				update_transparency_draft(mut a, ui2.slider_value(transparency_slider))
+			}
+		}
 		'call_start' {
 			$if android {
 				start_voice_call(mut a)
@@ -338,7 +401,9 @@ fn on_event(id string) {
 			platform_open_battery_settings()
 		}
 		else {
-			if id.starts_with('chat:') {
+			if id.starts_with('slider:${transparency_slider}:') {
+				update_transparency_draft(mut a, id.all_after_last(':').f64())
+			} else if id.starts_with('chat:') {
 				chat_id := id.all_after(':').int()
 				for chat in a.dms {
 					if chat.id == chat_id {

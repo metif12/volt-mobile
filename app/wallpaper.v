@@ -186,7 +186,7 @@ fn commit_wallpaper(api Api, draft WallpaperImage) ! {
 	api.save_chat_wallpaper(data)!
 }
 
-fn wallpaper_view(id string, frame ui2.Rect, image WallpaperImage, backdrop bool) ui2.Element {
+fn wallpaper_view(id string, frame ui2.Rect, image WallpaperImage, backdrop bool, bg u32) ui2.Element {
 	fit := if backdrop { ui2.ImageFit.cover } else { ui2.ImageFit.contain }
 	drawn := ui2.image_fit_rect(fit, frame.width, frame.height, image.size.width,
 		image.size.height, 0.5, 0.5)
@@ -198,11 +198,11 @@ fn wallpaper_view(id string, frame ui2.Rect, image WallpaperImage, backdrop bool
 	]
 	if backdrop {
 		children << ui2.view('', ui2.rect(0, 0, frame.width, frame.height), ui2.BoxStyle{
-			bg:      c_bg
+			bg:      bg
 			opacity: 0.82
 		}, [])
 	}
-	return ui2.view(id, frame, box(c_bg, 0), children)
+	return ui2.view(id, frame, box(bg, 0), children)
 }
 
 fn wallpaper_setting(a &App, frame ui2.Rect) ui2.Element {
@@ -216,13 +216,13 @@ fn wallpaper_setting(a &App, frame ui2.Rect) ui2.Element {
 	if image.path != '' {
 		preview_h := 116.0
 		children << wallpaper_view('wallpaper_preview', ui2.rect(12, y, action_w, preview_h),
-			image, false)
+			image, false, c_bg)
 		y += preview_h + 8
 	}
 	picking := a.photo_pick.wallpaper && a.photo_pick.request != 0
 	ready := !a.wallpaper.busy && !picking
 	choose_w := if image.path == '' { action_w } else { (action_w - 8) * 0.52 }
-	children << wallpaper_button('choose_wallpaper', if picking {
+	children << secondary_button('choose_wallpaper', if picking {
 		'Preparing image…'
 	} else if a.wallpaper.busy && !a.wallpaper.dirty {
 		'Loading…'
@@ -231,7 +231,7 @@ fn wallpaper_setting(a &App, frame ui2.Rect) ui2.Element {
 	},
 		ui2.rect(12, y, choose_w, 44), ready)
 	if image.path != '' {
-		children << wallpaper_button('remove_wallpaper', 'Remove',
+		children << secondary_button('remove_wallpaper', 'Remove',
 			ui2.rect(20 + choose_w, y, action_w - choose_w - 8, 44), ready)
 	}
 	y += 52
@@ -243,7 +243,7 @@ fn wallpaper_setting(a &App, frame ui2.Rect) ui2.Element {
 			'Save'
 		},
 			ui2.rect(12, y, save_w, 44), ready)
-		children << wallpaper_button('cancel_wallpaper', 'Cancel',
+		children << secondary_button('cancel_wallpaper', 'Cancel',
 			ui2.rect(20 + save_w, y, save_w, 44), ready)
 		y += 52
 	}
@@ -258,12 +258,4 @@ fn wallpaper_setting(a &App, frame ui2.Rect) ui2.Element {
 	}
 	return ui2.view('wallpaper_setting', ui2.rect(frame.x, frame.y, width, y + 4),
 		bordered_box(c_panel, 10, c_line), children)
-}
-
-fn wallpaper_button(id string, title string, frame ui2.Rect, enabled bool) ui2.Element {
-	return ui2.Element{
-		...ui2.button(id, title, frame, box(c_input, 8),
-			centered(if enabled { c_text } else { c_dim }, 14, false))
-		enabled: enabled
-	}
 }

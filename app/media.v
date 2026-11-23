@@ -90,7 +90,7 @@ fn (mut c Crypto) fetch_chat_media(chat_id int, before int, cleared_id int) !Med
 	mut batch := MediaBatch{ before: before, cleared_id: cleared_id }
 	mut tried := map[string]bool{}
 	for _ in 0 .. 10 {
-		page := c.api.media_history(chat_id, batch.before)!
+		page := c.api.chat_history(chat_id, batch.before)!
 		if batch.before > 0 && page.cleared_id != batch.cleared_id {
 			return MediaBatch{ cleared_id: page.cleared_id }
 		}
@@ -239,6 +239,10 @@ fn jump_from_media(mut a App, id int) {
 	if !a.media.open || !a.media.items.any(it.id == id) {
 		return
 	}
+	jump_to_chat_message(mut a, id)
+}
+
+fn jump_to_chat_message(mut a App, id int) {
 	reset_chat_media(mut a)
 	a.status = ''
 	if select_media_message(mut a, id) {

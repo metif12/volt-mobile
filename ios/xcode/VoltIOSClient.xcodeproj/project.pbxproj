@@ -226,6 +226,8 @@
 					PhotosUI,
 					"-framework",
 					ImageIO,
+					"-framework",
+					SafariServices,
 					"-force_load",
 					"$(PROJECT_DIR)/../build/xcode/$(PLATFORM_NAME)/libvolt.a",
 				);
@@ -256,6 +258,8 @@
 					PhotosUI,
 					"-framework",
 					ImageIO,
+					"-framework",
+					SafariServices,
 					"-force_load",
 					"$(PROJECT_DIR)/../build/xcode/$(PLATFORM_NAME)/libvolt.a",
 				);

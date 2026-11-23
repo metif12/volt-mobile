@@ -31,7 +31,7 @@ struct ChatItem {
 	can_call          bool
 	// DMs and group chats, where pasted images disappear from the server once
 	// every member has a copy. Community channels have no fixed audience.
-	private bool
+	private         bool
 	contact_user_id int
 mut:
 	contact_nickname string
@@ -175,6 +175,8 @@ mut:
 	mobile_messages_left bool
 	alignment_busy       bool
 	alignment_error      string
+	appearance           AppearanceSettings
+	history_search       HistorySearch
 	wallpaper            WallpaperSettings
 	// Data
 	dms               []ChatItem
@@ -469,6 +471,7 @@ fn enter_home(mut a App) {
 	}
 	load_home(mut a)
 	update_message_alignment(mut a, none)
+	update_chat_appearance(mut a, none)
 	load_wallpaper(mut a)
 	start_socket(mut a)
 }
@@ -526,6 +529,7 @@ fn logout(mut a App, reason string) {
 	a.mobile_messages_left = false
 	a.alignment_busy = false
 	a.alignment_error = ''
+	a.appearance = AppearanceSettings{}
 	a.wallpaper.clear()
 	a.photo_pick = PhotoPick{}
 	a.dms = []
@@ -534,6 +538,7 @@ fn logout(mut a App, reason string) {
 	a.channels = []
 	a.chat = ChatItem{}
 	a.rename_contact = ContactRename{}
+	reset_history_search(mut a)
 	reset_chat_media(mut a)
 	a.image_viewer = ImageViewer{}
 	discard_pending_image(mut a)
@@ -619,6 +624,7 @@ fn open_server(mut a App, server ServerItem) {
 
 fn open_chat(mut a App, chat ChatItem) {
 	close_contact_rename(mut a)
+	reset_history_search(mut a)
 	reset_chat_media(mut a)
 	clear_voice_draft(mut a)
 	stop_voice_playback(mut a)
@@ -1065,8 +1071,8 @@ fn add_live_message(mut a App, msg MsgItem) {
 		}
 		keep_position := a.media.highlight_id > 0 && (a.media.scroll_id > 0
 			|| a.scroll_builds > 0 || (a.transcript_layout.rows.len > 0
-			&& volt_scroll_offset('transcript_${a.chat.id}_${a.transcript_gen}') + a.media.viewport_h
-			< a.transcript_layout.rows.last().end + if a.has_more { older_h } else { 0.0 }))
+			&& volt_scroll_offset('transcript_${a.chat.id}_${a.transcript_gen}') + a.media.viewport_h <
+				a.transcript_layout.rows.last().end + if a.has_more { older_h } else { 0.0 }))
 		if !insert_live_message(mut a, msg, own) {
 			return
 		}
@@ -1166,17 +1172,18 @@ fn (mut c Crypto) fetch(chat_id int, before int) ![]MsgItem {
 	return out
 }
 
-fn (mut c Crypto) decrypt_item(m ApiMsg, mut tried map[string]bool) MsgItem {
-	mut text := m.text
-	if is_encrypted_text(m.text) {
-		text = if key := c.chat_key(m.chat_id, message_epoch(m.text), mut tried) {
-			decrypt_message(m.text, key) or { '[could not decrypt message]' }
-		} else {
-			'[encrypted message]'
-		}
-	} else {
-		text = text.replace('&lt;', '<').replace('&gt;', '>').replace('&amp;', '&')
+fn (mut c Crypto) message_plaintext(m ApiMsg, mut tried map[string]bool) !string {
+	if !is_encrypted_text(m.text) {
+		return m.text.replace('&lt;', '<').replace('&gt;', '>').replace('&amp;', '&')
 	}
+	key := c.chat_key(m.chat_id, message_epoch(m.text), mut tried) or {
+		return error('[encrypted message]')
+	}
+	return decrypt_message(m.text, key) or { return error('[could not decrypt message]') }
+}
+
+fn (mut c Crypto) decrypt_item(m ApiMsg, mut tried map[string]bool) MsgItem {
+	text := c.message_plaintext(m, mut tried) or { err.msg() }
 	item := msg_item(m, text)
 	return if m.user_id == c.user_id {
 		MsgItem{

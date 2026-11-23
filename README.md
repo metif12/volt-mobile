@@ -19,6 +19,12 @@ ui2 must be linked into `~/.vmodules/ui2`.
 - Sign in with username and password (`POST /api/auth`), or the separate
   encryption key when the account uses one.
 - Direct messages and server channels, unread counts, online state.
+- Search encrypted chat history from the chat header and tap a result to open
+  the original message. Volt decrypts the history on the device.
+- Settings → Appearance shares the chat wallpaper, color, and bubble
+  transparency with the web UI.
+- **Web workspace** on the conversation list opens the full Volt web UI using
+  the device’s browser session. Sign in there if that session needs it.
 - End-to-end encrypted conversations compatible with the web client
   (`static/volt.js`, `static/chat.js`): PBKDF2-SHA256 unlocks the account's
   RSA-OAEP key, which unwraps each chat's AES-256-GCM key. A chat without a key

@@ -80,6 +80,14 @@ fn primary_button(id string, title string, frame ui2.Rect, enabled bool) ui2.Ele
 	}
 }
 
+fn secondary_button(id string, title string, frame ui2.Rect, enabled bool) ui2.Element {
+	return ui2.Element{
+		...ui2.button(id, title, frame, box(c_input, 8),
+			centered(if enabled { c_text } else { c_dim }, 14, false))
+		enabled: enabled
+	}
+}
+
 fn link_button(id string, title string, frame ui2.Rect, color u32) ui2.Element {
 	return ui2.button(id, title, frame, ui2.BoxStyle{ transparent: true, radius: 8 },
 		centered(color, 15, false))
@@ -136,7 +144,8 @@ fn page_header(width f64, top f64, title string, subtitle string, navigation boo
 	title_x := if navigation { 58.0 } else { pad }
 	media_right := if can_call { 102.0 } else { 52.0 }
 	rename_right := if can_rename { 44.0 } else { 0.0 }
-	title_w := width - title_x - if chat_header { media_right + rename_right + 4 } else { pad }
+	search_right := media_right + rename_right + 44
+	title_w := width - title_x - if chat_header { search_right + 4 } else { pad }
 	title_y := if subtitle == '' { y + 10 } else { y + 2 }
 	action_bg := ui2.BoxStyle{ transparent: true, radius: 9 }
 	mut children := [
@@ -153,6 +162,8 @@ fn page_header(width f64, top f64, title string, subtitle string, navigation boo
 			action_bg, c_dim, 20, true)
 	}
 	if chat_header {
+		children << icon_button('open_history_search', 'Search messages', 'search', '⌕',
+			ui2.rect(width - search_right, y, 44, 44), action_bg, c_dim, 20, true)
 		children << icon_button('open_media', 'Media', 'photo', 'Media',
 			ui2.rect(width - media_right, y, 44, 44), action_bg, c_dim, 13, true)
 	}
@@ -320,6 +331,8 @@ fn empty_note(text string, y f64, width f64) ui2.Element {
 fn home_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 	mut out := []ui2.Element{}
 	out << page_header(b.width, top, 'Volt', '', false, false, false, false)
+	out << ui2.button('open_web_workspace', 'Web workspace', ui2.rect(b.width - 152, top + 10,
+		136, 44), box(c_input, 9), centered(c_accent_text, 14, true))
 	tabs_y := top + header_h
 	half := (b.width - 2 * pad - 4) / 2
 	out << ui2.view('tabs', ui2.rect(0, tabs_y, b.width, tabs_h), box(c_panel, 0), [
@@ -511,7 +524,11 @@ fn contact_rename_dialog(a &App, b ui2.Rect) ui2.Element {
 		label('Only you can see this name. Clear it to reset.', ui2.rect(16, 92, field_w, 20),
 			style(c_dim, 12, false)),
 		link_button('cancel_contact_rename', 'Cancel', ui2.rect(16, button_y, (field_w - 8) / 2, 44), c_dim),
-		primary_button('save_contact_nickname', if a.rename_contact.busy { 'Saving…' } else { 'Save' },
+		primary_button('save_contact_nickname', if a.rename_contact.busy {
+			'Saving…'
+		} else {
+			'Save'
+		},
 			ui2.rect(20 + field_w / 2, button_y, (field_w - 8) / 2, 44), !a.rename_contact.busy),
 	]
 	if has_error {
@@ -846,12 +863,8 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 			ui2.rect(bubble_pad_x + frame.x, ty + frame.y, frame.width, frame.height))
 	}
 	frame := ui2.rect(x, y, row.body_w, row.end - row.y)
-	background := if own { c_outgoing } else { c_input }
-	bg := if m.id > 0 && m.id == a.media.highlight_id {
-		bordered_box(background, 12, c_accent)
-	} else {
-		box(background, 12)
-	}
+	bg := message_bubble_style(own, a.appearance.saved.bubble_transparency,
+		m.id > 0 && m.id == a.media.highlight_id)
 	if m.state == .failed {
 		return ui2.Element{
 			...ui2.button_view('resend:${m.client_id}', frame, bg, content)
@@ -872,7 +885,11 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		'End-to-end encrypted'
 	}
 	can_call := $if android { a.chat.can_call } $else { false }
-	out << page_header(b.width, top, title, subtitle, true, true, can_call, a.chat.contact_user_id > 0)
+	panel_bg := chat_panel_color(a.appearance.saved.color)
+	out << ui2.Element{
+		...page_header(b.width, top, title, subtitle, true, true, can_call, a.chat.contact_user_id > 0)
+		box: box(panel_bg, 0)
+	}
 	bottom := a.bottom_inset
 	status := if a.media.jump_id > 0 { 'Finding message…' } else { a.status }
 	status_h := if status != '' { 28.0 } else { 0.0 }
@@ -925,7 +942,11 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	}
 	if a.scroll_builds > 0 {
 		volt_scroll_to_offset(transcript_id, a.scroll_target)
-		scroll = if a.media.highlight_id > 0 { a.scroll_target } else { volt_scroll_offset(transcript_id) }
+		scroll = if a.media.highlight_id > 0 {
+			a.scroll_target
+		} else {
+			volt_scroll_offset(transcript_id)
+		}
 		if a.transcript_new {
 			// The fresh scroll view will apply the requested position as it mounts.
 			scroll = a.scroll_target
@@ -996,17 +1017,21 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	transcript_frame := ui2.rect(0, list_y, b.width, list_h)
 	has_wallpaper := a.wallpaper.active.path != '' && list_h > 0
 	if has_wallpaper {
-		out << wallpaper_view('transcript_wallpaper', transcript_frame, a.wallpaper.active, true)
+		out << wallpaper_view('transcript_wallpaper', transcript_frame, a.wallpaper.active, true, panel_bg)
 	}
 	out << ui2.Element{
-		...ui2.scroll(transcript_id, transcript_frame, c_bg, children)
-		box:     ui2.BoxStyle{ bg: c_bg, transparent: has_wallpaper }
+		...ui2.scroll(transcript_id, transcript_frame, panel_bg, children)
+		box:     ui2.BoxStyle{ bg: panel_bg, transparent: has_wallpaper }
 		enabled: a.image_viewer.path == '' && !a.media.open
 	}
 	mut y := list_y + list_h
 	if status_h > 0 {
 		out << ui2.view('status', ui2.rect(0, y, b.width, status_h), box(c_panel, 0), [
-			label(status, ui2.rect(pad, 5, b.width - 2 * pad, 18), style(if a.media.jump_id > 0 { c_dim } else { c_danger }, 13, false)),
+			label(status, ui2.rect(pad, 5, b.width - 2 * pad, 18), style(if a.media.jump_id > 0 {
+				c_dim
+			} else {
+				c_danger
+			}, 13, false)),
 		])
 		y += status_h
 	}
@@ -1087,6 +1112,9 @@ fn settings_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 		content << wallpaper
 		y += wallpaper.frame.height + 8
 	}
+	appearance := appearance_setting(a, ui2.rect(pad, y, row_width, 0))
+	content << appearance
+	y += appearance.frame.height + 8
 	rows := [
 		['Server', base_url.all_after('://')],
 		['Version', app_version],

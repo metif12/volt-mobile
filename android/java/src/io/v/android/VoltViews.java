@@ -36,6 +36,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
 import java.lang.ref.WeakReference;
@@ -294,7 +295,8 @@ final class VoltViews {
 
 	private static boolean isModal(String id) {
 		return id.equals("image_viewer") || id.equals("reaction_picker") || id.equals("send_image_dialog")
-			|| id.equals("voice_call") || id.equals("media_gallery") || id.equals("voice_message_dialog");
+			|| id.equals("voice_call") || id.equals("media_gallery") || id.equals("voice_message_dialog")
+			|| id.equals("history_search");
 	}
 
 	private View create(String kind, JSONObject node) throws JSONException {
@@ -320,6 +322,8 @@ final class VoltViews {
 				return new NativeField(node.getString("id"), kind.equals("text_area"), node);
 			case "switch_control":
 				return new Switch(activity);
+			case "slider":
+				return new NativeSlider();
 			case "image":
 				ImageView image = new ImageView(activity);
 				image.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -372,7 +376,9 @@ final class VoltViews {
 		}
 
 		boolean press = kind.equals("button") || kind.equals("switch_control") || node.getBoolean("press");
-		if (kind.equals("switch_control")) {
+		if (kind.equals("slider")) {
+			((NativeSlider)view).configure(action, node.getJSONObject("slider"), node.getDouble("padding"));
+		} else if (kind.equals("switch_control")) {
 			Switch toggle = (Switch)view;
 			toggle.setChecked(node.getBoolean("checked"));
 			int tint = rgb(node.getInt("tint"), 1);
@@ -406,6 +412,43 @@ final class VoltViews {
 			});
 		}
 
+	}
+
+	private final class NativeSlider extends SeekBar implements SeekBar.OnSeekBarChangeListener {
+		private String action;
+		private double minimum;
+		private double maximum;
+		private double step;
+		private boolean dragging;
+
+		NativeSlider() {
+			super(activity);
+			setOnSeekBarChangeListener(this);
+		}
+
+		void configure(String action, JSONObject options, double inset) throws JSONException {
+			this.action = action;
+			minimum = options.getDouble("min");
+			maximum = Math.max(minimum, options.getDouble("max"));
+			step = options.getDouble("step");
+			if (step <= 0) step = maximum == minimum ? 1 : (maximum - minimum) / 1000;
+			setMax((int)Math.ceil((maximum - minimum) / step));
+			if (!dragging) setProgress((int)Math.round((options.getDouble("value") - minimum) / step));
+			int padding = px(inset);
+			setPadding(padding, 0, padding, 0);
+			setProgressBackgroundTintList(ColorStateList.valueOf(rgb(options.getInt("track"), 1)));
+			setProgressTintList(ColorStateList.valueOf(rgb(options.getInt("fill"), 1)));
+			setThumbTintList(ColorStateList.valueOf(rgb(options.getInt("thumb"), 1)));
+		}
+
+		@Override public void onProgressChanged(SeekBar slider, int progress, boolean fromUser) {
+			if (fromUser && action != null && !action.isEmpty()) {
+				event("slider:" + action + ":" + Math.min(maximum, minimum + progress * step));
+			}
+		}
+
+		@Override public void onStartTrackingTouch(SeekBar slider) { dragging = true; }
+		@Override public void onStopTrackingTouch(SeekBar slider) { dragging = false; }
 	}
 
 	private void setImage(ImageView view, String path) {

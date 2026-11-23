@@ -93,6 +93,7 @@ public class VActivity extends Activity {
 	private ClipboardManager clipboard;
 	private int photoRequest;
 	private int photoPngLimit;
+	private boolean workspaceOpened;
 	private final VoiceMessageAudio voiceMessages = new VoiceMessageAudio(this);
 	private final VoiceCall voiceCall = new VoiceCall(this);
 	private static final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -132,6 +133,27 @@ public class VActivity extends Activity {
 		connectionClient.setForeground(true);
 		voltViews.setResumed(true);
 		nativeOnForeground(true);
+		if (workspaceOpened) {
+			workspaceOpened = false;
+			voltViews.event("web_workspace_return");
+		}
+	}
+
+	// A browser tab supplies the full web features, including WebRTC and
+	// its own cookies and permissions. No credentials are in the intent.
+	public boolean openWebWorkspace(String url) {
+		Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+		Bundle customTab = new Bundle();
+		customTab.putBinder("android.support.customtabs.extra.SESSION", null);
+		intent.putExtras(customTab);
+		intent.putExtra("android.support.customtabs.extra.TOOLBAR_COLOR", 0xff16181f);
+		try {
+			startActivity(intent);
+			workspaceOpened = true;
+			return true;
+		} catch (ActivityNotFoundException | SecurityException e) {
+			return false;
+		}
 	}
 
 	@Override

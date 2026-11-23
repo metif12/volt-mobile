@@ -76,6 +76,7 @@ fn apply_message_change(mut a App, msg MsgItem) {
 	i := message_index(a.msgs, msg.id)
 	loaded := i < a.msgs.len && a.msgs[i].id == msg.id
 	update_media_message(mut a, msg)
+	update_search_message(mut a, msg)
 	previous := reply_source(a, msg.id)
 	if previous.is_deleted || previous.revision >= msg.revision {
 		return

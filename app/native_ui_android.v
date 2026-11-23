@@ -37,6 +37,16 @@ struct AndroidStop {
 	position f64
 }
 
+struct AndroidSlider {
+	min   f64
+	max   f64
+	step  f64
+	value f64
+	track u32
+	fill  u32
+	thumb u32
+}
+
 struct AndroidNode {
 	parent      int
 	kind        string
@@ -75,6 +85,7 @@ struct AndroidNode {
 	padding     f64
 	checked     bool
 	tint        u32
+	slider      ?AndroidSlider
 }
 
 fn append_android_node(mut nodes []AndroidNode, el ui2.Element, parent int, index int) {
@@ -128,6 +139,19 @@ fn append_android_node(mut nodes []AndroidNode, el ui2.Element, parent int, inde
 		padding:     el.padding_left
 		checked:     el.checked
 		tint:        el.switch_style.active_track_color
+		slider:      if el.kind == .slider {
+			?AndroidSlider(AndroidSlider{
+				min:   el.min_value
+				max:   el.max_value
+				step:  el.step
+				value: el.value
+				track: el.slider_style.track_color
+				fill:  el.slider_style.value_track_color
+				thumb: el.slider_style.thumb_color
+			})
+		} else {
+			none
+		}
 	}
 	for i, child in el.children {
 		append_android_node(mut nodes, child, node, i)

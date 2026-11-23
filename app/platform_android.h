@@ -58,6 +58,24 @@ static void volt_android_call_activity(const char *name, const char *signature, 
 	volt_android_release_env(env, activity, attached);
 }
 
+static int volt_android_open_web_workspace(const char *url) {
+	jobject activity = NULL;
+	int attached = 0;
+	JNIEnv *env = volt_android_env(&activity, &attached);
+	if (env == NULL) return 0;
+	jclass cls = (*env)->GetObjectClass(env, activity);
+	jmethodID method = (*env)->GetMethodID(env, cls, "openWebWorkspace", "(Ljava/lang/String;)Z");
+	jstring address = (*env)->NewStringUTF(env, url);
+	jboolean result = JNI_FALSE;
+	if (method != NULL && address != NULL) {
+		result = (*env)->CallBooleanMethod(env, activity, method, address);
+	}
+	(*env)->DeleteLocalRef(env, address);
+	(*env)->DeleteLocalRef(env, cls);
+	volt_android_release_env(env, activity, attached);
+	return result ? 1 : 0;
+}
+
 static int volt_android_voice_message(int id, const char *action, const char *path) {
 	jobject activity = NULL;
 	int attached = 0;
