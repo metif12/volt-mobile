@@ -38,17 +38,19 @@ fn C.volt_android_is_foreground() int
 fn C.volt_android_take_open_chat(server_id &int) int
 fn C.volt_android_set_viewing(viewing int)
 fn C.volt_android_clear_call_ring(id &char)
-fn C.volt_android_open_web_workspace(url &char) int
-fn C.volt_ios_open_web_workspace(url &char, closed fn ()) int
+fn C.volt_android_open_browser(url &char, workspace bool) int
+fn C.volt_ios_open_browser(url &char, closed fn ()) int
 
-fn platform_open_web_workspace() bool {
-	url := base_url + '/mobile/workspace'
+fn platform_open_browser(url string, workspace bool) bool {
 	$if android {
-		return C.volt_android_open_web_workspace(&char(url.str)) != 0
+		return C.volt_android_open_browser(&char(url.str), workspace) != 0
 	} $else $if ios {
-		return C.volt_ios_open_web_workspace(&char(url.str), fn () {
-			on_event('web_workspace_return')
-		}) != 0
+		if workspace {
+			return C.volt_ios_open_browser(&char(url.str), fn () {
+				on_event('web_workspace_return')
+			}) != 0
+		}
+		return C.volt_ios_open_browser(&char(url.str), unsafe { nil }) != 0
 	} $else {
 		os.open_uri(url) or { return false }
 		return true

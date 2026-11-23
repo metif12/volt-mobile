@@ -305,7 +305,7 @@ static void (*volt_ios_workspace_closed)(void);
 }
 @end
 
-static int volt_ios_open_web_workspace(const char *url, void (*closed)(void)) {
+static int volt_ios_open_browser(const char *url, void (*closed)(void)) {
 	NSURL *address = [NSURL URLWithString:[NSString stringWithUTF8String:url]];
 	if (address == nil) return 0;
 	UIViewController *root = nil;

@@ -5,6 +5,7 @@
 #include <jni.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -18,6 +19,7 @@ extern void _vinit(void);
 static JNIEnv *volt_static_env(int *attached);
 static void volt_static_release(JNIEnv *env, int attached);
 static void volt_static_call(const char *name, const char *sig, int value);
+static jstring volt_jstring(JNIEnv *env, const char *utf8);
 
 static void volt_wake(void) {
 	volt_static_call("requestVoltFrame", "()V", 0);
@@ -58,17 +60,17 @@ static void volt_android_call_activity(const char *name, const char *signature, 
 	volt_android_release_env(env, activity, attached);
 }
 
-static int volt_android_open_web_workspace(const char *url) {
+static int volt_android_open_browser(const char *url, bool workspace) {
 	jobject activity = NULL;
 	int attached = 0;
 	JNIEnv *env = volt_android_env(&activity, &attached);
 	if (env == NULL) return 0;
 	jclass cls = (*env)->GetObjectClass(env, activity);
-	jmethodID method = (*env)->GetMethodID(env, cls, "openWebWorkspace", "(Ljava/lang/String;)Z");
-	jstring address = (*env)->NewStringUTF(env, url);
+	jmethodID method = (*env)->GetMethodID(env, cls, "openBrowser", "(Ljava/lang/String;Z)Z");
+	jstring address = volt_jstring(env, url);
 	jboolean result = JNI_FALSE;
 	if (method != NULL && address != NULL) {
-		result = (*env)->CallBooleanMethod(env, activity, method, address);
+		result = (*env)->CallBooleanMethod(env, activity, method, address, (jboolean)workspace);
 	}
 	(*env)->DeleteLocalRef(env, address);
 	(*env)->DeleteLocalRef(env, cls);

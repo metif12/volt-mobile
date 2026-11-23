@@ -143,7 +143,7 @@ public class VActivity extends Activity {
 
 	// A browser tab supplies the full web features, including WebRTC and
 	// its own cookies and permissions. No credentials are in the intent.
-	public boolean openWebWorkspace(String url) {
+	public boolean openBrowser(String url, boolean workspace) {
 		Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
 		Bundle customTab = new Bundle();
 		customTab.putBinder("android.support.customtabs.extra.SESSION", null);
@@ -151,7 +151,7 @@ public class VActivity extends Activity {
 		intent.putExtra("android.support.customtabs.extra.TOOLBAR_COLOR", 0xff16181f);
 		try {
 			startActivity(intent);
-			workspaceOpened = true;
+			workspaceOpened |= workspace;
 			return true;
 		} catch (ActivityNotFoundException | SecurityException e) {
 			return false;

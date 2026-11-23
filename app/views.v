@@ -557,7 +557,7 @@ struct MsgRow {
 	starts_group  bool
 	right_aligned bool
 	body_w        f64
-	lines         []string
+	lines         []MessageLine
 	image_w       f64 // An image message's box; 0 for text.
 	image_h       f64
 	reactions     []ui2.Rect
@@ -632,7 +632,7 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 			inner_w = math.max(inner_w, frame.x + frame.width)
 		}
 		reaction_space := if reactions.len > 0 { reactions.last().y + reaction_chip_h } else { 0.0 }
-		mut lines := []string{}
+		mut lines := []MessageLine{}
 		mut image_w := 0.0
 		mut image_h := 0.0
 		mut body_h := 0.0
@@ -651,11 +651,11 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 		} else {
 			status_space := if inline_status { status_w } else { 0.0 }
 			text_style := style(c_text, text_size, false)
-			lines = volt_wrap_text_to_width(m.text, text_style, math.max(1.0, inner_limit -
-				status_space - 2))
+			lines = wrap_message_text(m.text, text_style, math.max(1.0, inner_limit -
+				status_space - 2), m.id > 0 && m.file.id == 0)
 			mut line_width := 0.0
 			for line in lines {
-				line_width = math.max(line_width, volt_measure_text_width(line, text_style))
+				line_width = math.max(line_width, volt_measure_text_width(line.text, text_style))
 			}
 			inner_w = math.max(inner_w, math.ceil(line_width) + status_space + 2)
 			body_h = line_h * math.max(1.0, f64(lines.len))
@@ -858,9 +858,9 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 		text_w := w - if inline_status { status_w } else { 0.0 }
 		text_color := if m.state == .failed { c_dim } else { c_text }
 		for i, line in row.lines {
-			if line != '' {
-				content << label(line, ui2.rect(bubble_pad_x, ty + line_h * i, text_w, line_h),
-					style(text_color, text_size, false))
+			if line.text != '' {
+				content << message_line_elements(line, '${key}:${i}', ui2.rect(bubble_pad_x,
+					ty + line_h * i, text_w, line_h), style(text_color, text_size, false))
 			}
 		}
 		ty += line_h * math.max(1.0, f64(row.lines.len))

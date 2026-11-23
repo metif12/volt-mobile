@@ -334,7 +334,7 @@ fn on_event(id string) {
 			a.tab = .servers
 		}
 		'open_web_workspace' {
-			if !platform_open_web_workspace() {
+			if !platform_open_browser(base_url + '/mobile/workspace', true) {
 				a.status = 'Could not open the web workspace'
 			}
 		}
@@ -435,6 +435,11 @@ fn on_event(id string) {
 				open_video_attachment(mut a, id.all_after(':').int())
 			} else if id.starts_with('play_voice:') {
 				play_voice_message(mut a, id.all_after(':').int())
+			} else if id.starts_with('open_message_link:') {
+				url := id.all_after(':')
+				if a.screen == .chat && valid_message_link(url) && !platform_open_browser(url, false) {
+					a.status = 'Could not open the link'
+				}
 			} else if id.starts_with('resend:') {
 				resend(mut a, id.all_after(':'))
 			} else if id.starts_with('reply:') {
