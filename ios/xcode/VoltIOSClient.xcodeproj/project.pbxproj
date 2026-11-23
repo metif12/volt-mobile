@@ -10,6 +10,7 @@
 		A1000001 /* stub.c in Sources */ = {isa = PBXBuildFile; fileRef = A2000001 /* stub.c */; };
 		A1000003 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = A2000004 /* LaunchScreen.storyboard */; };
 		A1000004 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A2000005 /* Assets.xcassets */; };
+		A1000005 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = A4000005 /* InfoPlist.strings */; };
 		A1000010 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A2000010 /* Foundation.framework */; };
 		A1000011 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A2000011 /* UIKit.framework */; };
 		A1000012 /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A2000012 /* AVFoundation.framework */; };
@@ -21,6 +22,7 @@
 		A2000003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = Info.plist; path = ../Info.plist; sourceTree = "<group>"; };
 		A2000004 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = LaunchScreen.storyboard; path = ../LaunchScreen.storyboard; sourceTree = "<group>"; };
 		A2000005 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Assets.xcassets; path = ../Assets.xcassets; sourceTree = "<group>"; };
+		A2000006 /* ru */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ru; path = ../ru.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		A2000009 /* Volt.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Volt.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A2000010 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
 		A2000011 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
@@ -59,6 +61,7 @@
 				A2000003 /* Info.plist */,
 				A2000004 /* LaunchScreen.storyboard */,
 				A2000005 /* Assets.xcassets */,
+				A4000005 /* InfoPlist.strings */,
 			);
 			name = Sources;
 			sourceTree = "<group>";
@@ -83,6 +86,17 @@
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
+
+/* Begin PBXVariantGroup section */
+		A4000005 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				A2000006 /* ru */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
 
 /* Begin PBXNativeTarget section */
 		A5000001 /* VoltIOSClient */ = {
@@ -118,6 +132,7 @@
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				en,
+				ru,
 				Base,
 			);
 			mainGroup = A4000001;
@@ -135,6 +150,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A1000005 /* InfoPlist.strings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

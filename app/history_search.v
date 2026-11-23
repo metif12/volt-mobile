@@ -136,13 +136,13 @@ fn valid_search_page(page ApiChatHistory, chat_id int, before int) bool {
 	return page.next_before == 0 || (page.messages.len > 0 && page.next_before == previous)
 }
 
-fn search_result_text(message MsgItem) string {
-	return media_message_body(message.text).fields().join(' ')
+fn search_result_text(message MsgItem, russian bool) string {
+	return media_message_body(display_message_text(message, russian)).fields().join(' ')
 }
 
 fn search_matches_message(message MsgItem, query string) bool {
 	return !message.is_deleted && (message_name(message).to_lower().contains(query)
-		|| search_result_text(message).to_lower().contains(query))
+		|| search_result_text(message, false).to_lower().contains(query))
 }
 
 fn apply_history_search_batch(mut a App, batch HistorySearchBatch) {
@@ -188,22 +188,15 @@ fn update_search_message(mut a App, message MsgItem) {
 
 fn history_search_status(search &HistorySearch) string {
 	if search.loading {
-		return 'Searching…'
+		return tr('Searching…')
 	}
 	if search.error != '' {
-		return search.error
+		return error_text(search.error)
 	}
 	if search.query == '' {
 		return ''
 	}
-	count := search.results.len
-	return if count == 0 {
-		'No matches found'
-	} else if count == 1 {
-		'1 match'
-	} else {
-		'${count} matches'
-	}
+	return search_match_count(search.results.len, app().use_russian)
 }
 
 fn history_search_view(a &App, b ui2.Rect, top f64) ui2.Element {
@@ -241,20 +234,20 @@ fn history_search_view(a &App, b ui2.Rect, top f64) ui2.Element {
 			search_row_h - 6), box(c_panel, 9), [
 			label('${message_name(message)} · ${clock_time(message.time)}', ui2.rect(12, 7,
 				w - 24, 20), style(c_accent_text, 12, true)),
-			label(search_result_text(message), ui2.rect(12, 28, w - 24, 24),
+			label(search_result_text(message, a.use_russian), ui2.rect(12, 28, w - 24, 24),
 				style(c_text, 14, false)),
 		])
 	}
 	if search.before > 0 && !search.loading && search.error == '' {
-		results << secondary_button('search_older', 'Search earlier', ui2.rect(pad, end_y + 4,
+		results << secondary_button('search_older', tr('Search earlier'), ui2.rect(pad, end_y + 4,
 			w, 44), true)
 	}
 	return ui2.view('history_search', b, box(c_bg, 0), [
-		page_header(b.width, top, 'Search messages', '', true, false, false, false),
-		ui2.text_field_with_submit(search_field, 'search_submit', 'Search this conversation', search.query,
+		page_header(b.width, top, tr('Search messages'), '', true, false, false, false),
+		ui2.text_field_with_submit(search_field, 'search_submit', tr('Search this conversation'), search.query,
 			ui2.rect(pad, field_y, w - 82, 44), field_box(), style(c_text, 15, false),
 			ui2.keyboard_default),
-		primary_button('search_submit', 'Search', ui2.rect(b.width - pad - 74, field_y, 74, 44),
+		primary_button('search_submit', tr('Search'), ui2.rect(b.width - pad - 74, field_y, 74, 44),
 			true),
 		ui2.scroll(scroll_id, ui2.rect(0, list_y, b.width, list_h), c_bg, results),
 	])

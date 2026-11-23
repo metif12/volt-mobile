@@ -1,5 +1,6 @@
 module main
 
+import os
 import time
 import x.json2
 
@@ -13,13 +14,15 @@ fn C.volt_android_notify(generation int, chat_id int, server_id int, msg_id int,
 // restart. Its socket and notification worker have no activity dependency.
 @[export: 'volt_connection_start']
 fn start_android_connection(path &char, generation int) int {
-	s := load_session_file(unsafe { cstring_to_vstring(path) }) or { return 0 }
+	session_path := unsafe { cstring_to_vstring(path) }
+	s := load_session_file(session_path) or { return 0 }
 	api := Api{ token: s.token }
 	alive := fn [generation] () bool {
 		return C.volt_android_connection_alive(generation) != 0
 	}
 	messages := chan ApiMsg{cap: 64}
-	spawn android_message_notifications(s, api, generation, alive, messages)
+	dir := os.dir(session_path)
+	spawn android_message_notifications(s, api, dir, generation, alive, messages)
 	spawn fn [api, generation, alive, messages] () {
 		run_socket(api.token, alive, fn [generation] () {
 			deliver_android_frame(generation, '', VoiceSignal{}, 0)
@@ -67,7 +70,7 @@ fn deliver_android_frame(generation int, frame string, signal VoiceSignal, kind 
 		&char(signal.from_username.str), kind, signal.expires_at)
 }
 
-fn android_message_notifications(s Session, api Api, generation int, alive fn () bool, messages chan ApiMsg) {
+fn android_message_notifications(s Session, api Api, dir string, generation int, alive fn () bool, messages chan ApiMsg) {
 	mut crypto := Crypto{
 		api:     api
 		user_id: s.user_id
@@ -110,8 +113,14 @@ fn android_message_notifications(s Session, api Api, generation int, alive fn ()
 		notifier.set_viewing(C.volt_android_service_viewing())
 		if alive() {
 			if note := notifier.notification(raw, msg, true) {
+				text := if msg.file.id > 0 || msg.decrypt_failed {
+					russian := interface_uses_russian(load_interface_language(dir))
+					notification_text(display_message_text(msg, russian))
+				} else {
+					note.text
+				}
 				C.volt_android_notify(generation, note.chat_id, note.server_id, note.msg_id,
-					&char(note.sender.str), &char(note.conversation.str), &char(note.text.str),
+					&char(note.sender.str), &char(note.conversation.str), &char(text.str),
 					note.time_ms)
 			}
 		}

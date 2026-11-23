@@ -354,27 +354,34 @@ fn voice_call_view(call VoiceCall, notice string, b ui2.Rect) ui2.Element {
 	incoming := call.phase == .incoming
 	connected := call.phase == .connected
 	title := match call.phase {
-		.preparing { 'Opening microphone…' }
-		.outgoing { 'Calling ${call.name}…' }
-		.incoming { 'Incoming call from ${call.name}' }
-		.answering, .connecting { 'Connecting to ${call.name}…' }
-		.connected { 'In call with ${call.name}' }
-		.idle { notice }
+		.preparing { tr('Opening microphone…') }
+		.outgoing { tr('Calling {name}…').replace('{name}', call.name) }
+		.incoming { tr('Incoming call from {name}').replace('{name}', call.name) }
+		.answering, .connecting { tr('Connecting to {name}…').replace('{name}', call.name) }
+		.connected { tr('In call with {name}').replace('{name}', call.name) }
+		.idle { error_text(notice) }
 	}
 	button_y := y + 84
 	button_w := (width - 48) / 2
 	mut children := [
 		ui2.view('call_panel', ui2.rect(x, y, width, 150), box(c_panel, 12), []ui2.Element{}),
-		label(title, ui2.rect(x + 12, y + 24, width - 24, 42), centered(c_text, 17, true)),
+		label(title, ui2.rect(x + 12, y + 20, width - 24, 54), ui2.TextStyle{
+			color:  c_text
+			size:   17
+			bold:   true
+			align:  .center
+			valign: .middle
+			lines:  2
+		}),
 	]
 	if incoming {
-		children << primary_button('call_accept', 'Accept', ui2.rect(x + 16, button_y, button_w, 44), true)
+		children << primary_button('call_accept', tr('Accept'), ui2.rect(x + 16, button_y, button_w, 44), true)
 	} else if connected {
-		children << ui2.button('call_mute', if call.muted { 'Unmute' } else { 'Mute' },
+		children << ui2.button('call_mute', if call.muted { tr('Unmute') } else { tr('Mute') },
 			ui2.rect(x + 16, button_y, button_w, 44), box(c_input, 8), centered(c_text, 16, true))
 	}
 	if call.phase == .idle {
-		children << primary_button('call_close', 'Close', ui2.rect(x + 16, button_y, width - 32, 44), true)
+		children << primary_button('call_close', tr('Close'), ui2.rect(x + 16, button_y, width - 32, 44), true)
 	} else {
 		frame := if incoming || connected {
 			ui2.rect(x + 32 + button_w, button_y, button_w, 44)
@@ -382,8 +389,8 @@ fn voice_call_view(call VoiceCall, notice string, b ui2.Rect) ui2.Element {
 			ui2.rect(x + 16, button_y, width - 32, 44)
 		}
 		children << ui2.button(if incoming { 'call_reject' } else { 'call_hangup' },
-			if incoming { 'Decline' } else { 'Hang up' }, frame, box(c_danger, 8),
-			centered(c_text, 16, true))
+			if incoming { tr('Decline') } else { tr('Hang up') }, frame, box(c_danger, 8),
+			centered(c_text, 14, true))
 	}
 	return ui2.view('voice_call', b, box(c_nav, 0), children)
 }

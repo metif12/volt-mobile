@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+	<string name="share_open_failed">Could not open the shared item</string>
+	<string name="messages_channel">Messages</string>
+	<string name="messages_channel_description">New direct messages, group chat messages and mentions</string>
+	<string name="connection_channel">Background connection</string>
+	<string name="connection_channel_description">Shown while Volt stays connected for calls and messages.</string>
+	<string name="connection_active">Available for calls and messages</string>
+	<string name="notification_you">You</string>
+	<string name="call_channel">Incoming calls</string>
+	<string name="incoming_call">Incoming Volt call</string>
+	<string name="open_call">Open call</string>
+</resources>

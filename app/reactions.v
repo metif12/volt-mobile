@@ -58,7 +58,7 @@ fn toggle_reaction(mut a App, id int, emoji string) {
 }
 
 fn reaction_action(id int, x f64, y f64) ui2.Element {
-	return icon_button('reaction_picker:${id}', 'Add reaction', 'reaction', '☺',
+	return icon_button('reaction_picker:${id}', tr('Add reaction'), 'reaction', '☺',
 		ui2.rect(x, y, reaction_action_w, 36), ui2.BoxStyle{ transparent: true, radius: 8 },
 		c_dim, 17, true)
 }
@@ -77,14 +77,14 @@ fn reaction_picker(b ui2.Rect, bottom f64) ui2.Element {
 			},
 				ui2.rect(8 + (i % 6) * cell, 8 + (i / 6) * cell, cell, cell),
 				box(c_input, 8), centered(c_text, 23, false))
-			accessibility_label: quick_reaction_names[i]
+			accessibility_label: tr(quick_reaction_names[i])
 		}
 	}
 	return ui2.view('reaction_picker', b, ui2.BoxStyle{ transparent: true }, [
 		ui2.Element{
 			...ui2.button('close_reaction_picker', '', b, ui2.BoxStyle{ transparent: true },
 				ui2.TextStyle{})
-			accessibility_label: 'Close reaction picker'
+			accessibility_label: tr('Close reaction picker')
 		},
 		ui2.view('quick_reactions', ui2.rect((b.width - width) / 2, b.height - bottom - height - pad,
 			width, height), box(c_panel, 12), buttons),
@@ -111,13 +111,13 @@ fn reaction_chip(m MsgItem, reaction ApiReaction, user_id int, frame ui2.Rect) u
 	selected := user_id in reaction.user_ids
 	emoji := reaction.name
 	index := quick_reactions.index(if emoji == '❤' { '❤️' } else { emoji })
-	name := if index >= 0 { quick_reaction_names[index] } else { emoji }
+	name := if index >= 0 { tr(quick_reaction_names[index]) } else { emoji }
 	return ui2.Element{
 		...ui2.button('reaction:${m.id}:${emoji}', '${emoji} ${reaction.count}', frame,
 			bordered_box(if selected { c_outgoing } else { c_panel }, 14,
 				if selected { c_accent } else { c_line }),
 			centered(if selected { c_accent_text } else { c_text }, 13, false))
 		accessibility_label: '${name}, ${reaction.count}'
-		accessibility_value: if selected { 'Selected' } else { '' }
+		accessibility_value: if selected { tr('Selected') } else { '' }
 	}
 }

@@ -296,7 +296,7 @@ fn select_media_message(mut a App, id int) bool {
 }
 
 fn media_gallery(mut a App, b ui2.Rect, top f64) ui2.Element {
-	header := page_header(b.width, top, 'Media', '', true, false, false, false)
+	header := page_header(b.width, top, tr('Media'), '', true, false, false, false)
 	y := top + header_h
 	height := math.max(0, b.height - y - a.bottom_inset)
 	id := 'media_scroll_${a.media.scope}'
@@ -320,16 +320,16 @@ fn media_gallery(mut a App, b ui2.Rect, top f64) ui2.Element {
 			pad + (i / columns) * stride, size, size))
 	}
 	note := if a.media.error != '' {
-		a.media.error
+		error_text(a.media.error)
 	} else if a.media.loading {
-		'Loading images…'
+		tr('Loading images…')
 	} else if a.media.locked {
-		'Some messages could not be decrypted.'
+		tr('Some messages could not be decrypted.')
 	} else if a.media.items.len == 0 {
 		if a.media.more {
-			'No images found in this part of the chat.'
+			tr('No images found in this part of the chat.')
 		} else {
-			'No images in this chat.'
+			tr('No images in this chat.')
 		}
 	} else {
 		''
@@ -341,9 +341,9 @@ fn media_gallery(mut a App, b ui2.Rect, top f64) ui2.Element {
 	}
 	if a.media.more && !a.media.loading {
 		children << link_button('media_older', if a.media.error == '' {
-			'Load older images'
+			tr('Load older images')
 		} else {
-			'Try again'
+			tr('Try again')
 		}, ui2.rect(pad, next_y, b.width - 2 * pad, 44), c_accent)
 		next_y += 44
 	}
@@ -356,12 +356,12 @@ fn media_gallery(mut a App, b ui2.Rect, top f64) ui2.Element {
 
 fn media_tile(mut a App, msg MsgItem, frame ui2.Rect) ui2.Element {
 	mut children := []ui2.Element{}
-	mut note := 'Image link'
+	mut note := tr('Image link')
 	mut name := note
 	if msg.file.shows_inline() {
-		name = if msg.file.name != '' { msg.file.name } else { 'Image' }
+		name = if msg.file.name != '' { msg.file.name } else { tr('Image') }
 		if msg.file.blurred {
-			note = 'Blurred image'
+			note = tr('Blurred image')
 		} else {
 			// Keep previews separate from showing the original in the transcript.
 			st := image_state(mut a, msg.chat_id, msg.file)
@@ -369,9 +369,9 @@ fn media_tile(mut a App, msg MsgItem, frame ui2.Rect) ui2.Element {
 				children << ui2.image('', st.path, ui2.rect(0, 0, frame.width, frame.height))
 			}
 			note = match st.status {
-				.loading { 'Loading image…' }
-				.removed { 'Image no longer available' }
-				.failed { 'Preview unavailable' }
+				.loading { tr('Loading image…') }
+				.removed { tr('Image no longer available') }
+				.failed { tr('Preview unavailable') }
 				.ready { '' }
 			}
 		}
@@ -387,6 +387,11 @@ fn media_tile(mut a App, msg MsgItem, frame ui2.Rect) ui2.Element {
 	}
 	return ui2.Element{
 		...ui2.button_view('media_jump:${msg.id}', frame, bordered_box(c_input, 8, c_line), children)
-		accessibility_label: 'Show ${name} from ${message_name(msg)} in chat'
+		accessibility_label: tr('Show {name} from {author} in chat').replace_each([
+			'{name}',
+			name,
+			'{author}',
+			message_name(msg),
+		])
 	}
 }

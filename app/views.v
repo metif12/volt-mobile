@@ -114,20 +114,22 @@ fn icon_button(id string, name string, icon string, fallback string, frame ui2.R
 	}
 }
 
-fn relative_time(unix int) string {
+fn last_active_label(unix int) string {
 	if unix <= 0 {
 		return ''
 	}
 	diff := int(time.now().unix()) - unix
-	return if diff < 60 {
-		'just now'
-	} else if diff < 3600 {
-		'${diff / 60}m'
-	} else if diff < 86400 {
-		'${diff / 3600}h'
-	} else {
-		'${diff / 86400}d'
+	if diff < 60 {
+		return tr('active just now')
 	}
+	elapsed := if diff < 3600 {
+		tr('{count}m').replace('{count}', (diff / 60).str())
+	} else if diff < 86400 {
+		tr('{count}h').replace('{count}', (diff / 3600).str())
+	} else {
+		tr('{count}d').replace('{count}', (diff / 86400).str())
+	}
+	return tr('active {time} ago').replace('{time}', elapsed)
 }
 
 fn clock_time(unix i64) string {
@@ -135,6 +137,9 @@ fn clock_time(unix i64) string {
 	now := time.now()
 	if t.year == now.year && t.month == now.month && t.day == now.day {
 		return t.hhmm()
+	}
+	if app().use_russian {
+		return '${t.day} ${russian_months[int(t.month) - 1]} ${t.hhmm()}'
 	}
 	return '${t.custom_format('MMM D')} ${t.hhmm()}'
 }
@@ -157,22 +162,26 @@ fn page_header(width f64, top f64, title string, subtitle string, navigation boo
 			false))
 	}
 	if navigation {
-		children << icon_button('back', if subtitle == '' { 'Back' } else { 'Open conversations' },
+		children << icon_button('back', if subtitle == '' {
+			tr('Back')
+		} else {
+			tr('Open conversations')
+		},
 			if subtitle == '' { 'back' } else { 'menu' }, '‹', ui2.rect(8, y, 44, 44),
 			action_bg, c_dim, 20, true)
 	}
 	if chat_header {
-		children << icon_button('open_history_search', 'Search messages', 'search', '⌕',
+		children << icon_button('open_history_search', tr('Search messages'), 'search', '⌕',
 			ui2.rect(width - search_right, y, 44, 44), action_bg, c_dim, 20, true)
-		children << icon_button('open_media', 'Media', 'photo', 'Media',
+		children << icon_button('open_media', tr('Media'), 'photo', tr('Media'),
 			ui2.rect(width - media_right, y, 44, 44), action_bg, c_dim, 13, true)
 	}
 	if can_rename {
-		children << icon_button('rename_contact', 'Rename contact', 'edit', '✎',
+		children << icon_button('rename_contact', tr('Rename contact'), 'edit', '✎',
 			ui2.rect(width - media_right - rename_right, y, 44, 44), action_bg, c_dim, 20, true)
 	}
 	if can_call {
-		children << icon_button('call_start', 'Start voice call', 'call', 'Call',
+		children << icon_button('call_start', tr('Start voice call'), 'call', tr('Call'),
 			ui2.rect(width - 52, y, 44, 44), action_bg, c_dim, 20, true)
 	}
 	return ui2.view('header', ui2.rect(0, 0, width, top + header_h), box(c_bg, 0), children)
@@ -185,25 +194,29 @@ fn login_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 	x := (b.width - w) / 2
 	card_pad := 22.0
 	field_w := w - 2 * card_pad
-	button_text := if a.busy { 'Signing in…' } else { 'Sign in' }
+	button_text := if a.busy { tr('Signing in…') } else { tr('Sign in') }
 	mut form := [
-		label('Sign in', ui2.rect(card_pad, 18, field_w, 30), centered(c_text, 22, true)),
-		ui2.text_field_with_submit('login_user', 'login_next', 'Username', '', ui2.rect(card_pad,
+		label(tr('Sign in'), ui2.rect(card_pad, 18, field_w, 30), centered(c_text, 22, true)),
+		ui2.text_field_with_submit('login_user', 'login_next', tr('Username'), '', ui2.rect(card_pad,
 			64, field_w, 46), field_box(), style(c_text, 15, false), ui2.keyboard_default),
-		ui2.with_secure_entry(ui2.text_field_with_submit('login_pass', 'login', 'Password',
+		ui2.with_secure_entry(ui2.text_field_with_submit('login_pass', 'login', tr('Password'),
 			'', ui2.rect(card_pad, 122, field_w, 46), field_box(), style(c_text, 15, false),
 			ui2.keyboard_default)),
 		primary_button('login', button_text, ui2.rect(card_pad, 186, field_w, 46), !a.busy),
 	]
-	mut form_h := 254.0
-	if a.status != '' && a.status != button_text {
+	status := error_text(a.status)
+	mut form_h := 248.0
+	if status != '' && status != button_text {
 		color := if a.busy { c_dim } else { c_danger }
-		for line in volt_wrap_text_to_width(a.status, style(color, 13, false), field_w) {
+		for line in volt_wrap_text_to_width(status, style(color, 13, false), field_w) {
 			form << label(line, ui2.rect(card_pad, form_h - 8, field_w, 18),
 				centered(color, 13, false))
 			form_h += 18
 		}
 	}
+	language := language_setting(a, ui2.rect(card_pad, form_h, field_w, 0))
+	form << language
+	form_h += language.frame.height + 18
 	available_h := b.height - top - a.bottom_inset
 	brand_h := if available_h >= form_h + 70 { 52.0 } else { 0.0 }
 	y := top + math.max(8.0, (available_h - form_h - brand_h) / 2)
@@ -221,24 +234,24 @@ fn unlock_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 	x := (b.width - w) / 2
 	mut y := top + if b.height > 640 { b.height * 0.16 } else { 40.0 }
 	mut out := []ui2.Element{}
-	out << label('Unlock messages', ui2.rect(x, y, w, 30), centered(c_text, 24, true))
+	out << label(tr('Unlock messages'), ui2.rect(x, y, w, 30), centered(c_text, 24, true))
 	y += 44
-	for line in volt_wrap_text_to_width('Your account uses a separate encryption key. Enter it to read and send messages.',
+	for line in volt_wrap_text_to_width(tr('Your account uses a separate encryption key. Enter it to read and send messages.'),
 		style(c_dim, 15, false), w) {
 		out << label(line, ui2.rect(x, y, w, 20), centered(c_dim, 15, false))
 		y += 20
 	}
 	y += 24
-	out << ui2.with_secure_entry(ui2.text_field_with_submit('unlock_key', 'unlock', 'Encryption key',
+	out << ui2.with_secure_entry(ui2.text_field_with_submit('unlock_key', 'unlock', tr('Encryption key'),
 		'', ui2.rect(x, y, w, 46), field_box(), style(c_text, 16, false), ui2.keyboard_default))
 	y += 66
-	out << primary_button('unlock', if a.busy { 'Unlocking…' } else { 'Unlock' }, ui2.rect(x,
+	out << primary_button('unlock', if a.busy { tr('Unlocking…') } else { tr('Unlock') }, ui2.rect(x,
 		y, w, 48), !a.busy)
 	y += 60
-	out << link_button('logout', 'Sign out', ui2.rect(x, y, w, 40), c_dim)
+	out << link_button('logout', tr('Sign out'), ui2.rect(x, y, w, 40), c_dim)
 	y += 52
 	if a.status != '' {
-		for line in volt_wrap_text_to_width(a.status, style(c_danger, 14, false), w) {
+		for line in volt_wrap_text_to_width(error_text(a.status), style(c_danger, 14, false), w) {
 			out << label(line, ui2.rect(x, y, w, 20), centered(if a.busy { c_dim } else { c_danger },
 				14, false))
 			y += 20
@@ -338,24 +351,24 @@ fn empty_note(text string, y f64, width f64) ui2.Element {
 fn home_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	mut out := []ui2.Element{}
 	sharing := a.incoming_share.payload != ''
-	out << page_header(b.width, top, if sharing { 'Choose a chat' } else { 'Volt' }, '', false,
+	out << page_header(b.width, top, if sharing { tr('Choose a chat') } else { 'Volt' }, '', false,
 		false, false, false)
 	if sharing {
-		out << secondary_button('cancel_share', 'Cancel', ui2.rect(b.width - 96, top + 10,
+		out << secondary_button('cancel_share', tr('Cancel'), ui2.rect(b.width - 96, top + 10,
 			80, 44), true)
 	} else {
-		out << ui2.button('open_web_workspace', 'Web workspace', ui2.rect(b.width - 152, top + 10,
+		out << ui2.button('open_web_workspace', tr('Web workspace'), ui2.rect(b.width - 152, top + 10,
 			136, 44), box(c_input, 9), centered(c_accent_text, 14, true))
 	}
 	tabs_y := top + header_h
 	half := (b.width - 2 * pad - 4) / 2
 	out << ui2.view('tabs', ui2.rect(0, tabs_y, b.width, tabs_h), box(c_panel, 0), [
-		ui2.button('tab:direct', 'Direct messages', ui2.rect(pad, 6, half, 40), box(if a.tab == .direct {
+		ui2.button('tab:direct', tr('Direct messages'), ui2.rect(pad, 6, half, 40), box(if a.tab == .direct {
 			c_outgoing
 		} else {
 			c_panel
 		}, 8), centered(if a.tab == .direct { c_accent_text } else { c_dim }, 14, true)),
-		ui2.button('tab:servers', 'Servers', ui2.rect(pad + half + 4, 6, half, 40), box(if a.tab == .servers {
+		ui2.button('tab:servers', tr('Servers'), ui2.rect(pad + half + 4, 6, half, 40), box(if a.tab == .servers {
 			c_outgoing
 		} else {
 			c_panel
@@ -390,15 +403,10 @@ fn home_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	if a.tab == .direct {
 		for i in first_row .. end {
 			chat := a.dms[i]
-			last_active := relative_time(chat.last_msg_time)
 			subtitle := if chat.is_partner_online {
-				'online'
-			} else if last_active == 'just now' {
-				'active just now'
-			} else if last_active != '' {
-				'active ${last_active} ago'
+				tr('online')
 			} else {
-				''
+				last_active_label(chat.last_msg_time)
 			}
 			rows << list_row('chat:${chat.id}', row_y + row_h * i, row_w, chat.display_name(), subtitle, if chat.is_partner_online {
 				c_online
@@ -407,7 +415,7 @@ fn home_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 			}, chat.nr_unread, false, chat.is_partner_online, avatar_path(mut a, chat.avatar_user_id))
 		}
 		if a.dms.len == 0 {
-			rows << empty_note(if a.busy { 'Loading…' } else { 'No conversations yet' }, 32,
+			rows << empty_note(if a.busy { tr('Loading…') } else { tr('No conversations yet') }, 32,
 				b.width)
 		}
 	} else if a.server.id == 0 {
@@ -416,39 +424,43 @@ fn home_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 			subtitle := if server.long_name != '' && server.long_name != server.name {
 				server.long_name
 			} else {
-				'Server'
+				tr('Server')
 			}
 			rows << list_row('server:${server.id}', row_y + row_h * i, row_w, server.name, subtitle, c_dim,
 				server.nr_unread, true, false, '')
 		}
 		if a.servers.len == 0 {
-			rows << empty_note(if a.busy { 'Loading…' } else { 'You have not joined any servers' },
+			rows << empty_note(if a.busy {
+				tr('Loading…')
+			} else {
+				tr('You have not joined any servers')
+			},
 				32, b.width)
 		}
 	} else {
-		rows << icon_button('servers_back', 'All servers', 'back', '‹', ui2.rect(8, 4, 44, 44),
+		rows << icon_button('servers_back', tr('All servers'), 'back', '‹', ui2.rect(8, 4, 44, 44),
 			ui2.BoxStyle{ transparent: true, radius: 9 }, c_dim, 20, true)
 		rows << label(a.server.name, ui2.rect(56, 4, b.width - 56 - pad, 44), style(c_text, 16, true))
-		rows << label('CHANNELS', ui2.rect(pad, 53, row_w, 18), style(c_dim, 11, true))
+		rows << label(tr('CHANNELS'), ui2.rect(pad, 53, row_w, 18), style(c_dim, 11, true))
 		for i in first_row .. end {
 			chat := a.channels[i]
 			rows << list_row('channel:${chat.id}', row_y + row_h * i, row_w, chat.name, '', c_dim,
 				chat.nr_unread, true, false, '')
 		}
 		if a.channels.len == 0 {
-			rows << empty_note('Loading channels…', row_y + 24, b.width)
+			rows << empty_note(tr('Loading channels…'), row_y + 24, b.width)
 		}
 	}
 	out << ui2.scroll(id, ui2.rect(0, list_y, b.width, list_h), c_panel, rows)
 	if status_h > 0 {
 		sy := list_y + list_h
 		out << ui2.view('status', ui2.rect(0, sy, b.width, status_h), box(c_panel, 0), [
-			label(a.status, ui2.rect(pad, 8, b.width - 2 * pad - 90, 36), ui2.TextStyle{
+			label(error_text(a.status), ui2.rect(pad, 8, b.width - 2 * pad - 90, 36), ui2.TextStyle{
 				color: c_danger
 				size:  13
 				lines: 2
 			}),
-			ui2.button('retry', 'Retry', ui2.rect(b.width - pad - 80, 8, 80, 36), box(c_input,
+			ui2.button('retry', tr('Retry'), ui2.rect(b.width - pad - 80, 8, 80, 36), box(c_input,
 				8), centered(c_text, 14, true)),
 		])
 	}
@@ -459,7 +471,7 @@ fn home_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		label(a.username, ui2.rect(60, 0, b.width - 128, profile_h), style(c_text, 14, true)),
 	]
 	if !sharing {
-		profile << icon_button('settings', 'Settings', 'settings', '⚙', ui2.rect(b.width - 56, 9,
+		profile << icon_button('settings', tr('Settings'), 'settings', '⚙', ui2.rect(b.width - 56, 9,
 			44, 44), box(c_input, 10), c_dim, 20, true)
 	}
 	out << ui2.view('profile', ui2.rect(0, profile_y, b.width, profile_h + a.bottom_inset),
@@ -499,7 +511,7 @@ fn image_viewer(image ImageViewer, b ui2.Rect, top f64) ui2.Element {
 		ui2.Element{
 			...ui2.button('close_image', '×', ui2.rect(b.width - 56, top + 12, 44, 44), box(c_panel,
 				22), centered(0xffffff, 26, false))
-			accessibility_label: 'Close image'
+			accessibility_label: tr('Close image')
 		},
 	])
 }
@@ -509,16 +521,17 @@ fn send_image_dialog(b ui2.Rect, bottom f64, video bool) ui2.Element {
 	send_y := if video { 50.0 } else { 100.0 }
 	height := send_y + 106
 	button_w := width - 24
-	kind := if video { 'video' } else { 'image' }
 	mut options := [
-		label('Send ${kind}?', ui2.rect(12, 8, button_w, 36), centered(c_text, 17, true)),
-		ui2.button('send_normal_image', 'Send ${kind}', ui2.rect(12, send_y, button_w, 44),
+		label(if video { tr('Send video?') } else { tr('Send image?') },
+			ui2.rect(12, 8, button_w, 36), centered(c_text, 17, true)),
+		ui2.button('send_normal_image', if video { tr('Send video') } else { tr('Send image') },
+			ui2.rect(12, send_y, button_w, 44),
 			box(c_input, 8), centered(c_text, 15, true)),
-		ui2.button('cancel_image', 'Cancel', ui2.rect(12, send_y + 50, button_w, 44),
+		ui2.button('cancel_image', tr('Cancel'), ui2.rect(12, send_y + 50, button_w, 44),
 			box(c_panel, 8), centered(c_dim, 15, false)),
 	]
 	if !video {
-		options.insert(1, ui2.button('send_blurred_image', 'Send blurred', ui2.rect(12, 50, button_w, 44),
+		options.insert(1, ui2.button('send_blurred_image', tr('Send blurred'), ui2.rect(12, 50, button_w, 44),
 			box(c_input, 8), centered(c_accent, 15, true)))
 	}
 	return ui2.view('send_image_dialog', b, ui2.BoxStyle{ transparent: true }, [
@@ -536,25 +549,26 @@ fn contact_rename_dialog(a &App, b ui2.Rect) ui2.Element {
 	width := math.min(360.0, b.width - 2 * pad)
 	field_w := width - 32
 	has_error := a.rename_contact.error != ''
-	button_y := if has_error { 156.0 } else { 118.0 }
+	button_y := if has_error { 166.0 } else { 128.0 }
 	height := button_y + 60
 	mut fields := [
-		label('Rename contact', ui2.rect(16, 12, field_w, 28), style(c_text, 17, true)),
+		label(tr('Rename contact'), ui2.rect(16, 12, field_w, 28), style(c_text, 17, true)),
 		ui2.text_field_with_submit('contact_nickname', 'save_contact_nickname', a.chat.name,
 			a.chat.contact_nickname, ui2.rect(16, 46, field_w, 42), field_box(),
 			style(c_text, 15, false), ui2.keyboard_default),
-		label('Only you can see this name. Clear it to reset.', ui2.rect(16, 92, field_w, 20),
-			style(c_dim, 12, false)),
-		link_button('cancel_contact_rename', 'Cancel', ui2.rect(16, button_y, (field_w - 8) / 2, 44), c_dim),
+		label(tr('Only you can see this name. Clear it to reset.'), ui2.rect(16, 92, field_w, 34),
+			ui2.TextStyle{ color: c_dim, size: 12, lines: 2 }),
+		link_button('cancel_contact_rename', tr('Cancel'), ui2.rect(16, button_y, (field_w - 8) / 2, 44), c_dim),
 		primary_button('save_contact_nickname', if a.rename_contact.busy {
-			'Saving…'
+			tr('Saving…')
 		} else {
-			'Save'
+			tr('Save')
 		},
 			ui2.rect(20 + field_w / 2, button_y, (field_w - 8) / 2, 44), !a.rename_contact.busy),
 	]
 	if has_error {
-		fields << label(a.rename_contact.error, ui2.rect(16, 116, field_w, 34), style(c_text, 13, false))
+		fields << label(error_text(a.rename_contact.error), ui2.rect(16, 128, field_w, 34),
+			ui2.TextStyle{ color: c_danger, size: 13, lines: 2 })
 	}
 	return ui2.view('contact_rename_dialog', b, ui2.BoxStyle{ transparent: true }, [
 		ui2.Element{
@@ -668,7 +682,7 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 		} else {
 			status_space := if inline_status { status_w } else { 0.0 }
 			text_style := style(c_text, text_size, false)
-			lines = wrap_message_text(m.text, text_style, math.max(1.0, inner_limit -
+			lines = wrap_message_text(display_message_text(m, app().use_russian), text_style, math.max(1.0, inner_limit -
 				status_space - 2), m.id > 0 && m.file.id == 0)
 			mut line_width := 0.0
 			for line in lines {
@@ -724,7 +738,7 @@ fn scroll_extent(height f64) ui2.Element {
 // otherwise a box saying what is happening. A failed one retries on tap.
 fn image_message(mut a App, m MsgItem, frame ui2.Rect) ui2.Element {
 	if m.file.blurred && !a.revealed_images[m.file.id] {
-		return ui2.button('image_reveal:${m.file.id}', 'Reveal image', frame, box(c_panel, 8),
+		return ui2.button('image_reveal:${m.file.id}', tr('Reveal image'), frame, box(c_panel, 8),
 			centered(c_accent, 13, true))
 	}
 	st := image_state(mut a, m.chat_id, m.file)
@@ -744,9 +758,9 @@ fn image_message(mut a App, m MsgItem, frame ui2.Rect) ui2.Element {
 		return ui2.with_action(thumbnail, 'image_open:${image_key(m.chat_id, m.file.id)}')
 	}
 	note := match st.status {
-		.loading { 'Loading image…' }
-		.removed { 'Image no longer available' }
-		else { 'Could not load image. Tap to retry.' }
+		.loading { tr('Loading image…') }
+		.removed { tr('Image no longer available') }
+		else { tr('Could not load image. Tap to retry.') }
 	}
 	inner := [
 		label(note, ui2.rect(8, 0, frame.width - 16, frame.height), ui2.TextStyle{
@@ -775,7 +789,7 @@ fn read_status(frame ui2.Rect) ui2.Element {
 					text_style: style(c_accent, 11, false)
 				},
 			])
-			accessibility_label: 'Read'
+			accessibility_label: tr('Read')
 		}
 	}
 	return ui2.Element{
@@ -792,20 +806,20 @@ fn read_status(frame ui2.Rect) ui2.Element {
 			line_cap:     .round
 			line_join:    .round
 		})
-		accessibility_label: 'Read'
+		accessibility_label: tr('Read')
 	}
 }
 
 // send_status marks the delivery or read state of an outgoing message.
 fn send_status(a &App, m MsgItem, frame ui2.Rect) ui2.Element {
 	text, color, name := match m.state {
-		.pending { '◷', c_dim, 'Sending' }
-		.failed { '!', c_danger, 'Send failed' }
+		.pending { '◷', c_dim, tr('Sending') }
+		.failed { '!', c_danger, tr('Send failed') }
 		else {
 			if m.id > 0 && m.id <= a.read_up_to {
 				return read_status(frame)
 			}
-			'✓', c_dim, 'Sent'
+			'✓', c_dim, tr('Sent')
 		}
 	}
 	return ui2.Element{
@@ -895,7 +909,7 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 	if m.state == .failed {
 		return ui2.Element{
 			...ui2.button_view('resend:${m.client_id}', frame, bg, content)
-			accessibility_label: 'Retry sending ${m.text}'
+			accessibility_label: tr('Retry sending {message}').replace('{message}', m.text)
 		}
 	}
 	return ui2.view('bubble:${key}', frame, bg, content)
@@ -905,13 +919,13 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	mut out := []ui2.Element{}
 	title := if a.chat.server_id > 0 { '# ${a.chat.name}' } else { a.chat.display_name() }
 	subtitle := if a.chat.bridged {
-		'Bridged chat'
+		tr('Bridged chat')
 	} else if a.chat.is_dm {
-		'End-to-end encrypted'
+		tr('End-to-end encrypted')
 	} else if a.chat.private {
-		'Group chat'
+		tr('Group chat')
 	} else {
-		'Text channel'
+		tr('Text channel')
 	}
 	can_call := $if android { a.chat.can_call } $else { false }
 	panel_bg := chat_panel_color(a.appearance.saved.color)
@@ -921,11 +935,11 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	}
 	bottom := a.bottom_inset
 	status := if a.media.jump_id > 0 {
-		'Finding message…'
+		tr('Finding message…')
 	} else if a.photo_pick.request != 0 && a.photo_pick.chat_id == a.chat.id {
-		'Preparing attachment…'
+		tr('Preparing attachment…')
 	} else {
-		a.status
+		error_text(a.status)
 	}
 	status_h := if status != '' { 28.0 } else { 0.0 }
 	reply_h := if a.reply_to_id > 0 { reply_quote_h + 2 * reply_gap } else { 0.0 }
@@ -940,7 +954,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	field_w := bar_w - field_x - action_w - composer_pad - if mic { action_w } else { 0.0 }
 	available_h := b.height - list_y - bottom - status_h - reply_h - 20
 	previous_field_h := a.composer_layout.height
-	field, field_h := chat_composer(mut a, 'Message ${title}', field_x, field_w,
+	field, field_h := chat_composer(mut a, tr('Message {name}').replace('{name}', title), field_x, field_w,
 		available_h - 2 * composer_pad)
 	composer_h := field_h + 2 * composer_pad
 	list_h := math.max(0.0, available_h - composer_h)
@@ -1004,9 +1018,9 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	}
 	if a.has_more && first_row == 0 {
 		children << ui2.button('older', if a.loading_older || a.media.jump_id > 0 {
-			'Loading…'
+			tr('Loading…')
 		} else {
-			'Load earlier messages'
+			tr('Load earlier messages')
 		}, ui2.rect(pad, 8, b.width - 2 * pad, 36), box(c_panel, 8), centered(c_accent,
 			14, false))
 	}
@@ -1043,9 +1057,9 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	}
 	if a.msgs.len == 0 {
 		children << empty_note(if a.loading_older {
-			'Loading…'
+			tr('Loading…')
 		} else {
-			'No messages yet. Say hi!'
+			tr('No messages yet. Say hi!')
 		},
 			32, b.width)
 	}
@@ -1073,7 +1087,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	if reply_h > 0 {
 		out << reply_quote('reply_draft', reply_source(a, a.reply_to_id), pad, y + reply_gap,
 			bar_w - action_w - 4)
-		out << icon_button('cancel_reply', 'Cancel reply', 'close', '×', ui2.rect(b.width - pad - action_w,
+		out << icon_button('cancel_reply', tr('Cancel reply'), 'close', '×', ui2.rect(b.width - pad - action_w,
 			y + reply_gap, action_w, action_w), ui2.BoxStyle{ transparent: true, radius: 9 },
 			c_dim, 18, true)
 		y += reply_h
@@ -1082,24 +1096,24 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	action_bg := ui2.BoxStyle{ transparent: true, radius: 9 }
 	mut bar := [
 		field,
-		icon_button('send', 'Send message', 'send', '↑',
+		icon_button('send', tr('Send message'), 'send', '↑',
 			ui2.rect(bar_w - action_w - composer_pad, button_y, action_w, action_w),
 			box(c_outgoing, 9), c_accent, 20, true),
 	]
 	if mic {
-		bar << icon_button('record_voice', 'Record voice message', 'mic', '🎙',
+		bar << icon_button('record_voice', tr('Record voice message'), 'mic', '🎙',
 			ui2.rect(bar_w - 2 * action_w - composer_pad, button_y, action_w, action_w),
 			action_bg, c_dim, 20, true)
 	}
 	if photo {
 		picking := a.photo_pick.request != 0
-		bar << icon_button('pick_photo', 'Choose photo or video', 'photo', '+',
+		bar << icon_button('pick_photo', tr('Choose photo or video'), 'photo', '+',
 			ui2.rect(composer_pad, button_y, action_w, action_w), action_bg,
 			if picking { c_line } else { c_dim }, 20, !picking)
 	}
 	if paste {
 		paste_x := composer_pad + if photo { action_w } else { 0.0 }
-		bar << icon_button('paste_image', 'Paste image', 'paste', '▤',
+		bar << icon_button('paste_image', tr('Paste image'), 'paste', '▤',
 			ui2.rect(paste_x, button_y, action_w, action_w), action_bg, c_dim, 20, true)
 	}
 	out << ui2.view('composer_bar', ui2.rect(pad, y + 8, bar_w, composer_h), field_box(), bar)
@@ -1115,12 +1129,15 @@ fn settings_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		bordered_box(c_panel, 12, c_line), [
 			avatar(a.username, 14, 14, 44, false, avatar_path(mut a, a.user_id)),
 			label(a.username, ui2.rect(70, 12, row_width - 84, 24), style(c_text, 16, true)),
-			label('Direct messages are end-to-end encrypted', ui2.rect(70, 38, row_width - 84, 20),
-				style(c_dim, 12, false)),
+			label(tr('Direct messages are end-to-end encrypted'), ui2.rect(70, 34, row_width - 84, 34),
+				ui2.TextStyle{ color: c_dim, size: 12, lines: 2 }),
 		])
-	content << label('APPEARANCE', ui2.rect(pad, 105, row_width, 18), style(c_dim, 11, true))
-	mut y := 128.0
-	alignment_label := 'Show my messages on the left'
+	language := language_setting(a, ui2.rect(pad, 104, row_width, 0))
+	content << language
+	appearance_y := 104 + language.frame.height + 20
+	content << label(tr('APPEARANCE'), ui2.rect(pad, appearance_y, row_width, 18), style(c_dim, 11, true))
+	mut y := appearance_y + 23
+	alignment_label := tr('Show my messages on the left')
 	content << ui2.view('', ui2.rect(pad, y, row_width, 48), bordered_box(c_panel, 10, c_line), [
 		label(alignment_label, ui2.rect(14, 0, row_width - 88, 48), ui2.TextStyle{
 			color:  c_text
@@ -1139,8 +1156,9 @@ fn settings_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	])
 	y += 56
 	if a.alignment_error != '' {
-		content << label(a.alignment_error, ui2.rect(pad + 14, y, row_width - 28, 20), style(c_danger, 13, false))
-		y += 28
+		content << label(error_text(a.alignment_error), ui2.rect(pad + 14, y, row_width - 28, 34),
+			ui2.TextStyle{ color: c_danger, size: 13, lines: 2 })
+		y += 40
 	}
 	$if android || ios {
 		wallpaper := wallpaper_setting(a, ui2.rect(pad, y, row_width, 0))
@@ -1151,8 +1169,8 @@ fn settings_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	content << appearance
 	y += appearance.frame.height + 8
 	rows := [
-		['Server', base_url.all_after('://')],
-		['Version', app_version],
+		[tr('Server'), base_url.all_after('://')],
+		[tr('Version'), app_version],
 	]
 	for r in rows {
 		content << ui2.view('', ui2.rect(pad, y, row_width, 48), bordered_box(c_panel, 10, c_line), [
@@ -1166,19 +1184,19 @@ fn settings_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		y += 56
 	}
 	if platform_has_notifications() {
-		content << ui2.button('notification_settings', 'Notifications  ›', ui2.rect(pad, y, row_width,
+		content << ui2.button('notification_settings', tr('Notifications') + '  ›', ui2.rect(pad, y, row_width,
 			48), bordered_box(c_panel, 10, c_line), centered(c_text, 15, false))
 		y += 56
-		content << ui2.button('battery_settings', 'Battery optimization  ›', ui2.rect(pad, y, row_width,
+		content << ui2.button('battery_settings', tr('Battery optimization') + '  ›', ui2.rect(pad, y, row_width,
 			48), bordered_box(c_panel, 10, c_line), centered(c_text, 15, false))
 		y += 56
 	}
 	y += 16
-	content << ui2.button('logout', 'Sign out', ui2.rect(pad, y, row_width, 48), box(c_panel,
+	content << ui2.button('logout', tr('Sign out'), ui2.rect(pad, y, row_width, 48), box(c_panel,
 		10), centered(c_danger, 16, true))
 	list_y := top + header_h
 	return [
-		page_header(b.width, top, 'Settings', '', true, false, false, false),
+		page_header(b.width, top, tr('Settings'), '', true, false, false, false),
 		ui2.scroll('settings_scroll', ui2.rect(0, list_y, b.width,
 			math.max(0.0, b.height - list_y - a.bottom_inset)), c_bg, content),
 	]

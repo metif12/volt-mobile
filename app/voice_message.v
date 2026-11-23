@@ -387,14 +387,15 @@ fn voice_duration_label(duration_ms int) string {
 fn voice_message_button(a &App, msg MsgItem, frame ui2.Rect) ui2.Element {
 	duration := voice_duration_label(msg.file.duration_ms)
 	if !voice_media_available() {
-		return label('Voice message · ${duration}', frame, style(c_dim, 13, false))
+		return label(tr('Voice message · {duration}').replace('{duration}', duration), frame,
+			style(c_dim, 13, false))
 	}
 	text, action := if a.voice_playback.file_id != msg.file.id {
-		'▶  ${duration}', 'Play voice message · ${duration}'
+		'▶  ${duration}', tr('Play voice message · {duration}').replace('{duration}', duration)
 	} else if a.voice_playback.playing {
-		'■  Stop', 'Stop voice message'
+		'■  ' + tr('Stop'), tr('Stop voice message')
 	} else {
-		'Loading…', 'Cancel loading voice message'
+		tr('Loading…'), tr('Cancel loading voice message')
 	}
 	control_w := (frame.width - 6) / 2
 	return ui2.view('voice_message:${msg.id}', frame, ui2.BoxStyle{ transparent: true }, [
@@ -403,7 +404,7 @@ fn voice_message_button(a &App, msg MsgItem, frame ui2.Rect) ui2.Element {
 				box(c_panel, 8), centered(c_text, 13, true))
 			accessibility_label: action
 		},
-		ui2.button('transcribe_voice:${msg.id}', 'Transcribe', ui2.rect(control_w + 6, 0, control_w,
+		ui2.button('transcribe_voice:${msg.id}', tr('Transcribe'), ui2.rect(control_w + 6, 0, control_w,
 			frame.height), box(c_panel, 8), centered(c_text, 13, true)),
 	])
 }
@@ -414,39 +415,46 @@ fn voice_draft_view(a &App, b ui2.Rect) ui2.Element {
 	height := 220.0
 	draft := a.voice_draft
 	title := match draft.phase {
-		.opening { 'Opening microphone…' }
-		.recording, .stopping { 'Recording voice message…' }
-		.sending { 'Sending voice message…' }
+		.opening { tr('Opening microphone…') }
+		.recording, .stopping { tr('Recording voice message…') }
+		.sending { tr('Sending voice message…') }
 		else {
 			if draft.problem != '' {
-				draft.problem
+				error_text(draft.problem)
 			} else {
-				'Voice message · ${voice_duration_label(draft.manifest.duration_ms)}'
+				tr('Voice message · {duration}').replace('{duration}', voice_duration_label(draft.manifest.duration_ms))
 			}
 		}
 	}
 	mut content := [
-		label(title, ui2.rect(12, 8, button_w, 36), centered(c_text, 15, true)),
+		label(title, ui2.rect(12, 6, button_w, 42), ui2.TextStyle{
+			color:  c_text
+			size:   15
+			bold:   true
+			align:  .center
+			valign: .middle
+			lines:  2
+		}),
 	]
 	if draft.phase == .recording {
-		content << ui2.button('voice_stop', 'Stop recording', ui2.rect(12, 100, button_w, 44),
+		content << ui2.button('voice_stop', tr('Stop recording'), ui2.rect(12, 100, button_w, 44),
 			box(c_outgoing, 9), centered(c_accent, 15, true))
 	}
 	if draft.phase == .ready {
 		content << ui2.button('voice_preview', if a.voice_playback.playing {
-			'Stop preview'
+			tr('Stop preview')
 		} else {
-			'Play preview'
+			tr('Play preview')
 		}, ui2.rect(12, 50, button_w, 44), box(c_input, 9), centered(c_text, 15, true))
 		content << ui2.button('voice_send', if draft.client_id != '' {
-			'Retry send'
+			tr('Retry send')
 		} else {
-			'Send voice message'
+			tr('Send voice message')
 		},
 			ui2.rect(12, 100, button_w, 44), box(c_outgoing, 9), centered(c_accent, 15, true))
 	}
 	if draft.phase != .sending {
-		content << ui2.button('voice_discard', 'Discard', ui2.rect(12, 150, button_w, 44),
+		content << ui2.button('voice_discard', tr('Discard'), ui2.rect(12, 150, button_w, 44),
 			box(c_input, 9), centered(c_dim, 15, false))
 	}
 	return ui2.view('voice_message_dialog', b, ui2.BoxStyle{ transparent: true }, [

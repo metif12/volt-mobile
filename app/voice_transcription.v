@@ -101,7 +101,7 @@ fn finish_voice_transcript(mut a App, request int, status int, text string) {
 	a.voice_transcript.failed = status != 1
 	a.voice_transcript.text = match status {
 		1 {
-			if text == '' { 'No speech detected' } else { text }
+			if text == '' { tr('No speech detected') } else { text }
 		}
 		-1 { 'Allow speech recognition in Settings to transcribe voice messages.' }
 		-2 { 'On-device speech recognition is unavailable for your system language.' }
@@ -119,7 +119,13 @@ fn ios_transcript_result(id int, status int, text &char) {
 fn voice_transcript_view(state VoiceTranscript, bounds ui2.Rect) ui2.Element {
 	width := math.min(440.0, bounds.width - 2 * pad)
 	text_style := style(if state.failed { c_danger } else { c_text }, 15, false)
-	text := if state.done { state.text } else { 'Transcribing…' }
+	text := if !state.done {
+		tr('Transcribing…')
+	} else if state.failed {
+		error_text(state.text)
+	} else {
+		state.text
+	}
 	lines := volt_wrap_text_to_width(text, text_style, width - 32)
 	body_h := math.min(bounds.height * 0.48, 22.0 * f64(lines.len) + 8.0)
 	height := body_h + 108.0
@@ -136,11 +142,11 @@ fn voice_transcript_view(state VoiceTranscript, bounds ui2.Rect) ui2.Element {
 		},
 		ui2.view('voice_transcript_panel', ui2.rect((bounds.width - width) / 2,
 			(bounds.height - height) / 2, width, height), box(c_panel, 12), [
-			label('Voice message transcript', ui2.rect(16, 8, width - 32, 38),
-				centered(c_text, 16, true)),
+			label(tr('Voice message transcript'), ui2.rect(16, 6, width - 32, 40),
+				ui2.TextStyle{ color: c_text, size: 16, bold: true, lines: 2, valign: .middle }),
 			ui2.scroll('voice_transcript_text:${state.id}', ui2.rect(16, 48, width - 32, body_h), c_panel,
 				body),
-			ui2.button('close_voice_transcript', if state.done { 'Close' } else { 'Cancel' },
+			ui2.button('close_voice_transcript', if state.done { tr('Close') } else { tr('Cancel') },
 				ui2.rect(16, 56 + body_h, width - 32, 40), box(c_input, 8),
 				centered(c_text, 15, true)),
 		]),

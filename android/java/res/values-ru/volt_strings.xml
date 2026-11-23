@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+	<string name="share_open_failed">Не удалось открыть полученный файл или текст</string>
+	<string name="messages_channel">Сообщения</string>
+	<string name="messages_channel_description">Новые личные и групповые сообщения и упоминания</string>
+	<string name="connection_channel">Фоновое подключение</string>
+	<string name="connection_channel_description">Показывается, пока Volt подключён для получения звонков и сообщений.</string>
+	<string name="connection_active">Доступен для звонков и сообщений</string>
+	<string name="notification_you">Вы</string>
+	<string name="call_channel">Входящие звонки</string>
+	<string name="incoming_call">Входящий звонок Volt</string>
+	<string name="open_call">Открыть звонок</string>
+	<string name="apk_update_title">Доступно обновление Volt</string>
+	<string name="apk_update_message">Скачать и установить последнюю версию Volt?</string>
+	<string name="apk_update_install">Обновить</string>
+	<string name="apk_update_later">Позже</string>
+	<string name="apk_update_downloading">Загрузка обновления Volt…</string>
+	<string name="apk_update_failed">Не удалось подготовить обновление Volt. Повторите попытку позже.</string>
+</resources>

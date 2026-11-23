@@ -116,7 +116,7 @@ fn appearance_setting(a &App, frame ui2.Rect) ui2.Element {
 	draft := a.appearance.transparency
 	ready := !a.appearance.busy
 	mut children := [
-		label('Bubble transparency', ui2.rect(12, 8, w - 56, 24), style(c_text, 15, true)),
+		label(tr('Bubble transparency'), ui2.rect(12, 8, w - 56, 24), style(c_text, 15, true)),
 		label('${draft}%', ui2.rect(12 + w - 52, 8, 52, 24),
 			ui2.TextStyle{ color: c_dim, size: 13, align: .right }),
 		ui2.slider(ui2.SliderConfig{
@@ -127,7 +127,7 @@ fn appearance_setting(a &App, frame ui2.Rect) ui2.Element {
 			padding:             8
 			value_track:         true
 			enabled:             ready
-			accessibility_label: 'Bubble transparency'
+			accessibility_label: tr('Bubble transparency')
 			style:               ui2.SliderStyle{
 				track_color:       c_line
 				value_track_color: c_outgoing
@@ -135,22 +135,26 @@ fn appearance_setting(a &App, frame ui2.Rect) ui2.Element {
 			}
 		}),
 		appearance_preview(a, ui2.rect(12, 80, w, 61)),
-		label('Chat color', ui2.rect(12, 150, w, 20), style(c_text, 14, true)),
+		label(tr('Chat color'), ui2.rect(12, 150, w, 20), style(c_text, 14, true)),
 		ui2.Element{
 			...ui2.text_field_with_submit(appearance_color_field, 'save_chat_appearance',
 				'#1c1e26', a.appearance.saved.color, ui2.rect(12, 176, w - 86, 44), field_box(),
 				style(c_text, 15, false), ui2.keyboard_default)
-			accessibility_label: 'Chat color'
+			accessibility_label: tr('Chat color')
 			enabled:             ready
 			autocorrect:         false
 		},
-		secondary_button('reset_chat_color', 'Reset', ui2.rect(w - 66, 176, 78, 44), ready),
-		primary_button('save_chat_appearance', if ready { 'Save appearance' } else { 'Working…' },
+		secondary_button('reset_chat_color', tr('Reset'), ui2.rect(w - 66, 176, 78, 44), ready),
+		primary_button('save_chat_appearance', if ready {
+			tr('Save appearance')
+		} else {
+			tr('Working…')
+		},
 			ui2.rect(12, 230, w, 44), ready),
 	]
 	mut h := 286.0
 	if a.appearance.error != '' {
-		for line in volt_wrap_text_to_width(a.appearance.error, style(c_danger, 13, false), w) {
+		for line in volt_wrap_text_to_width(error_text(a.appearance.error), style(c_danger, 13, false), w) {
 			children << label(line, ui2.rect(12, h - 4, w, 18), style(c_danger, 13, false))
 			h += 18
 		}
@@ -168,7 +172,7 @@ fn appearance_preview(a &App, frame ui2.Rect) ui2.Element {
 		children << wallpaper_view('appearance_wallpaper', ui2.rect(0, 0, frame.width, frame.height),
 			a.wallpaper.active, true, bg)
 	}
-	for i, title in ['Received', 'Sent'] {
+	for i, title in [tr('Received'), tr('Sent')] {
 		children << ui2.view('', ui2.rect(10 + f64(i) * (w + 10), 13, w, 35),
 			message_bubble_style(i == 1, a.appearance.transparency, false), [
 				label(title, ui2.rect(0, 0, w, 35), centered(c_text, 13, false)),

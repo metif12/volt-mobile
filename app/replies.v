@@ -9,7 +9,7 @@ const reply_gap = 4.0
 const reply_action_w = 32.0
 
 fn reply_action(id int, x f64, y f64) ui2.Element {
-	return icon_button('reply:${id}', 'Reply', 'reply', '↩', ui2.rect(x, y, reply_action_w, 36),
+	return icon_button('reply:${id}', tr('Reply'), 'reply', '↩', ui2.rect(x, y, reply_action_w, 36),
 		ui2.BoxStyle{ transparent: true, radius: 8 }, c_dim, 16, true)
 }
 
@@ -110,19 +110,19 @@ fn apply_message_change(mut a App, msg MsgItem) {
 
 fn reply_preview(source MsgItem) (string, string) {
 	if source.is_deleted {
-		return 'Original message', 'Message deleted'
+		return tr('Original message'), tr('Message deleted')
 	}
 	if source.id == 0 {
-		return 'Original message', 'Loading…'
+		return tr('Original message'), tr('Loading…')
 	}
 	if source.user == '' {
-		return 'Original message', 'Message unavailable'
+		return tr('Original message'), tr('Message unavailable')
 	}
 	author := source.user.trim_string_left('tg ')
 	if source.text.starts_with('volt:forward:v1:') {
-		return author, 'Forwarded message'
+		return author, tr('Forwarded message')
 	}
-	return author, source.text.fields().join(' ')
+	return author, display_message_text(source, app().use_russian).fields().join(' ')
 }
 
 fn reply_quote(id string, source MsgItem, x f64, y f64, width f64) ui2.Element {

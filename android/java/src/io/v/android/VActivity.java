@@ -155,7 +155,8 @@ public class VActivity extends Activity {
 			// An exported activity can receive malformed extras.
 		}
 		if (payload == null) {
-			Toast.makeText(this, "Could not open the shared item", Toast.LENGTH_SHORT).show();
+			Toast.makeText(this, VoltLanguage.resources(this).getText(R.string.share_open_failed),
+				Toast.LENGTH_SHORT).show();
 			return;
 		}
 		pendingShare = payload.getBytes(StandardCharsets.UTF_8);
@@ -289,19 +290,32 @@ public class VActivity extends Activity {
 		}
 	}
 
+	static boolean systemUsesRussian() {
+		return VoltLanguage.systemUsesRussian();
+	}
+
+	static void refreshVoltLanguage() {
+		Context context = appContext;
+		if (context != null) {
+			createChannels(context);
+			ConnectionService.start(context);
+		}
+	}
+
 	static void createChannels(Context ctx) {
 		if (Build.VERSION.SDK_INT < 26) {
 			return;
 		}
 		NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-		NotificationChannel messages = new NotificationChannel(CHANNEL_MESSAGES, "Messages",
+		Context strings = VoltLanguage.resources(ctx);
+		NotificationChannel messages = new NotificationChannel(CHANNEL_MESSAGES, strings.getText(R.string.messages_channel),
 			NotificationManager.IMPORTANCE_HIGH);
-		messages.setDescription("New direct messages, group chat messages and mentions");
+		messages.setDescription(strings.getString(R.string.messages_channel_description));
 		nm.createNotificationChannel(messages);
-		ConnectionService.createCallChannel(nm);
-		NotificationChannel connection = new NotificationChannel(CHANNEL_CONNECTION, "Background connection",
+		ConnectionService.createCallChannel(nm, strings.getText(R.string.call_channel));
+		NotificationChannel connection = new NotificationChannel(CHANNEL_CONNECTION, strings.getText(R.string.connection_channel),
 			NotificationManager.IMPORTANCE_MIN);
-		connection.setDescription("Shown while Volt stays connected for calls and messages.");
+		connection.setDescription(strings.getString(R.string.connection_channel_description));
 		connection.setShowBadge(false);
 		nm.createNotificationChannel(connection);
 	}
@@ -367,7 +381,8 @@ public class VActivity extends Activity {
 			lines = new ArrayList<String[]>(lines);
 		}
 		try {
-			Notification.MessagingStyle style = new Notification.MessagingStyle("You");
+			Notification.MessagingStyle style = new Notification.MessagingStyle(
+				VoltLanguage.resources(ctx).getText(R.string.notification_you));
 			if (!conversation.isEmpty()) {
 				style.setConversationTitle(conversation);
 				if (Build.VERSION.SDK_INT >= 28) {

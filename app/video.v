@@ -4,7 +4,7 @@ import os
 import ui2
 
 fn video_attachment_button(mut a App, msg MsgItem, frame ui2.Rect) ui2.Element {
-	mut caption := 'Download video'
+	mut caption := tr('Download video')
 	mut enabled := true
 	if st := a.images[image_key(msg.chat_id, msg.file.id)] {
 		match st.status {
@@ -12,18 +12,18 @@ fn video_attachment_button(mut a App, msg MsgItem, frame ui2.Rect) ui2.Element {
 				if msg.file.ephemeral && !st.acked {
 					ack_local_media(mut a, msg.chat_id, msg.file.id, videos_dir(a.user_id))
 				}
-				caption = 'Play video'
+				caption = tr('Play video')
 			}
 			.loading {
-				caption = 'Downloading video…'
+				caption = tr('Downloading video…')
 				enabled = false
 			}
 			.removed {
-				caption = 'Video no longer available'
+				caption = tr('Video no longer available')
 				enabled = false
 			}
 			.failed {
-				caption = 'Retry video download'
+				caption = tr('Retry video download')
 			}
 		}
 	}

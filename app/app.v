@@ -29,6 +29,7 @@ struct ChatItem {
 	is_partner_online bool
 	bridged           bool
 	is_dm             bool
+	is_saved          bool
 	can_call          bool
 	// DMs and group chats, where pasted images disappear from the server once
 	// every member has a copy. Community channels have no fixed audience.
@@ -40,11 +41,18 @@ mut:
 }
 
 fn (chat ChatItem) display_name() string {
-	return if chat.contact_nickname != '' { chat.contact_nickname } else { chat.name }
+	if chat.contact_nickname != '' {
+		return chat.contact_nickname
+	}
+	if chat.is_saved && chat.name == 'Saved Messages' {
+		return tr('Saved Messages')
+	}
+	return chat.name
 }
 
 fn chat_item(c ApiChat, private bool) ChatItem {
-	avatar_user_id := if c.user1_id > 0 && c.user1_id == c.user2_id { c.user1_id } else { c.contact_user_id }
+	is_saved := c.user1_id > 0 && c.user1_id == c.user2_id
+	avatar_user_id := if is_saved { c.user1_id } else { c.contact_user_id }
 	return ChatItem{
 		id:                c.id
 		server_id:         c.server_id
@@ -54,6 +62,7 @@ fn chat_item(c ApiChat, private bool) ChatItem {
 		is_partner_online: c.is_partner_online
 		bridged:           c.discord_bridge_id != '' || c.tg_bridge_id != ''
 		is_dm:             c.user1_id != 0 || c.user2_id != 0
+		is_saved:          is_saved
 		can_call:          c.user1_id > 0 && c.user2_id > 0 && c.user1_id != c.user2_id
 		private:           private
 		contact_user_id:   c.contact_user_id
@@ -81,19 +90,20 @@ enum SendState {
 }
 
 struct MsgItem {
-	id          int
-	user        string
-	user_id     int
-	time        i64
-	chat_id     int
-	text        string   // decrypted, ready to show
-	file        FileInfo // set (id > 0) for a file message
-	client_id   string   // set while this device sends it; id is 0 until then
-	state       SendState
-	reply_to_id int
-	revision    int
-	is_deleted  bool
-	reactions   []ApiReaction
+	id             int
+	user           string
+	user_id        int
+	time           i64
+	chat_id        int
+	text           string   // decrypted, ready to show
+	file           FileInfo // set (id > 0) for a file message
+	client_id      string   // set while this device sends it; id is 0 until then
+	state          SendState
+	reply_to_id    int
+	revision       int
+	is_deleted     bool
+	decrypt_failed bool
+	reactions      []ApiReaction
 }
 
 // Outgoing is a message typed here that the server has not confirmed.
@@ -161,11 +171,14 @@ mut:
 @[heap]
 struct App {
 mut:
-	started bool
-	screen  Screen = .login
-	tab     HomeTab
-	busy    bool
-	status  string
+	started              bool
+	screen               Screen = .login
+	tab                  HomeTab
+	busy                 bool
+	status               string
+	language             InterfaceLanguage
+	use_russian          bool
+	language_save_failed bool
 	// Bumped on logout so results of the old session's workers are dropped.
 	session_gen int
 	// Session
@@ -313,6 +326,9 @@ fn start(mut a App) {
 		os.rmdir_all(voice_temp_dir()) or {}
 	}
 	platform_init()
+	dir := platform_data_dir()
+	a.language = load_interface_language(dir)
+	a.use_russian = interface_uses_russian(a.language)
 	os.rmdir_all(avatars_dir()) or {}
 	s := load_session() or { return }
 	wrap := s.wrap_key_bytes()
@@ -876,7 +892,8 @@ fn pump_outbox(mut a App) {
 			post(gen, fn [reason, client_id] (mut a App) {
 				a.outbox_busy = false
 				set_send_state(mut a, client_id, .failed)
-				a.status = 'Not sent: ${reason}. Tap the message to retry.'
+				a.status = tr('Not sent: {reason}. Tap the message to retry.').replace('{reason}',
+					error_text(reason))
 				pump_outbox(mut a)
 			})
 			return
@@ -1219,8 +1236,15 @@ fn (mut c Crypto) message_plaintext(m ApiMsg, mut tried map[string]bool) !string
 }
 
 fn (mut c Crypto) decrypt_item(m ApiMsg, mut tried map[string]bool) MsgItem {
-	text := c.message_plaintext(m, mut tried) or { err.msg() }
-	item := msg_item(m, text)
+	mut decrypt_failed := false
+	text := c.message_plaintext(m, mut tried) or {
+		decrypt_failed = true
+		err.msg()
+	}
+	item := MsgItem{
+		...msg_item(m, text)
+		decrypt_failed: decrypt_failed
+	}
 	return if m.user_id == c.user_id {
 		MsgItem{
 			...item

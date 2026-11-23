@@ -193,7 +193,7 @@ fn wallpaper_view(id string, frame ui2.Rect, image WallpaperImage, backdrop bool
 	mut children := [
 		ui2.Element{
 			...ui2.image('', image.path, drawn)
-			accessibility_label: if backdrop { '' } else { 'Chat wallpaper preview' }
+			accessibility_label: if backdrop { '' } else { tr('Chat wallpaper preview') }
 		},
 	]
 	if backdrop {
@@ -209,7 +209,7 @@ fn wallpaper_setting(a &App, frame ui2.Rect) ui2.Element {
 	width := frame.width
 	action_w := width - 24
 	mut children := [
-		label('Chat wallpaper', ui2.rect(12, 8, action_w, 24), style(c_text, 15, true)),
+		label(tr('Chat wallpaper'), ui2.rect(12, 8, action_w, 24), style(c_text, 15, true)),
 	]
 	mut y := 38.0
 	image := a.wallpaper.preview()
@@ -223,32 +223,32 @@ fn wallpaper_setting(a &App, frame ui2.Rect) ui2.Element {
 	ready := !a.wallpaper.busy && !picking
 	choose_w := if image.path == '' { action_w } else { (action_w - 8) * 0.52 }
 	children << secondary_button('choose_wallpaper', if picking {
-		'Preparing image…'
+		tr('Preparing image…')
 	} else if a.wallpaper.busy && !a.wallpaper.dirty {
-		'Loading…'
+		tr('Loading…')
 	} else {
-		'Choose image'
+		tr('Choose image')
 	},
 		ui2.rect(12, y, choose_w, 44), ready)
 	if image.path != '' {
-		children << secondary_button('remove_wallpaper', 'Remove',
+		children << secondary_button('remove_wallpaper', tr('Remove'),
 			ui2.rect(20 + choose_w, y, action_w - choose_w - 8, 44), ready)
 	}
 	y += 52
 	if a.wallpaper.dirty {
 		save_w := (action_w - 8) / 2
 		children << primary_button('save_wallpaper', if a.wallpaper.busy {
-			'Saving…'
+			tr('Saving…')
 		} else {
-			'Save'
+			tr('Save')
 		},
 			ui2.rect(12, y, save_w, 44), ready)
-		children << secondary_button('cancel_wallpaper', 'Cancel',
+		children << secondary_button('cancel_wallpaper', tr('Cancel'),
 			ui2.rect(20 + save_w, y, save_w, 44), ready)
 		y += 52
 	}
 	if a.wallpaper.error != '' {
-		lines := volt_wrap_text_to_width(a.wallpaper.error, style(c_danger, 13, false),
+		lines := volt_wrap_text_to_width(error_text(a.wallpaper.error), style(c_danger, 13, false),
 			math.max(1.0, action_w))
 		for line in lines {
 			children << label(line, ui2.rect(12, y, action_w, 18), style(c_danger, 13, false))

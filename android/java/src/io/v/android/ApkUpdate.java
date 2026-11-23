@@ -2,6 +2,7 @@ package im.volt.android;
 
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
@@ -113,11 +114,12 @@ final class ApkUpdate {
 		} else if (availableVersion > offeredVersion && (prompt == null || !prompt.isShowing())) {
 			final int version = availableVersion;
 			offeredVersion = version;
+			Context strings = VoltLanguage.resources(activity);
 			prompt = new AlertDialog.Builder(activity)
-				.setTitle(R.string.apk_update_title)
-				.setMessage(R.string.apk_update_message)
-				.setNegativeButton(R.string.apk_update_later, null)
-				.setPositiveButton(R.string.apk_update_install, new DialogInterface.OnClickListener() {
+				.setTitle(strings.getText(R.string.apk_update_title))
+				.setMessage(strings.getText(R.string.apk_update_message))
+				.setNegativeButton(strings.getText(R.string.apk_update_later), null)
+				.setPositiveButton(strings.getText(R.string.apk_update_install), new DialogInterface.OnClickListener() {
 					@Override public void onClick(DialogInterface dialog, int which) {
 						startDownload(version);
 					}
@@ -127,7 +129,8 @@ final class ApkUpdate {
 	}
 
 	private void startDownload(final int version) {
-		Toast.makeText(activity, R.string.apk_update_downloading, Toast.LENGTH_SHORT).show();
+		Toast.makeText(activity, VoltLanguage.resources(activity).getText(R.string.apk_update_downloading),
+			Toast.LENGTH_SHORT).show();
 		download = new Thread(new Runnable() {
 			@Override public void run() {
 				File result = null;
@@ -197,7 +200,8 @@ final class ApkUpdate {
 		availableVersion = 0;
 		offeredVersion = 0;
 		nextCheck = 0;
-		Toast.makeText(activity, R.string.apk_update_failed, Toast.LENGTH_LONG).show();
+		Toast.makeText(activity, VoltLanguage.resources(activity).getText(R.string.apk_update_failed),
+			Toast.LENGTH_LONG).show();
 	}
 
 	private void discardApk() {

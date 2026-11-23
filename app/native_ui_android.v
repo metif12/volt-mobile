@@ -162,7 +162,12 @@ fn append_android_node(mut nodes []AndroidNode, el ui2.Element, parent int, inde
 @[export: 'volt_ui_start']
 fn android_ui_start(dir &char) {
 	android_files_dir = unsafe { cstring_to_vstring(dir) }
-	C.volt_android_set_back_enabled(if app().back_enabled { 1 } else { 0 })
+	mut a := app()
+	if a.started && a.language == .automatic {
+		a.use_russian = interface_uses_russian(a.language)
+		a.transcript_layout.invalidate_from(0)
+	}
+	C.volt_android_set_back_enabled(if a.back_enabled { 1 } else { 0 })
 }
 
 @[export: 'volt_ui_render']

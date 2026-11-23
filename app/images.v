@@ -436,8 +436,12 @@ fn send_image(mut a App, blurred bool) {
 		mut cr := c
 		msg := cr.send_media(chat, bytes, manifest, client_id, reply_to_id) or {
 			reason := err.msg()
-			kind := if manifest.is_video { 'Video' } else { 'Image' }
-			post(gen, fn [reason, reply_to_id, reply_scope, kind] (mut a App) {
+			notice := if manifest.is_video {
+				'Video not sent: {reason}'
+			} else {
+				'Image not sent: {reason}'
+			}
+			post(gen, fn [reason, reply_to_id, reply_scope, notice] (mut a App) {
 				a.sending--
 				if reply_to_id > 0 && a.reply_scope == reply_scope && a.reply_to_id == 0 {
 					source := reply_source(a, reply_to_id)
@@ -445,7 +449,7 @@ fn send_image(mut a App, blurred bool) {
 						a.reply_to_id = reply_to_id
 					}
 				}
-				a.status = '${kind} not sent: ${reason}'
+				a.status = tr(notice).replace('{reason}', error_text(reason))
 			})
 			return
 		}

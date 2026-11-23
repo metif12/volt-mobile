@@ -113,21 +113,14 @@ public final class ConnectionService extends Service {
 	public int onStartCommand(Intent intent, int flags, int startId) {
 		if (generation != 0) {
 			updateWakeLock();
+			notifications().notify(VActivity.CONNECTION_NOTIFICATION_ID, connectionNotification());
 			return START_STICKY;
 		}
 		VActivity.appContext = getApplicationContext();
 		VActivity.nativeInit();
 		VActivity.createChannels(this);
 		notifications().cancel(CALL_TAG, CALL_NOTIFICATION_ID);
-		Notification notification = VActivity.builder(this, VActivity.CHANNEL_CONNECTION)
-			.setSmallIcon(R.drawable.ic_notification)
-			.setContentTitle("Volt")
-			.setContentText("Available for calls and messages")
-			.setOngoing(true)
-			.setShowWhen(false)
-			.setPriority(Notification.PRIORITY_MIN)
-			.setContentIntent(VActivity.openIntent(this, 0, 0))
-			.build();
+		Notification notification = connectionNotification();
 		try {
 			if (Build.VERSION.SDK_INT >= 34) {
 				startForeground(VActivity.CONNECTION_NOTIFICATION_ID, notification,
@@ -352,15 +345,16 @@ public final class ConnectionService extends Service {
 			.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 		PendingIntent tap = PendingIntent.getActivity(this, 0, open,
 			PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+		Context strings = VoltLanguage.resources(this);
 		Notification.Builder builder = VActivity.builder(this, CHANNEL_CALLS)
 			.setSmallIcon(R.drawable.ic_notification)
-			.setContentTitle("Incoming Volt call")
+			.setContentTitle(strings.getText(R.string.incoming_call))
 			.setContentText(incoming.caller)
 			.setCategory(Notification.CATEGORY_CALL)
 			.setVisibility(Notification.VISIBILITY_PRIVATE)
 			.setPriority(Notification.PRIORITY_HIGH)
 			.setContentIntent(tap)
-			.addAction(new Notification.Action.Builder(null, "Open call", tap).build());
+			.addAction(new Notification.Action.Builder(null, strings.getText(R.string.open_call), tap).build());
 		if (Build.VERSION.SDK_INT >= 26) {
 			builder.setTimeoutAfter(remaining);
 		} else {
@@ -377,8 +371,21 @@ public final class ConnectionService extends Service {
 		notifications().cancel(CALL_TAG, CALL_NOTIFICATION_ID);
 	}
 
-	static void createCallChannel(NotificationManager manager) {
-		NotificationChannel calls = new NotificationChannel(CHANNEL_CALLS, "Incoming calls",
+	private Notification connectionNotification() {
+		return VActivity.builder(this, VActivity.CHANNEL_CONNECTION)
+			.setSmallIcon(R.drawable.ic_notification)
+			.setContentTitle("Volt")
+			.setContentText(VoltLanguage.resources(this).getText(R.string.connection_active))
+			.setOngoing(true)
+			.setOnlyAlertOnce(true)
+			.setShowWhen(false)
+			.setPriority(Notification.PRIORITY_MIN)
+			.setContentIntent(VActivity.openIntent(this, 0, 0))
+			.build();
+	}
+
+	static void createCallChannel(NotificationManager manager, CharSequence name) {
+		NotificationChannel calls = new NotificationChannel(CHANNEL_CALLS, name,
 			NotificationManager.IMPORTANCE_HIGH);
 		calls.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
 			new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build());
