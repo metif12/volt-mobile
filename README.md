@@ -91,6 +91,18 @@ mobile/android/build.sh run        # install and launch on a connected device
 
 The APK is signed with vab's debug key. Android 7.0 (API 24) or newer.
 
+Volt checks for updates when opened. If a newer APK is available, tap
+**Update** to download it and follow Android's prompts. Android 8 and later
+may ask you to allow installs from Volt the first time.
+
+For a public release, increase `android:versionCode` and update
+`android:versionName` in `android/java/AndroidManifest.xml`, then build from
+the integrated `master`. Run `mobile/android/publish.sh` with an authenticated
+GitHub CLI to publish the signed APK and its version code together.
+`https://app.volt.im/apk` and `https://app.volt.im/apk-version` follow the
+latest release. The version response contains the APK's integer version code
+as plain text after redirects.
+
 Android uses the system editor, input method, scrolling and accessibility tree.
 The activity renders the visible view tree when state changes or the user
 scrolls. The activity and connection service both use VGC, with Volt’s

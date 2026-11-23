@@ -98,12 +98,14 @@ public class VActivity extends Activity {
 	private VideoAttachment videoAttachment;
 	private final VoiceMessageAudio voiceMessages = new VoiceMessageAudio(this);
 	private final VoiceCall voiceCall = new VoiceCall(this);
+	private final ApkUpdate apkUpdate = new ApkUpdate(this);
 	private static final Handler mainHandler = new Handler(Looper.getMainLooper());
 	private static volatile ConnectionClient connection;
 
 	@Override
 	protected void onCreate(Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
+		apkUpdate.restore(savedInstanceState);
 		appContext = getApplicationContext();
 		connectionClient = new ConnectionClient(this);
 		connection = connectionClient;
@@ -139,6 +141,7 @@ public class VActivity extends Activity {
 			workspaceOpened = false;
 			voltViews.event("web_workspace_return");
 		}
+		apkUpdate.resume();
 	}
 
 	// A browser tab supplies the full web features, including WebRTC and
@@ -160,6 +163,7 @@ public class VActivity extends Activity {
 
 	@Override
 	protected void onPause() {
+		apkUpdate.pause();
 		connectionClient.setForeground(false);
 		voltViews.setResumed(false);
 		nativeOnForeground(false);
@@ -172,6 +176,12 @@ public class VActivity extends Activity {
 		voiceMessages.close();
 		voiceCall.stop();
 		super.onStop();
+	}
+
+	@Override
+	protected void onSaveInstanceState(Bundle state) {
+		super.onSaveInstanceState(state);
+		apkUpdate.save(state);
 	}
 
 	public void startVoice(final int id, final String script, final String action, final String argument) {
@@ -208,6 +218,7 @@ public class VActivity extends Activity {
 
 	@Override
 	protected void onDestroy() {
+		apkUpdate.close();
 		transcription.interrupt();
 		voiceMessages.destroy();
 		if (videoAttachment != null) videoAttachment.cancel();
@@ -614,6 +625,7 @@ public class VActivity extends Activity {
 	@Override
 	protected void onActivityResult(int requestCode, int resultCode, Intent data) {
 		super.onActivityResult(requestCode, resultCode, data);
+		if (apkUpdate.activityResult(requestCode)) return;
 		if (requestCode != PICK_PHOTO || photoRequest == 0) {
 			return;
 		}

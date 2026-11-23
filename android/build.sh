@@ -56,6 +56,8 @@ fi
 export PATH="${JAVA_HOME:+$JAVA_HOME/bin:}$PATH"
 
 vab="$(find_vab)"
+version_code=$(sed -n 's/.*android:versionCode="\([0-9][0-9]*\)".*/\1/p' "$script_dir/java/AndroidManifest.xml")
+[[ "$version_code" =~ ^[1-9][0-9]*$ ]] || { echo 'Invalid Android manifest versionCode' >&2; exit 1; }
 v_flags=(-f '-enable-globals' -f '-d ui2_headless' -f '-gc vgc')
 case "${VOLT_DEV:-}" in
 	1 | true | yes | on) v_flags+=(-f '-d volt_dev') ;;
@@ -87,7 +89,7 @@ trap 'rm -rf "$video_assets"' EXIT
 	--name "Volt" \
 	--package-id im.volt.android \
 	--activity-name VActivity \
-	--version-code 3 \
+	--version-code "$version_code" \
 	--min-sdk-version 24 \
 	--icon "$script_dir/../icon.png" \
 	--cflag "-include \"$app_dir/vgc_android.h\"" \
