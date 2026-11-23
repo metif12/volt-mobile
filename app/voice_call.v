@@ -61,7 +61,7 @@ fn start_voice_call(mut a App) {
 	a.call = VoiceCall{
 		id:         rand.uuid_v4()
 		chat_id:    a.chat.id
-		name:       a.chat.name
+		name:       a.chat.display_name()
 		generation: a.call_generation
 		phase:      .preparing
 	}

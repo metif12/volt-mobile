@@ -65,6 +65,8 @@ struct ApiChat {
 	user1_id          int
 	user2_id          int
 	name              string
+	contact_user_id   int
+	contact_nickname  string
 	nr_unread         int
 	last_msg_time     int
 	is_partner_online bool
@@ -232,6 +234,16 @@ fn (api Api) encryption_me() !EncryptionMe {
 
 fn (api Api) dm_chats() ![]ApiChat {
 	return api.get[[]ApiChat]('/me/chats')
+}
+
+struct ContactNickname {
+	nickname string
+}
+
+fn (api Api) rename_contact(user_id int, nickname string) !string {
+	body := json2.encode(ContactNickname{ nickname: nickname })
+	response := api.request('PUT', '/contacts/${user_id}/nickname', body)!
+	return (json2.decode[ContactNickname](response)!).nickname
 }
 
 fn (api Api) servers() ![]ApiServer {

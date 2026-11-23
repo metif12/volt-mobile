@@ -24,7 +24,7 @@ fn build() ui2.Element {
 	drain_inbox(mut a)
 	voice_media_events(mut a)
 	if platform_take_paste() && a.screen == .chat && a.image_viewer.path == ''
-		&& !a.media.open && a.voice_draft.id == 0
+		&& !a.media.open && !a.rename_contact.open && a.voice_draft.id == 0
 		&& a.reaction_target == 0 && a.call.phase == .idle && a.call_notice == '' {
 		paste_image(mut a)
 	}
@@ -66,6 +66,9 @@ fn build() ui2.Element {
 	}
 	if a.media.open && a.screen == .chat {
 		children << media_gallery(mut a, b, top)
+	}
+	if a.rename_contact.open {
+		children << contact_rename_dialog(a, b)
 	}
 	if a.reaction_target > 0 {
 		children << reaction_picker(b, a.bottom_inset)
@@ -112,6 +115,10 @@ fn go_back(mut a App) {
 		reset_chat_media(mut a)
 		return
 	}
+	if a.rename_contact.open {
+		close_contact_rename(mut a)
+		return
+	}
 	match a.screen {
 		.chat, .settings {
 			reset_chat_media(mut a)
@@ -148,7 +155,7 @@ fn go_back(mut a App) {
 fn on_key_event(event ui2.KeyEvent) {
 	$if !ios && !android {
 		mut a := app()
-		if a.media.open || a.reaction_target > 0 || a.pending_image.bytes.len > 0 || a.voice_draft.id != 0 {
+		if a.media.open || a.rename_contact.open || a.reaction_target > 0 || a.pending_image.bytes.len > 0 || a.voice_draft.id != 0 {
 			if event.code == .escape {
 				go_back(mut a)
 				ui2.consume_key()
@@ -228,7 +235,21 @@ fn on_event(id string) {
 		volt_refresh()
 		return
 	}
+	if a.rename_contact.open {
+		match id {
+			'save_contact_nickname' { save_contact_nickname(mut a) }
+			'cancel_contact_rename', 'cancel_contact_rename_backdrop', 'back' {
+				close_contact_rename(mut a)
+			}
+			else {}
+		}
+		volt_refresh()
+		return
+	}
 	match id {
+		'rename_contact' {
+			open_contact_rename(mut a)
+		}
 		'open_media' {
 			open_chat_media(mut a)
 		}

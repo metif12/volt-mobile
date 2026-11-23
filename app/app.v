@@ -32,6 +32,13 @@ struct ChatItem {
 	// DMs and group chats, where pasted images disappear from the server once
 	// every member has a copy. Community channels have no fixed audience.
 	private bool
+	contact_user_id int
+mut:
+	contact_nickname string
+}
+
+fn (chat ChatItem) display_name() string {
+	return if chat.contact_nickname != '' { chat.contact_nickname } else { chat.name }
 }
 
 fn chat_item(c ApiChat, private bool) ChatItem {
@@ -45,6 +52,8 @@ fn chat_item(c ApiChat, private bool) ChatItem {
 		bridged:           c.discord_bridge_id != '' || c.tg_bridge_id != ''
 		can_call:          c.user1_id > 0 && c.user2_id > 0 && c.user1_id != c.user2_id
 		private:           private
+		contact_user_id:   c.contact_user_id
+		contact_nickname:  c.contact_nickname
 	}
 }
 
@@ -173,6 +182,7 @@ mut:
 	server            ServerItem // Open in the servers tab; id 0 lists servers.
 	channels          []ChatItem
 	chat              ChatItem
+	rename_contact    ContactRename
 	msgs              []MsgItem
 	reply_to_id       int
 	reply_sources     map[int]MsgItem
@@ -523,6 +533,7 @@ fn logout(mut a App, reason string) {
 	a.server = ServerItem{}
 	a.channels = []
 	a.chat = ChatItem{}
+	a.rename_contact = ContactRename{}
 	reset_chat_media(mut a)
 	a.image_viewer = ImageViewer{}
 	discard_pending_image(mut a)
@@ -607,6 +618,7 @@ fn open_server(mut a App, server ServerItem) {
 // ── Messages ──────────────────────────────────────────────────────
 
 fn open_chat(mut a App, chat ChatItem) {
+	close_contact_rename(mut a)
 	reset_chat_media(mut a)
 	clear_voice_draft(mut a)
 	stop_voice_playback(mut a)

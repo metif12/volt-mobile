@@ -131,11 +131,12 @@ fn clock_time(unix i64) string {
 	return '${t.custom_format('MMM D')} ${t.hhmm()}'
 }
 
-fn page_header(width f64, top f64, title string, subtitle string, navigation bool, chat_header bool, can_call bool) ui2.Element {
+fn page_header(width f64, top f64, title string, subtitle string, navigation bool, chat_header bool, can_call bool, can_rename bool) ui2.Element {
 	y := top + (header_h - 44) / 2
 	title_x := if navigation { 58.0 } else { pad }
 	media_right := if can_call { 102.0 } else { 52.0 }
-	title_w := width - title_x - if chat_header { media_right + 4 } else { pad }
+	rename_right := if can_rename { 44.0 } else { 0.0 }
+	title_w := width - title_x - if chat_header { media_right + rename_right + 4 } else { pad }
 	title_y := if subtitle == '' { y + 10 } else { y + 2 }
 	action_bg := ui2.BoxStyle{ transparent: true, radius: 9 }
 	mut children := [
@@ -154,6 +155,10 @@ fn page_header(width f64, top f64, title string, subtitle string, navigation boo
 	if chat_header {
 		children << icon_button('open_media', 'Media', 'photo', 'Media',
 			ui2.rect(width - media_right, y, 44, 44), action_bg, c_dim, 13, true)
+	}
+	if can_rename {
+		children << icon_button('rename_contact', 'Rename contact', 'edit', '✎',
+			ui2.rect(width - media_right - rename_right, y, 44, 44), action_bg, c_dim, 20, true)
 	}
 	if can_call {
 		children << icon_button('call_start', 'Start voice call', 'call', 'Call',
@@ -314,7 +319,7 @@ fn empty_note(text string, y f64, width f64) ui2.Element {
 
 fn home_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 	mut out := []ui2.Element{}
-	out << page_header(b.width, top, 'Volt', '', false, false, false)
+	out << page_header(b.width, top, 'Volt', '', false, false, false, false)
 	tabs_y := top + header_h
 	half := (b.width - 2 * pad - 4) / 2
 	out << ui2.view('tabs', ui2.rect(0, tabs_y, b.width, tabs_h), box(c_panel, 0), [
@@ -368,7 +373,7 @@ fn home_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 			} else {
 				''
 			}
-			rows << list_row('chat:${chat.id}', row_y + row_h * i, row_w, chat.name, subtitle, if chat.is_partner_online {
+			rows << list_row('chat:${chat.id}', row_y + row_h * i, row_w, chat.display_name(), subtitle, if chat.is_partner_online {
 				c_online
 			} else {
 				c_dim
@@ -489,6 +494,38 @@ fn send_image_dialog(b ui2.Rect, bottom f64) ui2.Element {
 			ui2.button('cancel_image', 'Cancel', ui2.rect(12, 150, button_w, 44),
 				box(c_panel, 8), centered(c_dim, 15, false)),
 		]),
+	])
+}
+
+fn contact_rename_dialog(a &App, b ui2.Rect) ui2.Element {
+	width := math.min(360.0, b.width - 2 * pad)
+	field_w := width - 32
+	has_error := a.rename_contact.error != ''
+	button_y := if has_error { 156.0 } else { 118.0 }
+	height := button_y + 60
+	mut fields := [
+		label('Rename contact', ui2.rect(16, 12, field_w, 28), style(c_text, 17, true)),
+		ui2.text_field_with_submit('contact_nickname', 'save_contact_nickname', a.chat.name,
+			a.chat.contact_nickname, ui2.rect(16, 46, field_w, 42), field_box(),
+			style(c_text, 15, false), ui2.keyboard_default),
+		label('Only you can see this name. Clear it to reset.', ui2.rect(16, 92, field_w, 20),
+			style(c_dim, 12, false)),
+		link_button('cancel_contact_rename', 'Cancel', ui2.rect(16, button_y, (field_w - 8) / 2, 44), c_dim),
+		primary_button('save_contact_nickname', if a.rename_contact.busy { 'Saving…' } else { 'Save' },
+			ui2.rect(20 + field_w / 2, button_y, (field_w - 8) / 2, 44), !a.rename_contact.busy),
+	]
+	if has_error {
+		fields << label(a.rename_contact.error, ui2.rect(16, 116, field_w, 34), style(c_text, 13, false))
+	}
+	return ui2.view('contact_rename_dialog', b, ui2.BoxStyle{ transparent: true }, [
+		ui2.Element{
+			...ui2.button('cancel_contact_rename_backdrop', '', b, ui2.BoxStyle{ transparent: true },
+				ui2.TextStyle{})
+			accessibility_role: 'presentation'
+		},
+		ui2.view('contact_rename_panel', ui2.rect((b.width - width) / 2,
+			math.max(pad, (b.height - a.bottom_inset - height) / 2), width, height),
+			box(c_panel, 12), fields),
 	])
 }
 
@@ -826,7 +863,7 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 
 fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	mut out := []ui2.Element{}
-	title := if a.chat.server_id > 0 { '# ${a.chat.name}' } else { a.chat.name }
+	title := if a.chat.server_id > 0 { '# ${a.chat.name}' } else { a.chat.display_name() }
 	subtitle := if a.chat.bridged {
 		'Bridged chat'
 	} else if !a.chat.private {
@@ -835,7 +872,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		'End-to-end encrypted'
 	}
 	can_call := $if android { a.chat.can_call } $else { false }
-	out << page_header(b.width, top, title, subtitle, true, true, can_call)
+	out << page_header(b.width, top, title, subtitle, true, true, can_call, a.chat.contact_user_id > 0)
 	bottom := a.bottom_inset
 	status := if a.media.jump_id > 0 { 'Finding message…' } else { a.status }
 	status_h := if status != '' { 28.0 } else { 0.0 }
@@ -1078,7 +1115,7 @@ fn settings_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 		10), centered(c_danger, 16, true))
 	list_y := top + header_h
 	return [
-		page_header(b.width, top, 'Settings', '', true, false, false),
+		page_header(b.width, top, 'Settings', '', true, false, false, false),
 		ui2.scroll('settings_scroll', ui2.rect(0, list_y, b.width,
 			math.max(0.0, b.height - list_y - a.bottom_inset)), c_bg, content),
 	]

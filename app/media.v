@@ -292,7 +292,7 @@ fn select_media_message(mut a App, id int) bool {
 }
 
 fn media_gallery(mut a App, b ui2.Rect, top f64) ui2.Element {
-	header := page_header(b.width, top, 'Media', '', true, false, false)
+	header := page_header(b.width, top, 'Media', '', true, false, false, false)
 	y := top + header_h
 	height := math.max(0, b.height - y - a.bottom_inset)
 	id := 'media_scroll_${a.media.scope}'
