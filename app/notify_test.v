@@ -71,9 +71,23 @@ fn test_on_screen_does_not_notify() {
 	n.set_viewing(7)
 	assert n.notification(raw, item, true) == none
 	assert n.notification(raw, item, false) != none
-	n.set_viewing(viewing_lists)
-	assert n.notification(raw, item, true) == none
 	n.set_viewing(12)
+	assert n.notification(raw, item, true) != none
+}
+
+fn test_chat_list_allows_notifications_for_previous_conversation() {
+	mut n := new_test_notifier()
+	raw, item := live(7, 0, true, 9, 'bob', 'hi')
+	mut a := &App{
+		screen: .chat
+		chat:   ChatItem{
+			id: raw.chat_id
+		}
+	}
+	n.set_viewing(viewing_for(a))
+	assert n.notification(raw, item, true) == none
+	a.screen = .home
+	n.set_viewing(viewing_for(a))
 	assert n.notification(raw, item, true) != none
 }
 

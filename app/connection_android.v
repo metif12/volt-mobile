@@ -82,7 +82,7 @@ fn android_message_notifications(s Session, api Api, generation int, alive fn ()
 			continue
 		}
 		viewing := C.volt_android_service_viewing()
-		if viewing == raw.chat_id || viewing == viewing_lists {
+		if viewing == raw.chat_id {
 			continue
 		}
 		if !raw.is_dm && time.now().unix() - servers_checked >= 60 {

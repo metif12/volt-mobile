@@ -6,9 +6,8 @@ import time
 // The Android connection service decides which live messages to notify about
 // and posts them even while the activity is closed.
 
-// Viewing values besides a chat id: what is on screen when no chat is.
+// A viewing value of zero means no conversation is open.
 const viewing_nothing = 0
-const viewing_lists = -1
 
 const notification_text_max = 400
 
@@ -24,7 +23,7 @@ mut:
 	mu       &sync.Mutex = sync.new_mutex()
 	user_id  int // 0 while signed out: nothing is notified
 	username string
-	viewing  int // chat id on screen, viewing_lists or viewing_nothing
+	viewing  int // chat id on screen, or viewing_nothing
 	servers  map[int]NotifyServer
 }
 
@@ -69,8 +68,7 @@ fn (mut n Notifier) set_servers(servers []ServerItem) {
 
 // notification decides whether a live message notifies: direct messages and
 // group chats always, community channels only when they mention the user.
-// Nothing notifies while the app is in the foreground showing that chat or
-// the chat lists, which show it already.
+// A conversation already on screen in the foreground does not notify.
 fn (mut n Notifier) notification(raw ApiMsg, item MsgItem, foreground bool) ?MessageNotification {
 	n.mu.lock()
 	user_id := n.user_id
@@ -87,7 +85,7 @@ fn (mut n Notifier) notification(raw ApiMsg, item MsgItem, foreground bool) ?Mes
 	if user_id == 0 || raw.user_id == user_id || raw.user == username {
 		return none
 	}
-	if foreground && (viewing == raw.chat_id || viewing == viewing_lists) {
+	if foreground && viewing == raw.chat_id {
 		return none
 	}
 	if !raw.is_dm && server.is_community && !mentions(item.text, username) {
@@ -141,11 +139,10 @@ fn notification_text(text string) string {
 	return runes[..notification_text_max].string() + '…'
 }
 
-// viewing_for reports what the screen shows, for the notifier.
+// viewing_for reports which conversation is open, for the notifier.
 fn viewing_for(a &App) int {
 	return match a.screen {
 		.chat { a.chat.id }
-		.home { viewing_lists }
 		else { viewing_nothing }
 	}
 }
