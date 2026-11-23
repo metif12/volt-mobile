@@ -57,6 +57,7 @@ public class VActivity extends Activity {
 
 	static native void nativeStartUi(String filesDir);
 	static native void nativeRenderUi(double width, double height);
+	static native void nativeDrainInbox();
 	static native void nativeUiEvent(byte[] action);
 	static native void nativeUiTimer(long id);
 	static native void nativeInit();

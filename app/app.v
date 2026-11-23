@@ -217,9 +217,14 @@ mut:
 	// Platform
 	back_enabled bool
 	bottom_inset f64 // Keyboard or home indicator height last laid out.
-	// Results from workers, applied on the UI thread at the next build.
+	// Results from workers, applied on the UI thread.
 	inbox_mu &sync.Mutex = sync.new_mutex()
-	inbox    []fn ()
+	inbox    []AppUpdate
+}
+
+struct AppUpdate {
+	generation int
+	apply      fn (mut a App) = unsafe { nil }
 }
 
 const app_state = &App{}
@@ -228,16 +233,14 @@ fn app() &App {
 	return unsafe { app_state }
 }
 
-// post hands a worker's result to the UI thread. Results that arrive after
-// the session they belong to has ended are dropped.
+// post transfers a one-shot callback to the UI thread. Results from old
+// sessions are discarded.
 fn post(gen int, f fn (mut a App)) {
 	mut a := app()
 	a.inbox_mu.lock()
-	a.inbox << fn [gen, f] () {
-		mut a := app()
-		if a.session_gen == gen {
-			f(mut a)
-		}
+	a.inbox << AppUpdate{
+		generation: gen
+		apply:      f
 	}
 	a.inbox_mu.unlock()
 	volt_request_refresh()
@@ -245,11 +248,16 @@ fn post(gen int, f fn (mut a App)) {
 
 fn drain_inbox(mut a App) {
 	a.inbox_mu.lock()
-	items := a.inbox.clone()
-	a.inbox.clear()
+	items := a.inbox
+	a.inbox = []AppUpdate{}
 	a.inbox_mu.unlock()
-	for f in items {
-		f()
+	for update in items {
+		if update.generation == a.session_gen {
+			update.apply(mut a)
+		}
+		$if android {
+			android_release_callback(voidptr(update.apply))
+		}
 	}
 }
 

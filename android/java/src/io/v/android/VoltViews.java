@@ -65,7 +65,9 @@ final class VoltViews {
 	private final float density;
 	private final Handler main = new Handler(Looper.getMainLooper());
 	private final AtomicBoolean framePending = new AtomicBoolean();
+	private final AtomicBoolean inboxDrainPending = new AtomicBoolean();
 	private volatile boolean resumed;
+	private volatile boolean closed;
 	private final Paint measure = new Paint(Paint.ANTI_ALIAS_FLAG);
 	private final HashMap<String, Typeface> fonts = new HashMap<>();
 	private final HashMap<String, Mounted> mounted = new HashMap<>();
@@ -98,10 +100,11 @@ final class VoltViews {
 
 	void setResumed(boolean resumed) {
 		this.resumed = resumed;
-		if (resumed) requestFrame();
+		requestFrame();
 	}
 
 	void close() {
+		closed = true;
 		resumed = false;
 		main.removeCallbacksAndMessages(null);
 		decoder.shutdownNow();
@@ -110,13 +113,30 @@ final class VoltViews {
 
 	// May be called by JNI from any worker.
 	void requestFrame() {
-		if (!resumed || !framePending.compareAndSet(false, true)) return;
+		if (closed) return;
+		if (!resumed) {
+			requestInboxDrain();
+			return;
+		}
+		if (!framePending.compareAndSet(false, true)) return;
 		root.postOnAnimation(new Runnable() {
 			@Override public void run() {
 				framePending.set(false);
 				if (resumed && root.getWidth() > 0 && root.getHeight() > 0) {
 					VActivity.nativeRenderUi(root.getWidth() / (double)density, root.getHeight() / (double)density);
 				}
+			}
+		});
+	}
+
+	// The connection can still deliver updates while the window is hidden.
+	// Apply them on the main looper so they don't accumulate until resume.
+	private void requestInboxDrain() {
+		if (!inboxDrainPending.compareAndSet(false, true)) return;
+		main.post(new Runnable() {
+			@Override public void run() {
+				inboxDrainPending.set(false);
+				if (!closed && !resumed) VActivity.nativeDrainInbox();
 			}
 		});
 	}

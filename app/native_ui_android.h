@@ -5,6 +5,7 @@
 
 extern void volt_ui_start(char *dir);
 extern void volt_ui_render(double width, double height);
+extern void volt_ui_drain_inbox(void);
 extern void volt_ui_event(unsigned char *data, int len);
 extern void volt_ui_fire_timer(uint64_t id);
 
@@ -48,6 +49,13 @@ JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeRenderUi(JNIEnv *env
 	(void)cls;
 	volt_ui_env = env;
 	volt_ui_render(width, height);
+	volt_ui_env = NULL;
+}
+
+JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeDrainInbox(JNIEnv *env, jclass cls) {
+	(void)cls;
+	volt_ui_env = env;
+	volt_ui_drain_inbox();
 	volt_ui_env = NULL;
 }
 

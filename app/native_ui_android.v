@@ -15,6 +15,13 @@ fn C.volt_ui_scroll_to(id &char, offset f64)
 fn C.volt_ui_measure(text &char, size f64, family &char, flags int) f64
 fn C.volt_ui_timer(id u64, ms i64)
 fn C.volt_wake()
+fn C.closure__closure_try_destroy(callback voidptr)
+
+// V's closure runtime owns captured data until the callback is released.
+// Ordinary function pointers are left alone by the runtime.
+fn android_release_callback(callback voidptr) {
+	C.closure__closure_try_destroy(callback)
+}
 
 __global (
 	android_files_dir string
@@ -146,6 +153,12 @@ fn android_ui_render(width f64, height f64) {
 	C.volt_ui_tree(tree.str, tree.len)
 }
 
+@[export: 'volt_ui_drain_inbox']
+fn android_ui_drain_inbox() {
+	mut a := app()
+	drain_inbox(mut a)
+}
+
 @[export: 'volt_ui_event']
 fn android_ui_event(data &u8, len int) {
 	id := unsafe { data.vstring_with_len(len) }
@@ -177,7 +190,9 @@ fn android_after(seconds f64, callback ui2.TimerFn) ui2.TimerId {
 }
 
 fn delete_android_timer(id ui2.TimerId) {
+	callback := android_timers[u64(id)] or { return }
 	android_timers.delete(u64(id))
+	android_release_callback(voidptr(callback))
 }
 
 @[export: 'volt_ui_fire_timer']
@@ -185,6 +200,7 @@ fn android_fire_timer(id u64) {
 	callback := android_timers[id] or { return }
 	android_timers.delete(id)
 	callback()
+	android_release_callback(voidptr(callback))
 	volt_refresh()
 }
 
