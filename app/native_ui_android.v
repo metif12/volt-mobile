@@ -8,6 +8,7 @@ import ui2
 
 fn C.volt_ui_tree(data &u8, len int)
 fn C.volt_ui_text(id &char, len &int) &u8
+fn C.volt_ui_take_share(len &int) &u8
 fn C.volt_ui_set_text(id &char, text &char)
 fn C.volt_ui_focus(id &char)
 fn C.volt_ui_scroll_offset(id &char) f64
@@ -175,6 +176,11 @@ fn android_ui_render(width f64, height f64) {
 	append_android_node(mut nodes, build(), -1, 0)
 	tree := json2.encode(nodes)
 	C.volt_ui_tree(tree.str, tree.len)
+	// The destination's composer exists only after its first view tree mounts.
+	if a.screen == .chat && a.composer_seed != '' {
+		volt_set_text('composer', a.composer_seed)
+		a.composer_seed = ''
+	}
 }
 
 @[export: 'volt_ui_drain_inbox']

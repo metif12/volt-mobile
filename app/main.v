@@ -36,6 +36,9 @@ fn build() ui2.Element {
 	if photo := platform_take_photo() {
 		finish_photo_pick(mut a, photo)
 	}
+	$if android {
+		update_share_destination(mut a)
+	}
 	viewing := viewing_for(a)
 	if viewing != a.viewing {
 		a.viewing = viewing
@@ -44,7 +47,7 @@ fn build() ui2.Element {
 	send_read_receipt(mut a)
 	platform_set_back_enabled(mut a, a.call.phase != .idle || a.call_notice != ''
 		|| a.screen in [.chat, .settings, .unlock]
-		|| (a.screen == .home && a.server.id > 0))
+		|| (a.screen == .home && (a.server.id > 0 || a.incoming_share.payload != '')))
 	// The keyboard coming up shrinks the transcript from below; keep the
 	// newest messages in view.
 	inset := bottom_inset()
@@ -152,7 +155,9 @@ fn go_back(mut a App) {
 			a.screen = .home
 		}
 		.home {
-			if a.server.id > 0 {
+			if a.incoming_share.payload != '' && (a.tab == .direct || a.server.id == 0) {
+				a.incoming_share = IncomingShare{}
+			} else if a.server.id > 0 {
 				a.server = ServerItem{}
 				a.channels = []
 			}
@@ -333,6 +338,9 @@ fn on_event(id string) {
 		'tab:servers' {
 			a.tab = .servers
 		}
+		'cancel_share' {
+			a.incoming_share = IncomingShare{}
+		}
 		'open_web_workspace' {
 			if !platform_open_browser(base_url + '/mobile/workspace', true) {
 				a.status = 'Could not open the web workspace'
@@ -417,7 +425,7 @@ fn on_event(id string) {
 				chat_id := id.all_after(':').int()
 				for chat in a.dms {
 					if chat.id == chat_id {
-						open_chat(mut a, chat)
+						open_selected_chat(mut a, chat)
 						break
 					}
 				}
@@ -425,7 +433,7 @@ fn on_event(id string) {
 				chat_id := id.all_after(':').int()
 				for chat in a.channels {
 					if chat.id == chat_id {
-						open_chat(mut a, chat)
+						open_selected_chat(mut a, chat)
 						break
 					}
 				}

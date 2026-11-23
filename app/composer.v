@@ -95,7 +95,7 @@ fn chat_composer(mut a App, placeholder string, x f64, width f64, available_heig
 	text_style := style(c_text, composer_font_size, false)
 	background := ui2.BoxStyle{ transparent: true }
 	$if android {
-		value := volt_text('composer')
+		value := if a.composer_seed != '' { a.composer_seed } else { volt_text('composer') }
 		previous := a.composer_layout
 		rows := if value == previous.text && width == previous.width && previous.rows.len > 0 {
 			previous.rows

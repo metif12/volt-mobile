@@ -236,6 +236,12 @@ mut:
 	viewing      int             // Last told to the Android service.
 	pending_open OpenChatRequest // A tapped notification's chat, until it can open.
 	home_loaded  bool
+
+	// Android Sharesheet content and drafts kept while choosing a target.
+	composer_seed      string
+	incoming_share     IncomingShare
+	share_saved_drafts map[int]string
+
 	// Platform
 	back_enabled bool
 	bottom_inset f64 // Keyboard or home indicator height last laid out.
@@ -536,6 +542,8 @@ fn logout(mut a App, reason string) {
 	a.appearance = AppearanceSettings{}
 	a.wallpaper.clear()
 	a.photo_pick = PhotoPick{}
+	a.composer_seed = ''
+	a.share_saved_drafts.clear()
 	a.dms = []
 	a.servers = []
 	a.server = ServerItem{}
@@ -657,6 +665,10 @@ fn open_chat(mut a App, chat ChatItem) {
 	a.status = ''
 	a.screen = .chat
 	volt_set_text('composer', '')
+	$if android {
+		a.composer_seed = a.share_saved_drafts[chat.id]
+		a.share_saved_drafts.delete(chat.id)
+	}
 	mark_read(mut a, chat.id)
 	platform_seen_chat(chat.id)
 	gen := a.session_gen

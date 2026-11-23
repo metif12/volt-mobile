@@ -28,11 +28,13 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Process;
 import android.os.ext.SdkExtensions;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
+import android.widget.Toast;
 import java.io.ByteArrayOutputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -93,6 +95,7 @@ public class VActivity extends Activity {
 	private ClipboardManager clipboard;
 	private int photoRequest;
 	private int photoPngLimit;
+	private byte[] pendingShare;
 	private boolean workspaceOpened;
 	private final VoiceTranscription transcription = new VoiceTranscription(this);
 	private VideoAttachment videoAttachment;
@@ -121,6 +124,7 @@ public class VActivity extends Activity {
 		activeActivity = this;
 		setContentView(voltViews.root);
 		nativeStartUi(getFilesDir().getAbsolutePath());
+		if (savedInstanceState == null) receiveShare(getIntent());
 	}
 
 	@Override
@@ -128,6 +132,46 @@ public class VActivity extends Activity {
 		super.onNewIntent(intent);
 		setIntent(intent);
 		openChatFrom(intent);
+		receiveShare(intent);
+	}
+
+	private void receiveShare(Intent intent) {
+		if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
+		String payload = null;
+		try {
+			ClipData clip = intent.getClipData();
+			ClipData.Item item = clip != null && clip.getItemCount() > 0 ? clip.getItemAt(0) : null;
+			String type = intent.getType();
+			if ("text/plain".equals(type)) {
+				CharSequence value = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+				if (value == null && item != null) value = item.getText();
+				if (value != null && !value.toString().trim().isEmpty()) payload = "text:" + value;
+			} else if (type != null && (type.startsWith("image/") || type.startsWith("video/"))) {
+				Object stream = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+				Uri uri = stream instanceof Uri ? (Uri) stream : item == null ? null : item.getUri();
+				if (canReadSharedUri(uri)) payload = (type.startsWith("video/") ? "video:" : "photo:") + uri;
+			}
+		} catch (RuntimeException ignored) {
+			// An exported activity can receive malformed extras.
+		}
+		if (payload == null) {
+			Toast.makeText(this, "Could not open the shared item", Toast.LENGTH_SHORT).show();
+			return;
+		}
+		pendingShare = payload.getBytes(StandardCharsets.UTF_8);
+		voltViews.requestFrame();
+	}
+
+	public byte[] takeShare() {
+		byte[] share = pendingShare;
+		pendingShare = null;
+		return share;
+	}
+
+	private boolean canReadSharedUri(Uri uri) {
+		return uri != null && "content".equals(uri.getScheme())
+			&& checkUriPermission(uri, Process.myPid(), Process.myUid(),
+				Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED;
 	}
 
 	@Override
@@ -642,7 +686,20 @@ public class VActivity extends Activity {
 			return;
 		}
 		String mime = getContentResolver().getType(uri);
-		if (pngLimit == 0 && mime != null && mime.startsWith("video/")) {
+		prepareMedia(request, uri, pngLimit, pngLimit == 0 && mime != null && mime.startsWith("video/"));
+	}
+
+	public void prepareSharedMedia(final int request, String source, boolean video) {
+		Uri uri = Uri.parse(source);
+		if (isFinishing() || isDestroyed() || photoRequest != 0 || videoAttachment != null || !canReadSharedUri(uri)) {
+			nativeOnPhotoPicked(request, PHOTO_READ_FAILED, null, 0, 0);
+			return;
+		}
+		prepareMedia(request, uri, 0, video);
+	}
+
+	private void prepareMedia(final int request, final Uri uri, final int pngLimit, boolean video) {
+		if (video) {
 			videoAttachment = new VideoAttachment(this, request);
 			videoAttachment.prepare(uri);
 			return;

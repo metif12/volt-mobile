@@ -175,7 +175,7 @@ static pthread_mutex_t volt_photo_mutex = PTHREAD_MUTEX_INITIALIZER;
 static int volt_photo_request = 0;
 static struct VoltPhotoResult volt_photo_result;
 
-static int volt_android_pick_photo(int png_limit) {
+static int volt_android_pick_photo(int png_limit, const char *shared_uri, bool video) {
 	jobject activity = NULL;
 	int attached = 0;
 	JNIEnv *env = volt_android_env(&activity, &attached);
@@ -184,18 +184,26 @@ static int volt_android_pick_photo(int png_limit) {
 	}
 	int request = 0;
 	jclass cls = (*env)->GetObjectClass(env, activity);
-	jmethodID method = (*env)->GetMethodID(env, cls, "pickPhoto", "(II)V");
-	if (method != NULL) {
+	jmethodID method = shared_uri == NULL
+		? (*env)->GetMethodID(env, cls, "pickPhoto", "(II)V")
+		: (*env)->GetMethodID(env, cls, "prepareSharedMedia", "(ILjava/lang/String;Z)V");
+	jstring uri = shared_uri == NULL ? NULL : volt_jstring(env, shared_uri);
+	if (method != NULL && (shared_uri == NULL || uri != NULL)) {
 		pthread_mutex_lock(&volt_photo_mutex);
 		request = ++volt_photo_request;
 		free(volt_photo_result.data);
 		volt_photo_result = (struct VoltPhotoResult){0};
 		pthread_mutex_unlock(&volt_photo_mutex);
-		(*env)->CallVoidMethod(env, activity, method, (jint)request, (jint)png_limit);
+		if (uri == NULL) {
+			(*env)->CallVoidMethod(env, activity, method, (jint)request, (jint)png_limit);
+		} else {
+			(*env)->CallVoidMethod(env, activity, method, (jint)request, uri, (jboolean)video);
+		}
 	}
 	if ((*env)->ExceptionCheck(env)) {
 		request = 0;
 	}
+	(*env)->DeleteLocalRef(env, uri);
 	(*env)->DeleteLocalRef(env, cls);
 	volt_android_release_env(env, activity, attached);
 	return request;

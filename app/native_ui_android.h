@@ -15,6 +15,7 @@ static JNIEnv *volt_ui_env;
 static struct {
 	jmethodID tree;
 	jmethodID text;
+	jmethodID take_share;
 	jmethodID set_text;
 	jmethodID focus;
 	jmethodID scroll_offset;
@@ -28,6 +29,7 @@ JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeStartUi(JNIEnv *env,
 	pthread_once(&volt_runtime, _vinit);
 	volt_ui_methods.tree = (*env)->GetStaticMethodID(env, cls, "renderVoltTree", "([B)V");
 	volt_ui_methods.text = (*env)->GetStaticMethodID(env, cls, "voltText", "(Ljava/lang/String;)[B");
+	volt_ui_methods.take_share = (*env)->GetMethodID(env, cls, "takeShare", "()[B");
 	volt_ui_methods.set_text = (*env)->GetStaticMethodID(env, cls, "setVoltText",
 		"(Ljava/lang/String;Ljava/lang/String;)V");
 	volt_ui_methods.focus = (*env)->GetStaticMethodID(env, cls, "focusVoltField", "(Ljava/lang/String;)V");
@@ -90,12 +92,7 @@ static void volt_ui_tree(const unsigned char *data, int len) {
 	(*env)->DeleteLocalRef(env, tree);
 }
 
-static unsigned char *volt_ui_text(const char *id, int *len) {
-	JNIEnv *env = volt_ui_env;
-	jstring field = volt_jstring(env, id);
-	if (field == NULL) return NULL;
-	jbyteArray value = (*env)->CallStaticObjectMethod(env, volt_activity_class, volt_ui_methods.text, field);
-	(*env)->DeleteLocalRef(env, field);
+static unsigned char *volt_ui_copy_text(JNIEnv *env, jbyteArray value, int *len) {
 	if (value == NULL) return NULL;
 	*len = (*env)->GetArrayLength(env, value);
 	unsigned char *result = malloc((size_t)*len + 1);
@@ -105,6 +102,24 @@ static unsigned char *volt_ui_text(const char *id, int *len) {
 	}
 	(*env)->DeleteLocalRef(env, value);
 	return result;
+}
+
+static unsigned char *volt_ui_text(const char *id, int *len) {
+	JNIEnv *env = volt_ui_env;
+	jstring field = volt_jstring(env, id);
+	if (field == NULL) return NULL;
+	jbyteArray value = (*env)->CallStaticObjectMethod(env, volt_activity_class, volt_ui_methods.text, field);
+	(*env)->DeleteLocalRef(env, field);
+	return volt_ui_copy_text(env, value, len);
+}
+
+static unsigned char *volt_ui_take_share(int *len) {
+	JNIEnv *env = volt_ui_env;
+	jobject activity = (*env)->GetStaticObjectField(env, volt_activity_class, volt_activity_field);
+	if (activity == NULL) return NULL;
+	jbyteArray value = (*env)->CallObjectMethod(env, activity, volt_ui_methods.take_share);
+	(*env)->DeleteLocalRef(env, activity);
+	return volt_ui_copy_text(env, value, len);
 }
 
 static void volt_ui_set_text(const char *id, const char *text) {

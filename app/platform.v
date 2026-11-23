@@ -18,7 +18,7 @@ fn C.volt_ios_keyboard_height() f64
 fn C.volt_ios_safe_bottom() f64
 fn C.volt_android_clipboard_has_image() int
 fn C.volt_android_save_clipboard_image(path &char) int
-fn C.volt_android_pick_photo(png_limit int) int
+fn C.volt_android_pick_photo(png_limit int, shared_uri &char, video bool) int
 fn C.volt_android_play_video(path &char)
 fn C.volt_ios_play_video(path &char)
 fn C.volt_android_take_photo(result &C.VoltPhotoResult) int
@@ -169,11 +169,19 @@ fn platform_has_photo_picker() bool {
 
 fn platform_pick_photo(png_limit int) int {
 	$if android {
-		return C.volt_android_pick_photo(png_limit)
+		return C.volt_android_pick_photo(png_limit, unsafe { nil }, false)
 	} $else $if ios {
 		return C.volt_ios_pick_photo(png_limit, fn () {
 			volt_refresh()
 		})
+	} $else {
+		return 0
+	}
+}
+
+fn platform_prepare_shared_media(uri string, video bool) int {
+	$if android {
+		return C.volt_android_pick_photo(0, &char(uri.str), video)
 	} $else {
 		return 0
 	}

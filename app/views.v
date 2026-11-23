@@ -330,9 +330,16 @@ fn empty_note(text string, y f64, width f64) ui2.Element {
 
 fn home_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 	mut out := []ui2.Element{}
-	out << page_header(b.width, top, 'Volt', '', false, false, false, false)
-	out << ui2.button('open_web_workspace', 'Web workspace', ui2.rect(b.width - 152, top + 10,
-		136, 44), box(c_input, 9), centered(c_accent_text, 14, true))
+	sharing := a.incoming_share.payload != ''
+	out << page_header(b.width, top, if sharing { 'Choose a chat' } else { 'Volt' }, '', false,
+		false, false, false)
+	if sharing {
+		out << secondary_button('cancel_share', 'Cancel', ui2.rect(b.width - 96, top + 10,
+			80, 44), true)
+	} else {
+		out << ui2.button('open_web_workspace', 'Web workspace', ui2.rect(b.width - 152, top + 10,
+			136, 44), box(c_input, 9), centered(c_accent_text, 14, true))
+	}
 	tabs_y := top + header_h
 	half := (b.width - 2 * pad - 4) / 2
 	out << ui2.view('tabs', ui2.rect(0, tabs_y, b.width, tabs_h), box(c_panel, 0), [
@@ -439,14 +446,17 @@ fn home_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 		])
 	}
 	profile_y := list_y + list_h + status_h
+	mut profile := [
+		ui2.view('', ui2.rect(0, 0, b.width, 1), box(c_line, 0), []),
+		avatar(a.username, pad, 14, 34, false),
+		label(a.username, ui2.rect(60, 0, b.width - 128, profile_h), style(c_text, 14, true)),
+	]
+	if !sharing {
+		profile << icon_button('settings', 'Settings', 'settings', '⚙', ui2.rect(b.width - 56, 9,
+			44, 44), box(c_input, 10), c_dim, 20, true)
+	}
 	out << ui2.view('profile', ui2.rect(0, profile_y, b.width, profile_h + a.bottom_inset),
-		box(c_panel, 0), [
-			ui2.view('', ui2.rect(0, 0, b.width, 1), box(c_line, 0), []),
-			avatar(a.username, pad, 14, 34, false),
-			label(a.username, ui2.rect(60, 0, b.width - 128, profile_h), style(c_text, 14, true)),
-			icon_button('settings', 'Settings', 'settings', '⚙', ui2.rect(b.width - 56, 9, 44, 44),
-				box(c_input, 10), c_dim, 20, true),
-		])
+		box(c_panel, 0), profile)
 	return out
 }
 
