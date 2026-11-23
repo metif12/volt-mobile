@@ -387,18 +387,27 @@ fn voice_duration_label(duration_ms int) string {
 }
 
 fn voice_message_button(a &App, msg MsgItem, frame ui2.Rect) ui2.Element {
-	text := if a.voice_playback.file_id != msg.file.id {
-		'▶  Voice message · ${voice_duration_label(msg.file.duration_ms)}'
+	duration := voice_duration_label(msg.file.duration_ms)
+	if !voice_media_available() {
+		return label('Voice message · ${duration}', frame, style(c_dim, 13, false))
+	}
+	text, action := if a.voice_playback.file_id != msg.file.id {
+		'▶  ${duration}', 'Play voice message · ${duration}'
 	} else if a.voice_playback.playing {
-		'■  Stop voice message'
+		'■  Stop', 'Stop voice message'
 	} else {
-		'Loading voice message…'
+		'Loading…', 'Cancel loading voice message'
 	}
-	return ui2.Element{
-		...ui2.button('play_voice:${msg.id}', text, frame, box(c_panel, 8), centered(c_text,
-			13, true))
-		enabled: voice_media_available()
-	}
+	control_w := (frame.width - 6) / 2
+	return ui2.view('voice_message:${msg.id}', frame, ui2.BoxStyle{ transparent: true }, [
+		ui2.Element{
+			...ui2.button('play_voice:${msg.id}', text, ui2.rect(0, 0, control_w, frame.height),
+				box(c_panel, 8), centered(c_text, 13, true))
+			accessibility_label: action
+		},
+		ui2.button('transcribe_voice:${msg.id}', 'Transcribe', ui2.rect(control_w + 6, 0, control_w,
+			frame.height), box(c_panel, 8), centered(c_text, 13, true)),
+	])
 }
 
 fn voice_draft_view(a &App, b ui2.Rect) ui2.Element {

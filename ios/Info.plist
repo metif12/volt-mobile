@@ -22,6 +22,8 @@
 	<string>3</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Volt uses on-device speech recognition to transcribe voice messages.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Volt uses your microphone to record voice messages.</string>
 	<key>MinimumOSVersion</key>

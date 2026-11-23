@@ -231,6 +231,14 @@ fn publish_voice_description(mut a App, kind string, description string) {
 fn voice_media_events(mut a App) {
 	for {
 		event := platform_take_voice_event() or { break }
+		if event.kind in ['transcript_ready', 'transcript_failed'] {
+			finish_voice_transcript(mut a, event.generation, if event.kind == 'transcript_ready' {
+				1
+			} else {
+				0
+			}, event.value)
+			continue
+		}
 		if event.generation != a.call.generation {
 			continue
 		}

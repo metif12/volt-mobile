@@ -25,7 +25,7 @@ fn build() ui2.Element {
 	voice_media_events(mut a)
 	if platform_take_paste() && a.screen == .chat && a.image_viewer.path == ''
 		&& !a.media.open && !a.history_search.open && !a.rename_contact.open && a.voice_draft.id == 0
-		&& a.reaction_target == 0 && a.call.phase == .idle && a.call_notice == '' {
+		&& a.voice_transcript.id == 0 && a.reaction_target == 0 && a.call.phase == .idle && a.call_notice == '' {
 		paste_image(mut a)
 	}
 	if req := platform_take_open_chat() {
@@ -81,6 +81,9 @@ fn build() ui2.Element {
 	}
 	if a.voice_draft.id != 0 {
 		children << voice_draft_view(a, b)
+	}
+	if a.voice_transcript.id != 0 {
+		children << voice_transcript_view(a.voice_transcript, b)
 	}
 	if a.call.phase != .idle || a.call_notice != '' {
 		children << voice_call_view(a.call, a.call_notice, b)
@@ -193,6 +196,13 @@ fn on_event(id string) {
 	mut a := app()
 	if a.call.phase != .idle || a.call_notice != '' {
 		voice_action(mut a, id)
+		volt_refresh()
+		return
+	}
+	if a.voice_transcript.id != 0 {
+		if id in ['back', 'close_voice_transcript', 'close_voice_transcript_backdrop'] {
+			close_voice_transcript(mut a)
+		}
 		volt_refresh()
 		return
 	}
@@ -419,6 +429,8 @@ fn on_event(id string) {
 						break
 					}
 				}
+			} else if id.starts_with('transcribe_voice:') {
+				transcribe_voice_message(mut a, id.all_after(':').int())
 			} else if id.starts_with('play_voice:') {
 				play_voice_message(mut a, id.all_after(':').int())
 			} else if id.starts_with('resend:') {

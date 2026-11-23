@@ -94,6 +94,7 @@ public class VActivity extends Activity {
 	private int photoRequest;
 	private int photoPngLimit;
 	private boolean workspaceOpened;
+	private final VoiceTranscription transcription = new VoiceTranscription(this);
 	private final VoiceMessageAudio voiceMessages = new VoiceMessageAudio(this);
 	private final VoiceCall voiceCall = new VoiceCall(this);
 	private static final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -166,6 +167,7 @@ public class VActivity extends Activity {
 
 	@Override
 	protected void onStop() {
+		transcription.interrupt();
 		voiceMessages.close();
 		voiceCall.stop();
 		super.onStop();
@@ -187,6 +189,11 @@ public class VActivity extends Activity {
 		});
 	}
 
+	public void voiceTranscription(int id, String path) {
+		if (path.isEmpty()) transcription.cancel(id);
+		else transcription.start(id, path);
+	}
+
 	public int voiceMessageCommand(int id, String action, String path) {
 		return voiceMessages.command(id, action, path);
 	}
@@ -200,6 +207,7 @@ public class VActivity extends Activity {
 
 	@Override
 	protected void onDestroy() {
+		transcription.interrupt();
 		voiceMessages.destroy();
 		if (activeActivity == this) activeActivity = null;
 		voltViews.close();

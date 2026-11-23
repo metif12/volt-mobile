@@ -296,7 +296,7 @@ final class VoltViews {
 	private static boolean isModal(String id) {
 		return id.equals("image_viewer") || id.equals("reaction_picker") || id.equals("send_image_dialog")
 			|| id.equals("voice_call") || id.equals("media_gallery") || id.equals("voice_message_dialog")
-			|| id.equals("history_search");
+			|| id.equals("history_search") || id.equals("voice_transcript_dialog");
 	}
 
 	private View create(String kind, JSONObject node) throws JSONException {

@@ -223,6 +223,7 @@ mut:
 	pending_image   PendingImage
 	revealed_images map[int]bool
 	voice_draft     VoiceDraft
+	voice_transcript VoiceTranscript
 	voice_playback  VoicePlayback
 	voice_next_id   int
 	voice_polling   bool
@@ -510,6 +511,7 @@ fn update_message_alignment(mut a App, choice ?bool) {
 }
 
 fn logout(mut a App, reason string) {
+	close_voice_transcript(mut a)
 	clear_voice_draft(mut a)
 	stop_voice_playback(mut a)
 	finish_voice_call(mut a, '', voice_exit_signal(a.call.phase))
@@ -623,6 +625,7 @@ fn open_server(mut a App, server ServerItem) {
 // ── Messages ──────────────────────────────────────────────────────
 
 fn open_chat(mut a App, chat ChatItem) {
+	close_voice_transcript(mut a)
 	close_contact_rename(mut a)
 	reset_history_search(mut a)
 	reset_chat_media(mut a)

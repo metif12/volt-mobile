@@ -146,7 +146,7 @@ else
 fi
 "${cc[@]}" "$obj_dir/main.o" "${objects[@]}" \
 	${sdk_extra[@]+-F "$ios_support/System/Library/Frameworks"} \
-	-framework Foundation -framework UIKit -framework AVFoundation -framework PhotosUI -framework ImageIO -framework SafariServices -lobjc -lm \
+	-framework Foundation -framework UIKit -framework AVFoundation -framework Speech -framework PhotosUI -framework ImageIO -framework SafariServices -lobjc -lm \
 	-o "$exe_dir/$app_name"
 
 cp "$script_dir/Info.plist" "$plist"

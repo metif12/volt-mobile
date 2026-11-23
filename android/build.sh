@@ -77,6 +77,8 @@ case "$mode" in
 		;;
 esac
 
+transcription_assets="$script_dir/../../static/voice-transcription"
+"$script_dir/../../scripts/prepare_voice_transcription.sh"
 mkdir -p "$out_dir"
 "$vab" \
 	--name "Volt" \
@@ -87,6 +89,7 @@ mkdir -p "$out_dir"
 	--icon "$script_dir/../icon.png" \
 	--cflag "-include \"$app_dir/vgc_android.h\"" \
 	--package-overrides "$script_dir/java" \
+	--assets "$transcription_assets" \
 	--archs "$archs" \
 	"${v_flags[@]}" \
 	${extra[@]+"${extra[@]}"} \

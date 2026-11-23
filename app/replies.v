@@ -84,6 +84,9 @@ fn apply_message_change(mut a App, msg MsgItem) {
 	if a.voice_playback.message_id == msg.id && a.voice_playback.file_id != msg.file.id {
 		stop_voice_playback(mut a)
 	}
+	if a.voice_transcript.message_id == msg.id && (msg.is_deleted || a.voice_transcript.file_id != msg.file.id) {
+		close_voice_transcript(mut a)
+	}
 	if msg.is_deleted {
 		a.reply_sources[msg.id] = msg
 		if a.reply_to_id == msg.id {

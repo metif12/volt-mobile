@@ -641,7 +641,7 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 			inner_w = math.max(inner_w, image_w)
 			body_h = image_h + if inline_status { image_status_h } else { 0.0 }
 		} else if m.file.is_voice_message() {
-			inner_w = math.max(inner_w, 188.0)
+			inner_w = math.max(inner_w, 208.0)
 			body_h = voice_message_h + if inline_status { image_status_h } else { 0.0 }
 		} else {
 			status_space := if inline_status { status_w } else { 0.0 }
