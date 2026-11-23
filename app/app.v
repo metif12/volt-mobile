@@ -165,6 +165,7 @@ mut:
 	mobile_messages_left bool
 	alignment_busy       bool
 	alignment_error      string
+	wallpaper            WallpaperSettings
 	// Data
 	dms               []ChatItem
 	servers           []ServerItem
@@ -449,6 +450,7 @@ fn enter_home(mut a App) {
 	}
 	load_home(mut a)
 	update_message_alignment(mut a, none)
+	load_wallpaper(mut a)
 	start_socket(mut a)
 }
 
@@ -503,6 +505,8 @@ fn logout(mut a App, reason string) {
 	a.mobile_messages_left = false
 	a.alignment_busy = false
 	a.alignment_error = ''
+	a.wallpaper.clear()
+	a.photo_pick = PhotoPick{}
 	a.dms = []
 	a.servers = []
 	a.server = ServerItem{}

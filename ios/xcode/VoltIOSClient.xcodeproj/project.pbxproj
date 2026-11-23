@@ -222,6 +222,10 @@
 				OTHER_LDFLAGS = (
 					"-lobjc",
 					"-lm",
+					"-framework",
+					PhotosUI,
+					"-framework",
+					ImageIO,
 					"-force_load",
 					"$(PROJECT_DIR)/../build/xcode/$(PLATFORM_NAME)/libvolt.a",
 				);
@@ -248,6 +252,10 @@
 				OTHER_LDFLAGS = (
 					"-lobjc",
 					"-lm",
+					"-framework",
+					PhotosUI,
+					"-framework",
+					ImageIO,
 					"-force_load",
 					"$(PROJECT_DIR)/../build/xcode/$(PLATFORM_NAME)/libvolt.a",
 				);

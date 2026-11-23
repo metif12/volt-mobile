@@ -1,5 +1,6 @@
 module main
 
+import encoding.base64
 import x.json2
 
 // Production goes through app.volt.im, the regional entry point that reaches
@@ -197,6 +198,28 @@ fn (api Api) set_message_alignment(left bool) !MobileMessageAlignment {
 	return api.post[MobileMessageAlignment]('/me/message-alignment', body)
 }
 
+struct ChatWallpaperData {
+	data string
+}
+
+fn (api Api) chat_wallpaper() ![]u8 {
+	reply := api.get[ChatWallpaperData]('/me/chat-wallpaper')!
+	if reply.data.len > 4 * ((wallpaper_limit + 2) / 3) {
+		return error('Chat wallpaper is too large')
+	}
+	return base64.decode(reply.data)
+}
+
+fn (api Api) save_chat_wallpaper(data []u8) ! {
+	if data.len == 0 {
+		api.request('DELETE', '/me/chat-wallpaper', '')!
+		return
+	}
+	api.request('PUT', '/me/chat-wallpaper', json2.encode(ChatWallpaperData{
+		data: base64.encode(data)
+	}))!
+}
+
 fn (api Api) encryption_me() !EncryptionMe {
 	return api.get[EncryptionMe]('/me/encryption')
 }
@@ -224,7 +247,9 @@ fn (api Api) reply_source(chat_id int, message_id int) !ApiMsg {
 
 fn (api Api) toggle_reaction(chat_id int, message_id int, emoji string) !ApiMsg {
 	return api.post[ApiMsg]('/chats/${chat_id}/messages/${message_id}/reactions',
-		json2.encode({'emoji': emoji}))
+		json2.encode({
+			'emoji': emoji
+		}))
 }
 
 fn (api Api) reads(chat_id int) ![]ApiRead {

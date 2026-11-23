@@ -18,9 +18,11 @@ fn C.volt_ios_keyboard_height() f64
 fn C.volt_ios_safe_bottom() f64
 fn C.volt_android_clipboard_has_image() int
 fn C.volt_android_save_clipboard_image(path &char) int
-fn C.volt_android_pick_photo() int
+fn C.volt_android_pick_photo(png_limit int) int
 fn C.volt_android_take_photo(result &C.VoltPhotoResult) int
 fn C.volt_android_free_buffer(data voidptr)
+fn C.volt_ios_pick_wallpaper(png_limit int, cb fn ()) int
+fn C.volt_ios_take_photo(result &C.VoltPhotoResult) int
 fn C.volt_ios_clipboard_has_image() int
 fn C.volt_ios_save_clipboard_image(path &char) int
 fn C.volt_ios_install_paste_command(cb fn ()) int
@@ -145,22 +147,35 @@ fn platform_has_photo_picker() bool {
 	}
 }
 
-fn platform_pick_photo() int {
+fn platform_pick_photo(png_limit int) int {
 	$if android {
-		return C.volt_android_pick_photo()
+		return C.volt_android_pick_photo(png_limit)
+	} $else $if ios {
+		return C.volt_ios_pick_wallpaper(png_limit, fn () {
+			volt_refresh()
+		})
 	} $else {
 		return 0
 	}
 }
 
 fn platform_take_photo() ?PhotoResult {
-	$if android {
+	$if android || ios {
 		mut result := C.VoltPhotoResult{}
-		if C.volt_android_take_photo(&result) == 0 {
+		available := $if android {
+			C.volt_android_take_photo(&result)
+		} $else {
+			C.volt_ios_take_photo(&result)
+		}
+		if available == 0 {
 			return none
 		}
 		defer {
-			C.volt_android_free_buffer(result.data)
+			$if android {
+				C.volt_android_free_buffer(result.data)
+			} $else {
+				C.free(result.data)
+			}
 		}
 		problem := match result.status {
 			0 { '' } // selected or cancelled

@@ -92,6 +92,7 @@ public class VActivity extends Activity {
 	private boolean backEnabled;
 	private ClipboardManager clipboard;
 	private int photoRequest;
+	private int photoPngLimit;
 	private final VoiceCall voiceCall = new VoiceCall(this);
 	private static final Handler mainHandler = new Handler(Looper.getMainLooper());
 	private static volatile ConnectionClient connection;
@@ -533,7 +534,7 @@ public class VActivity extends Activity {
 
 	// Called from V. Both pickers grant read access to the
 	// selected URI without requesting library-wide access.
-	public void pickPhoto(final int request) {
+	public void pickPhoto(final int request, final int pngLimit) {
 		runOnUiThread(new Runnable() {
 			public void run() {
 				if (isFinishing() || isDestroyed() || photoRequest != 0) {
@@ -541,6 +542,7 @@ public class VActivity extends Activity {
 					return;
 				}
 				photoRequest = request;
+				photoPngLimit = pngLimit;
 				try {
 					openPhotoPicker();
 				} catch (ActivityNotFoundException | SecurityException e) {
@@ -572,6 +574,7 @@ public class VActivity extends Activity {
 			return;
 		}
 		final int request = photoRequest;
+		final int pngLimit = photoPngLimit;
 		photoRequest = 0;
 		if (resultCode != RESULT_OK) {
 			nativeOnPhotoPicked(request, PHOTO_OK, null, 0, 0);
@@ -585,7 +588,7 @@ public class VActivity extends Activity {
 		// Decoding a photo can involve downloading it from a cloud provider.
 		new Thread(new Runnable() {
 			public void run() {
-				preparePhoto(request, uri);
+				preparePhoto(request, uri, pngLimit);
 			}
 		}, "Volt photo picker").start();
 	}
@@ -596,12 +599,16 @@ public class VActivity extends Activity {
 		return ctx == null ? null : ImagePreview.write(source, ctx.getCacheDir());
 	}
 
-	private void preparePhoto(int request, Uri uri) {
+	private void preparePhoto(int request, Uri uri, int pngLimit) {
 		Bitmap photo = null;
 		try {
-			photo = decodePhoto(uri);
+			photo = decodePhoto(uri, pngLimit > 0 ? 1024 : MAX_PHOTO_SIDE);
 			if (photo == null) {
 				throw new IOException("Invalid photo");
+			}
+			if (pngLimit > 0) {
+				prepareWallpaper(request, photo, pngLimit);
+				return;
 			}
 			int width = photo.getWidth();
 			int height = photo.getHeight();
@@ -632,7 +639,30 @@ public class VActivity extends Activity {
 		}
 	}
 
-	private Bitmap decodePhoto(Uri uri) throws IOException {
+	private void prepareWallpaper(int request, Bitmap photo, int limit) {
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		int longest = Math.max(photo.getWidth(), photo.getHeight());
+		for (int maxSide : new int[] {1024, 768, 512, 320}) {
+			double scale = Math.min(1.0, (double)maxSide / longest);
+			int width = Math.max(1, (int)Math.round(photo.getWidth() * scale));
+			int height = Math.max(1, (int)Math.round(photo.getHeight() * scale));
+			Bitmap scaled = Bitmap.createScaledBitmap(photo, width, height, true);
+			boolean encoded;
+			try {
+				out.reset();
+				encoded = scaled.compress(Bitmap.CompressFormat.PNG, 100, out);
+			} finally {
+				if (scaled != photo) scaled.recycle();
+			}
+			if (encoded && out.size() > 0 && out.size() <= limit) {
+				nativeOnPhotoPicked(request, PHOTO_OK, out.toByteArray(), width, height);
+				return;
+			}
+		}
+		nativeOnPhotoPicked(request, PHOTO_READ_FAILED, null, 0, 0);
+	}
+
+	private Bitmap decodePhoto(Uri uri, final int maxSide) throws IOException {
 		if (Build.VERSION.SDK_INT >= 28) {
 			ImageDecoder.Source source = ImageDecoder.createSource(getContentResolver(), uri);
 			return ImageDecoder.decodeBitmap(source, new ImageDecoder.OnHeaderDecodedListener() {
@@ -640,8 +670,8 @@ public class VActivity extends Activity {
 					int width = info.getSize().getWidth();
 					int height = info.getSize().getHeight();
 					int longest = Math.max(width, height);
-					if (longest > MAX_PHOTO_SIDE) {
-						double scale = (double) MAX_PHOTO_SIDE / longest;
+					if (longest > maxSide) {
+						double scale = (double)maxSide / longest;
 						decoder.setTargetSize(Math.max(1, (int) Math.round(width * scale)),
 							Math.max(1, (int) Math.round(height * scale)));
 					}
@@ -657,7 +687,7 @@ public class VActivity extends Activity {
 		options.inJustDecodeBounds = false;
 		options.inSampleSize = 1;
 		int longest = Math.max(options.outWidth, options.outHeight);
-		while (longest / options.inSampleSize > MAX_PHOTO_SIDE) {
+		while (longest / options.inSampleSize > maxSide) {
 			options.inSampleSize *= 2;
 		}
 		Matrix orientation = new Matrix();

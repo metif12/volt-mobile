@@ -255,6 +255,7 @@ struct PhotoPick {
 	request     int
 	chat_id     int
 	session_gen int
+	wallpaper   bool
 }
 
 struct PendingImage {
@@ -267,7 +268,7 @@ fn pick_photo(mut a App) {
 		return
 	}
 	volt_dismiss_keyboard()
-	request := platform_pick_photo()
+	request := platform_pick_photo(0)
 	if request == 0 {
 		a.status = 'Could not open the photo picker'
 		return
@@ -286,7 +287,14 @@ fn finish_photo_pick(mut a App, photo PhotoResult) {
 		return
 	}
 	a.photo_pick = PhotoPick{}
-	if a.screen != .chat || pick.chat_id != a.chat.id || pick.session_gen != a.session_gen {
+	if pick.session_gen != a.session_gen {
+		return
+	}
+	if pick.wallpaper {
+		finish_wallpaper_pick(mut a, photo)
+		return
+	}
+	if a.screen != .chat || pick.chat_id != a.chat.id {
 		return
 	}
 	if photo.problem != '' {

@@ -5,6 +5,8 @@
 #define VOLT_PLATFORM_IOS_H
 
 #import <UIKit/UIKit.h>
+#import <ImageIO/ImageIO.h>
+#import <PhotosUI/PhotosUI.h>
 #import <objc/runtime.h>
 
 // V's iOS println goes through this (thirdparty/ios/ios.m), but V emits no
@@ -152,6 +154,122 @@ static int volt_ios_take_paste(void) {
 	int pending = volt_ios_paste_pending;
 	volt_ios_paste_pending = 0;
 	return pending;
+}
+
+// The photo provider owns the file until its completion block returns.
+// Read and resize there, then publish the finished PNG on the main queue.
+struct VoltPhotoResult {
+	int request;
+	int status;
+	int width;
+	int height;
+	int len;
+	unsigned char *data;
+};
+
+static struct VoltPhotoResult volt_ios_photo_result;
+static int volt_ios_photo_next = 0;
+static int volt_ios_photo_request = 0;
+static void (*volt_ios_photo_cb)(void) = NULL;
+
+static NSData *volt_ios_wallpaper_png(NSURL *file, NSUInteger limit) {
+	if (file == nil) return nil;
+	CGImageSourceRef source = CGImageSourceCreateWithURL((CFURLRef)file, NULL);
+	if (source == NULL) return nil;
+	NSData *data = nil;
+	for (NSNumber *side in @[@1024, @768, @512, @320]) {
+		NSDictionary *options = @{
+			(NSString *)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
+			(NSString *)kCGImageSourceCreateThumbnailWithTransform: @YES,
+			(NSString *)kCGImageSourceThumbnailMaxPixelSize: side,
+		};
+		CGImageRef thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, (CFDictionaryRef)options);
+		if (thumbnail == NULL) break;
+		NSData *png = UIImagePNGRepresentation([UIImage imageWithCGImage:thumbnail]);
+		CFRelease(thumbnail);
+		if (png.length > 0 && png.length <= limit) {
+			data = png;
+			break;
+		}
+	}
+	CFRelease(source);
+	return data;
+}
+
+static void volt_ios_finish_photo(int request, NSData *png, int status) {
+	if (request != volt_ios_photo_request) return;
+	volt_ios_photo_request = 0;
+	free(volt_ios_photo_result.data);
+	volt_ios_photo_result = (struct VoltPhotoResult){.request = request, .status = status};
+	if (png.length > 0) {
+		volt_ios_photo_result.data = malloc(png.length);
+		if (volt_ios_photo_result.data != NULL) {
+			memcpy(volt_ios_photo_result.data, png.bytes, png.length);
+			volt_ios_photo_result.len = (int)png.length;
+		} else {
+			volt_ios_photo_result.status = 2;
+		}
+	}
+	if (volt_ios_photo_cb) volt_ios_photo_cb();
+}
+
+@interface VoltWallpaperPicker : NSObject <PHPickerViewControllerDelegate>
+@property(nonatomic, assign) NSUInteger pngLimit;
+@end
+
+@implementation VoltWallpaperPicker
+- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results {
+	int request = volt_ios_photo_request;
+	NSUInteger limit = self.pngLimit;
+	[picker dismissViewControllerAnimated:YES completion:nil];
+	NSItemProvider *provider = results.firstObject.itemProvider;
+	if (provider == nil) {
+		volt_ios_finish_photo(request, nil, 0);
+		return;
+	}
+	[provider loadFileRepresentationForTypeIdentifier:@"public.image"
+		completionHandler:^(NSURL *file, NSError *error) {
+			@autoreleasepool {
+				NSData *png = error == nil ? volt_ios_wallpaper_png(file, limit) : nil;
+				dispatch_async(dispatch_get_main_queue(), ^{
+					volt_ios_finish_photo(request, png, png == nil ? 2 : 0);
+				});
+			}
+		}];
+}
+@end
+
+static int volt_ios_pick_wallpaper(int limit, void (*cb)(void)) {
+	if (limit <= 0 || volt_ios_photo_request != 0) return 0;
+	UIViewController *root = nil;
+	for (UIWindow *window in [UIApplication sharedApplication].windows) {
+		if (window.isKeyWindow) {
+			root = window.rootViewController;
+			break;
+		}
+	}
+	if (root == nil || root.presentedViewController != nil) return 0;
+	static VoltWallpaperPicker *delegate;
+	if (delegate == nil) delegate = [[VoltWallpaperPicker alloc] init];
+	delegate.pngLimit = (NSUInteger)limit;
+	PHPickerConfiguration *config = [[PHPickerConfiguration alloc] init];
+	config.filter = [PHPickerFilter imagesFilter];
+	config.selectionLimit = 1;
+	PHPickerViewController *picker = [[PHPickerViewController alloc] initWithConfiguration:config];
+	[config release];
+	picker.delegate = delegate;
+	int request = ++volt_ios_photo_next;
+	volt_ios_photo_request = request;
+	volt_ios_photo_cb = cb;
+	[root presentViewController:picker animated:YES completion:nil];
+	[picker release];
+	return request;
+}
+
+static int volt_ios_take_photo(struct VoltPhotoResult *result) {
+	*result = volt_ios_photo_result;
+	volt_ios_photo_result = (struct VoltPhotoResult){0};
+	return result->request != 0;
 }
 
 #endif

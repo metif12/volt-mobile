@@ -923,8 +923,14 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		},
 			32, b.width)
 	}
+	transcript_frame := ui2.rect(0, list_y, b.width, list_h)
+	has_wallpaper := a.wallpaper.active.path != '' && list_h > 0
+	if has_wallpaper {
+		out << wallpaper_view('transcript_wallpaper', transcript_frame, a.wallpaper.active, true)
+	}
 	out << ui2.Element{
-		...ui2.scroll(transcript_id, ui2.rect(0, list_y, b.width, list_h), c_bg, children)
+		...ui2.scroll(transcript_id, transcript_frame, c_bg, children)
+		box:     ui2.BoxStyle{ bg: c_bg, transparent: has_wallpaper }
 		enabled: a.image_viewer.path == ''
 	}
 	mut y := list_y + list_h
@@ -1000,6 +1006,11 @@ fn settings_screen(a &App, b ui2.Rect, top f64) []ui2.Element {
 	if a.alignment_error != '' {
 		content << label(a.alignment_error, ui2.rect(pad + 14, y, row_width - 28, 20), style(c_danger, 13, false))
 		y += 28
+	}
+	$if android || ios {
+		wallpaper := wallpaper_setting(a, ui2.rect(pad, y, row_width, 0))
+		content << wallpaper
+		y += wallpaper.frame.height + 8
 	}
 	rows := [
 		['Server', base_url.all_after('://')],

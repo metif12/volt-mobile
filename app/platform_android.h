@@ -123,7 +123,7 @@ static pthread_mutex_t volt_photo_mutex = PTHREAD_MUTEX_INITIALIZER;
 static int volt_photo_request = 0;
 static struct VoltPhotoResult volt_photo_result;
 
-static int volt_android_pick_photo(void) {
+static int volt_android_pick_photo(int png_limit) {
 	jobject activity = NULL;
 	int attached = 0;
 	JNIEnv *env = volt_android_env(&activity, &attached);
@@ -132,14 +132,14 @@ static int volt_android_pick_photo(void) {
 	}
 	int request = 0;
 	jclass cls = (*env)->GetObjectClass(env, activity);
-	jmethodID method = (*env)->GetMethodID(env, cls, "pickPhoto", "(I)V");
+	jmethodID method = (*env)->GetMethodID(env, cls, "pickPhoto", "(II)V");
 	if (method != NULL) {
 		pthread_mutex_lock(&volt_photo_mutex);
 		request = ++volt_photo_request;
 		free(volt_photo_result.data);
 		volt_photo_result = (struct VoltPhotoResult){0};
 		pthread_mutex_unlock(&volt_photo_mutex);
-		(*env)->CallVoidMethod(env, activity, method, (jint)request);
+		(*env)->CallVoidMethod(env, activity, method, (jint)request, (jint)png_limit);
 	}
 	if ((*env)->ExceptionCheck(env)) {
 		request = 0;

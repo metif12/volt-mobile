@@ -21,7 +21,7 @@ fn http_request(method string, url string, cookie string, body string) !HttpResu
 	}
 	mut config := http.FetchConfig{
 		url:    url
-		method: if method == 'POST' { http.Method.post } else { http.Method.get }
+		method: http.method_from_str(method)
 		header: header
 		data:   body
 	}

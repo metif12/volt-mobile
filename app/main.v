@@ -96,6 +96,14 @@ fn go_back(mut a App) {
 	}
 	match a.screen {
 		.chat, .settings {
+			if a.screen == .settings {
+				if !a.wallpaper.busy {
+					a.wallpaper.discard_draft()
+				}
+				if a.photo_pick.wallpaper {
+					a.photo_pick = PhotoPick{}
+				}
+			}
 			volt_dismiss_keyboard()
 			a.reply_to_id = 0
 			a.status = ''
@@ -192,6 +200,7 @@ fn on_event(id string) {
 			a.status = ''
 			a.screen = .settings
 			update_message_alignment(mut a, none)
+			load_wallpaper(mut a)
 		}
 		'mobile_messages_left' {
 			update_message_alignment(mut a, !a.mobile_messages_left)
@@ -227,6 +236,22 @@ fn on_event(id string) {
 		}
 		'pick_photo' {
 			pick_photo(mut a)
+		}
+		'choose_wallpaper' {
+			pick_wallpaper(mut a)
+		}
+		'remove_wallpaper' {
+			if a.screen == .settings && !a.wallpaper.busy && a.photo_pick.request == 0 {
+				set_wallpaper_draft(mut a, WallpaperImage{})
+			}
+		}
+		'cancel_wallpaper' {
+			if a.screen == .settings && !a.wallpaper.busy && a.photo_pick.request == 0 {
+				a.wallpaper.discard_draft()
+			}
+		}
+		'save_wallpaper' {
+			save_wallpaper(mut a)
 		}
 		'call_start' {
 			$if android {
