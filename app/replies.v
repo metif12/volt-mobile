@@ -108,7 +108,7 @@ fn apply_message_change(mut a App, msg MsgItem) {
 	}
 }
 
-fn reply_preview(source MsgItem) (string, string) {
+fn reply_preview(chat ChatItem, source MsgItem) (string, string) {
 	if source.is_deleted {
 		return tr('Original message'), tr('Message deleted')
 	}
@@ -118,14 +118,14 @@ fn reply_preview(source MsgItem) (string, string) {
 	if source.user == '' {
 		return tr('Original message'), tr('Message unavailable')
 	}
-	author := source.user.trim_string_left('tg ')
+	author := chat.message_name(source)
 	if source.text.starts_with('volt:forward:v1:') {
 		return author, tr('Forwarded message')
 	}
 	return author, display_message_text(source, app().use_russian).fields().join(' ')
 }
 
-fn reply_quote(id string, source MsgItem, x f64, y f64, width f64) ui2.Element {
+fn reply_quote(id string, chat ChatItem, source MsgItem, x f64, y f64, width f64) ui2.Element {
 	w := math.min(reply_quote_max_w, width)
 	stripe := math.min(4.0 / w, 1.0)
 	// Two stops at the same position keep the stripe sharp and clipped to the card.
@@ -136,7 +136,7 @@ fn reply_quote(id string, source MsgItem, x f64, y f64, width f64) ui2.Element {
 			ui2.gradient_stop(c_accent, stripe), ui2.gradient_stop(c_panel, stripe),
 			ui2.gradient_stop(c_panel, 1))
 	}
-	author, text := reply_preview(source)
+	author, text := reply_preview(chat, source)
 	return ui2.view(id, ui2.rect(x, y, w, reply_quote_h), bg, [
 		label(author, ui2.rect(12, 4, w - 22, 18), style(c_accent_text, 12, true)),
 		label(text, ui2.rect(12, 22, w - 22, 18), style(c_dim, 12, false)),

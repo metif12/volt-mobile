@@ -628,7 +628,7 @@ fn (mut layout TranscriptLayout) invalidate_from(index int) {
 	}
 }
 
-fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left bool) f64 {
+fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left bool, chat ChatItem) f64 {
 	exact := volt_text_measurement_exact()
 	if width != layout.width || exact != layout.exact || messages_left != layout.messages_left {
 		layout.rows.clear()
@@ -651,7 +651,7 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 		meta_space := if starts_group { message_meta_h } else { 0.0 }
 		quote_space := if m.reply_to_id > 0 { reply_quote_h + reply_gap } else { 0.0 }
 		mut inner_w := if starts_group {
-			message_name_width(m) + message_time_width(m) + 8 + if own { status_w } else { 0.0 }
+			message_name_width(chat.message_name(m)) + message_time_width(m) + 8 + if own { status_w } else { 0.0 }
 		} else {
 			0.0
 		}
@@ -828,12 +828,15 @@ fn send_status(a &App, m MsgItem, frame ui2.Rect) ui2.Element {
 	}
 }
 
-fn message_name(m MsgItem) string {
+fn (chat ChatItem) message_name(m MsgItem) string {
+	if chat.contact_user_id > 0 && chat.contact_user_id == m.user_id && chat.contact_nickname != '' {
+		return chat.contact_nickname
+	}
 	return m.user.trim_string_left('tg ')
 }
 
-fn message_name_width(m MsgItem) f64 {
-	return math.ceil(volt_measure_text_width(message_name(m), style(c_text, 13, true)))
+fn message_name_width(name string) f64 {
+	return math.ceil(volt_measure_text_width(name, style(c_text, 13, true)))
 }
 
 fn message_time_width(m MsgItem) f64 {
@@ -847,10 +850,11 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 	mut ty := bubble_pad_y
 	mut content := []ui2.Element{}
 	if row.starts_group {
+		name := a.chat.message_name(m)
 		time_w := math.min(message_time_width(m) + 2, w / 2)
-		name_w := math.max(0.0, math.min(message_name_width(m) + 2,
+		name_w := math.max(0.0, math.min(message_name_width(name) + 2,
 			w - time_w - 8 - if own { status_w } else { 0.0 }))
-		content << label(message_name(m), ui2.rect(bubble_pad_x, ty, name_w, 18),
+		content << label(name, ui2.rect(bubble_pad_x, ty, name_w, 18),
 			style(avatar_foregrounds[avatar_tone(m.user)], 13, true))
 		content << label(clock_time(m.time), ui2.rect(bubble_pad_x + name_w + 6, ty, time_w, 18),
 			style(c_dim, 10, false))
@@ -860,7 +864,7 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 		ty += message_meta_h
 	}
 	if m.reply_to_id > 0 {
-		content << reply_quote('quote', reply_source(a, m.reply_to_id), bubble_pad_x, ty, w)
+		content << reply_quote('quote', a.chat, reply_source(a, m.reply_to_id), bubble_pad_x, ty, w)
 		ty += reply_quote_h + reply_gap
 	}
 	inline_status := own && !row.starts_group
@@ -960,7 +964,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	list_h := math.max(0.0, available_h - composer_h)
 	a.media.viewport_h = list_h
 	width := transcript_width()
-	content_h := a.transcript_layout.update(a.msgs, width, a.mobile_messages_left)
+	content_h := a.transcript_layout.update(a.msgs, width, a.mobile_messages_left, a.chat)
 	offset := if a.has_more { older_h } else { 0.0 }
 	transcript_id := 'transcript_${a.chat.id}_${a.transcript_gen}'
 	old_scroll := volt_scroll_offset(transcript_id)
@@ -1085,7 +1089,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		y += status_h
 	}
 	if reply_h > 0 {
-		out << reply_quote('reply_draft', reply_source(a, a.reply_to_id), pad, y + reply_gap,
+		out << reply_quote('reply_draft', a.chat, reply_source(a, a.reply_to_id), pad, y + reply_gap,
 			bar_w - action_w - 4)
 		out << icon_button('cancel_reply', tr('Cancel reply'), 'close', '×', ui2.rect(b.width - pad - action_w,
 			y + reply_gap, action_w, action_w), ui2.BoxStyle{ transparent: true, radius: 9 },

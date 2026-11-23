@@ -37,7 +37,7 @@ fn test_transcript_links_only_in_confirmed_text_messages() {
 	url := 'https://example.com'
 	mut a := App{}
 	msgs := [MsgItem{ id: 42, text: url }, MsgItem{ client_id: 'pending', text: url, state: .failed }]
-	a.transcript_layout.update(msgs, 350, false)
+	a.transcript_layout.update(msgs, 350, false, a.chat)
 	for i, msg in msgs {
 		bubble := message_bubble(mut a, msg, a.transcript_layout.rows[i], i.str(), 0, 0, false)
 		links := bubble.children.filter(it.accessibility_role == 'link')

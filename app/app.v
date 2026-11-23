@@ -752,10 +752,10 @@ fn load_older(mut a App) {
 				return
 			}
 			width := transcript_width()
-			before_h := a.transcript_layout.update(a.msgs, width, a.mobile_messages_left)
+			before_h := a.transcript_layout.update(a.msgs, width, a.mobile_messages_left, a.chat)
 			merge_history(mut a, items)
 			a.has_more = items.len >= 100
-			a.keep_offset = a.transcript_layout.update(a.msgs, width, a.mobile_messages_left) - before_h
+			a.keep_offset = a.transcript_layout.update(a.msgs, width, a.mobile_messages_left, a.chat) - before_h
 			if !a.has_more {
 				a.keep_offset -= older_h
 			}

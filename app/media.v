@@ -391,7 +391,7 @@ fn media_tile(mut a App, msg MsgItem, frame ui2.Rect) ui2.Element {
 			'{name}',
 			name,
 			'{author}',
-			message_name(msg),
+			a.chat.message_name(msg),
 		])
 	}
 }

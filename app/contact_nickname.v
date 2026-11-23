@@ -56,6 +56,7 @@ fn save_contact_nickname(mut a App) {
 			}
 			if a.chat.contact_user_id == user_id {
 				a.chat.contact_nickname = saved
+				a.transcript_layout.invalidate_from(0)
 			}
 		})
 	}()

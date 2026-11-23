@@ -69,14 +69,15 @@ fn load_history_search(mut a App) {
 	a.history_search.error = ''
 	gen := a.session_gen
 	scope := a.history_search.scope
-	chat_id := a.chat.id
+	chat := a.chat
+	chat_id := chat.id
 	before := a.history_search.before
 	cleared_id := a.history_search.cleared_id
 	query := a.history_search.query.to_lower()
 	c := a.crypto()
-	spawn fn [gen, scope, chat_id, before, cleared_id, query, c] () {
+	spawn fn [gen, scope, chat, chat_id, before, cleared_id, query, c] () {
 		mut crypto := c
-		batch := crypto.search_history(chat_id, before, cleared_id, query) or {
+		batch := crypto.search_history(chat, before, cleared_id, query) or {
 			message := err.msg()
 			post(gen, fn [scope, chat_id, message] (mut a App) {
 				if history_search_matches(a, chat_id, scope) {
@@ -94,7 +95,8 @@ fn load_history_search(mut a App) {
 	}()
 }
 
-fn (mut c Crypto) search_history(chat_id int, before int, cleared_id int, query string) !HistorySearchBatch {
+fn (mut c Crypto) search_history(chat ChatItem, before int, cleared_id int, query string) !HistorySearchBatch {
+	chat_id := chat.id
 	mut batch := HistorySearchBatch{ before: before, cleared_id: cleared_id }
 	mut tried := map[string]bool{}
 	for _ in 0 .. 10 {
@@ -112,7 +114,7 @@ fn (mut c Crypto) search_history(chat_id int, before int, cleared_id int, query 
 				return error('A conversation key is unavailable.')
 			}
 			message := msg_item(raw, text)
-			if search_matches_message(message, query) {
+			if search_matches_message(chat, message, query) {
 				batch.results << message
 			}
 		}
@@ -140,8 +142,9 @@ fn search_result_text(message MsgItem, russian bool) string {
 	return media_message_body(display_message_text(message, russian)).fields().join(' ')
 }
 
-fn search_matches_message(message MsgItem, query string) bool {
-	return !message.is_deleted && (message_name(message).to_lower().contains(query)
+fn search_matches_message(chat ChatItem, message MsgItem, query string) bool {
+	return !message.is_deleted && (chat.message_name(message).to_lower().contains(query)
+		|| message.user.to_lower().contains(query)
 		|| search_result_text(message, false).to_lower().contains(query))
 }
 
@@ -155,7 +158,7 @@ fn apply_history_search_batch(mut a App, batch HistorySearchBatch) {
 		} else {
 			message
 		}
-		if search_matches_message(result, query) {
+		if search_matches_message(a.chat, result, query) {
 			a.history_search.results << result
 		}
 	}
@@ -177,7 +180,7 @@ fn update_search_message(mut a App, message MsgItem) {
 		if result.id != message.id || result.revision > message.revision {
 			continue
 		}
-		if search_matches_message(message, a.history_search.query.to_lower()) {
+		if search_matches_message(a.chat, message, a.history_search.query.to_lower()) {
 			a.history_search.results[i] = message
 		} else {
 			a.history_search.results.delete(i)
@@ -232,7 +235,7 @@ fn history_search_view(a &App, b ui2.Rect, top f64) ui2.Element {
 		y := status_h + search_row_h * f64(i)
 		results << ui2.button_view('search_jump:${message.id}', ui2.rect(pad, y, w,
 			search_row_h - 6), box(c_panel, 9), [
-			label('${message_name(message)} · ${clock_time(message.time)}', ui2.rect(12, 7,
+			label('${a.chat.message_name(message)} · ${clock_time(message.time)}', ui2.rect(12, 7,
 				w - 24, 20), style(c_accent_text, 12, true)),
 			label(search_result_text(message, a.use_russian), ui2.rect(12, 28, w - 24, 24),
 				style(c_text, 14, false)),
