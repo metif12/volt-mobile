@@ -88,7 +88,7 @@ transcription="$package_inputs/transcription"
 cp -R "$script_dir/java" "$java_overrides"
 mkdir -p "$java_overrides/res/raw" "$video_assets"
 sed '/^#/d' "$app_dir/isrg_roots.pem" > "$java_overrides/res/raw/volt_isrg_root.pem"
-"$script_dir/../../scripts/prepare-video-codec.sh" "$video_assets"
+"$script_dir/../../scripts/prepare-video-codec.sh" "$video_assets" --android
 "$script_dir/transcription/build.sh" "$transcription" "$archs"
 "$vab" \
 	--name "Volt" \

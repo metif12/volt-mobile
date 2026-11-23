@@ -22,10 +22,10 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 
-// This WebView runs the same packaged encoder as the web client. Its synthetic
-// origin exposes only the selected clip and the files needed by the encoder.
+// The synthetic origin serves the encoder and its input directly from the app.
 public final class VideoAttachment {
 	static final int INPUT_TOO_LARGE = 3;
 	static final int TOO_LONG = 4;
@@ -34,6 +34,19 @@ public final class VideoAttachment {
 	private static final int INPUT_LIMIT = 128 * 1024 * 1024;
 	private static final String ORIGIN = "https://volt-video.invalid";
 	private static final String CODEC = "/video-codec/0.12.10/ffmpeg-core.";
+	private static final String ENCODER_PAGE = "<!doctype html>"
+		+ "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; connect-src 'self'; "
+		+ "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'\">"
+		+ "<script src='/video-codec/0.12.10/ffmpeg-core.js'></script><script src='/video-encoder.js'></script>"
+		+ "<script>(async () => {"
+		+ " const res = await fetch('/source');"
+		+ " if (!res.ok) throw new Error('Video is unavailable');"
+		+ " const result = await voltEncodeVideo(await res.blob());"
+		+ " if (result.error) { VoltVideo.complete(result.error); return; }"
+		+ " for (let i=0; i<result.bytes.length; i+=16384)"
+		+ "   VoltVideo.append(btoa(String.fromCharCode(...result.bytes.subarray(i, i+16384))));"
+		+ " VoltVideo.complete('');"
+		+ "})().catch(() => VoltVideo.complete('video_encode_failed'));</script>";
 	private static final Handler MAIN = new Handler(Looper.getMainLooper());
 	private final VActivity activity;
 	private final int request;
@@ -43,7 +56,7 @@ public final class VideoAttachment {
 	};
 	private File source;
 	private WebView web;
-	private boolean finished;
+	private volatile boolean finished;
 
 	VideoAttachment(VActivity activity, int request) {
 		this.activity = activity;
@@ -51,6 +64,7 @@ public final class VideoAttachment {
 	}
 
 	void prepare(final Uri uri) {
+		MAIN.postDelayed(timeout, 60_000);
 		new Thread(new Runnable() {
 			public void run() { copySource(uri); }
 		}, "Volt video picker").start();
@@ -66,7 +80,7 @@ public final class VideoAttachment {
 				if (in == null) throw new IOException("Video is unavailable");
 				byte[] buffer = new byte[64 * 1024];
 				int total = 0;
-				for (int read; (read = in.read(buffer)) > 0;) {
+				for (int read; !finished && (read = in.read(buffer)) != -1;) {
 					total += read;
 					if (total > INPUT_LIMIT) {
 						failure = INPUT_TOO_LARGE;
@@ -94,6 +108,7 @@ public final class VideoAttachment {
 	}
 
 	private void startEncoder() {
+		MAIN.removeCallbacks(timeout);
 		try {
 			web = new WebView(activity);
 			web.getSettings().setJavaScriptEnabled(true);
@@ -112,6 +127,10 @@ public final class VideoAttachment {
 					if ("https".equals(url.getScheme()) && "volt-video.invalid".equals(url.getAuthority())) {
 						String path = url.getPath();
 						try {
+							if ("/".equals(path)) {
+								return new WebResourceResponse("text/html", "utf-8",
+									new ByteArrayInputStream(ENCODER_PAGE.getBytes(StandardCharsets.UTF_8)));
+							}
 							if ("/source".equals(path)) {
 								return response("application/octet-stream", new java.io.FileInputStream(source));
 							}
@@ -134,18 +153,7 @@ public final class VideoAttachment {
 				}
 			});
 			MAIN.postDelayed(timeout, 400_000);
-			web.loadDataWithBaseURL(ORIGIN + "/", "<!doctype html>"
-				+ "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; connect-src 'self'; "
-				+ "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'\">"
-				+ "<script src='/video-codec/0.12.10/ffmpeg-core.js'></script><script src='/video-encoder.js'></script>"
-				+ "<script>(async () => {"
-				+ " const res = await fetch('/source');"
-				+ " const result = await voltEncodeVideo(await res.blob());"
-				+ " if (result.error) { VoltVideo.complete(result.error); return; }"
-				+ " for (let i=0; i<result.bytes.length; i+=16384)"
-				+ "   VoltVideo.append(btoa(String.fromCharCode(...result.bytes.subarray(i, i+16384))));"
-				+ " VoltVideo.complete('');"
-				+ "})().catch(() => VoltVideo.complete('video_encode_failed'));</script>", "text/html", "utf-8", null);
+			web.loadUrl(ORIGIN + "/");
 		} catch (RuntimeException e) {
 			finish(ENCODE_FAILED, null);
 		}
