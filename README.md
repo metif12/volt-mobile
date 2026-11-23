@@ -80,8 +80,11 @@ password, so the app reopens without the slow derivation.
 ## Android
 
 Needs V, [vab](https://github.com/vlang/vab) (`v install vab && v ~/.vmodules/vab`),
-JDK 17 and the Android SDK with an NDK (Android Studio's SDK is found
+CMake, JDK 17 and the Android SDK with an NDK (Android Studio's SDK is found
 automatically).
+
+Android transcribes English and Russian voice messages on-device with a bundled
+Whisper model and automatically selects the spoken language.
 
 ```sh
 mobile/android/build.sh            # build/volt.apk, arm64-v8a + x86_64

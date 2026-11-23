@@ -264,7 +264,7 @@ public class VActivity extends Activity {
 	@Override
 	protected void onDestroy() {
 		apkUpdate.close();
-		transcription.interrupt();
+		transcription.destroy();
 		voiceMessages.destroy();
 		if (videoAttachment != null) videoAttachment.cancel();
 		if (activeActivity == this) activeActivity = null;
