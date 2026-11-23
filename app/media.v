@@ -243,9 +243,16 @@ fn jump_from_media(mut a App, id int) {
 }
 
 fn jump_to_chat_message(mut a App, id int) {
+	if a.screen != .chat || id <= 0 {
+		return
+	}
 	reset_chat_media(mut a)
 	a.status = ''
 	if select_media_message(mut a, id) {
+		return
+	}
+	if a.reply_sources[id].is_deleted {
+		a.status = 'Message unavailable.'
 		return
 	}
 	before := if a.msgs.len > 0 { a.msgs[0].id } else { 0 }

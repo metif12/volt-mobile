@@ -864,7 +864,8 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 		ty += message_meta_h
 	}
 	if m.reply_to_id > 0 {
-		content << reply_quote('quote', a.chat, reply_source(a, m.reply_to_id), bubble_pad_x, ty, w)
+		content << reply_quote('quote:${key}', m.reply_to_id, a.chat, reply_source(a, m.reply_to_id),
+			bubble_pad_x, ty, w)
 		ty += reply_quote_h + reply_gap
 	}
 	inline_status := own && !row.starts_group
@@ -1089,7 +1090,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		y += status_h
 	}
 	if reply_h > 0 {
-		out << reply_quote('reply_draft', a.chat, reply_source(a, a.reply_to_id), pad, y + reply_gap,
+		out << reply_quote('reply_draft', 0, a.chat, reply_source(a, a.reply_to_id), pad, y + reply_gap,
 			bar_w - action_w - 4)
 		out << icon_button('cancel_reply', tr('Cancel reply'), 'close', '×', ui2.rect(b.width - pad - action_w,
 			y + reply_gap, action_w, action_w), ui2.BoxStyle{ transparent: true, radius: 9 },

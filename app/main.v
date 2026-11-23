@@ -462,6 +462,8 @@ fn on_event(id string) {
 				resend(mut a, id.all_after(':'))
 			} else if id.starts_with('reply:') {
 				begin_reply(mut a, id.all_after(':').int())
+			} else if id.starts_with('reply_jump:') {
+				jump_to_chat_message(mut a, id.all_after(':').int())
 			} else if id.starts_with('reaction_picker:') {
 				begin_reaction(mut a, id.all_after(':').int())
 			} else if id.starts_with('reaction:') {

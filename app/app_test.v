@@ -23,6 +23,25 @@ fn test_reply_quote_uses_the_latest_visible_original() {
 	assert deleted == 'Message deleted'
 }
 
+fn test_transcript_reply_quote_targets_original_message() {
+	source := MsgItem{ id: 23, chat_id: 12, user: 'Anton', text: 'Original' }
+	mut a := App{
+		screen: .chat
+		chat:   ChatItem{ id: 12 }
+		msgs:   [source, MsgItem{ id: 24, chat_id: 12, reply_to_id: 23 }]
+	}
+	quote := reply_quote('quote:24', a.msgs[1].reply_to_id, a.chat, source, 0, 0, 100)
+	assert quote.action_id == 'reply_jump:23'
+	assert reply_quote('reply_draft', 0, a.chat, source, 0, 0, 100).action_id == ''
+	jump_to_chat_message(mut a, quote.action_id.all_after(':').int())
+	assert a.media.scroll_id == 23
+	assert a.media.highlight_id == 23
+	apply_message_change(mut a, MsgItem{ ...source, revision: 1, is_deleted: true })
+	jump_to_chat_message(mut a, 23)
+	assert a.media.scroll_id == 0
+	assert a.status == 'Message unavailable.'
+}
+
 fn test_parse_live_message_accepts_chat_messages() {
 	msg := parse_live_message('{"id":7,"user":"alice","user_id":3,"time":1700000000,"chat_id":42,"text":"enc:v1:{}","is_dm":true,"server_id":0}') or {
 		assert false
