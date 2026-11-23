@@ -57,7 +57,7 @@ public class VActivity extends Activity {
 	static final int PHOTO_PICKER_FAILED = 1;
 	static final int PHOTO_READ_FAILED = 2;
 
-	static native void nativeStartUi(String filesDir);
+	static native void nativeStartUi(String filesDir, String versionName);
 	static native void nativeRenderUi(double width, double height);
 	static native void nativeDrainInbox();
 	static native void nativeUiEvent(byte[] action);
@@ -123,8 +123,17 @@ public class VActivity extends Activity {
 		voltViews = new VoltViews(this);
 		activeActivity = this;
 		setContentView(voltViews.root);
-		nativeStartUi(getFilesDir().getAbsolutePath());
+		nativeStartUi(getFilesDir().getAbsolutePath(), installedVersionName());
 		if (savedInstanceState == null) receiveShare(getIntent());
+	}
+
+	private String installedVersionName() {
+		try {
+			String name = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+			if (name != null && !name.isEmpty()) return name;
+		} catch (PackageManager.NameNotFoundException ignored) {
+		}
+		return "—";
 	}
 
 	@Override

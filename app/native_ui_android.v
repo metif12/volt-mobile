@@ -26,6 +26,7 @@ fn android_release_callback(callback voidptr) {
 
 __global (
 	android_files_dir string
+	android_version   string
 	android_bounds    ui2.Rect
 	android_timers    map[u64]ui2.TimerFn
 	android_timer_id  u64
@@ -160,8 +161,9 @@ fn append_android_node(mut nodes []AndroidNode, el ui2.Element, parent int, inde
 }
 
 @[export: 'volt_ui_start']
-fn android_ui_start(dir &char) {
+fn android_ui_start(dir &char, version &char) {
 	android_files_dir = unsafe { cstring_to_vstring(dir) }
+	android_version = unsafe { cstring_to_vstring(version) }
 	mut a := app()
 	if a.started && a.language == .automatic {
 		a.use_russian = interface_uses_russian(a.language)

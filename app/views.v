@@ -1175,7 +1175,7 @@ fn settings_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	y += appearance.frame.height + 8
 	rows := [
 		[tr('Server'), base_url.all_after('://')],
-		[tr('Version'), app_version],
+		[tr('Version'), platform_app_version()],
 	]
 	for r in rows {
 		content << ui2.view('', ui2.rect(pad, y, row_width, 48), bordered_box(c_panel, 10, c_line), [

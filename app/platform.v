@@ -57,6 +57,14 @@ fn platform_open_browser(url string, workspace bool) bool {
 	}
 }
 
+fn platform_app_version() string {
+	$if android {
+		return android_version
+	} $else {
+		return app_version
+	}
+}
+
 fn platform_data_dir() string {
 	$if android {
 		return android_files_dir
