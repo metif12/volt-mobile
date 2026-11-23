@@ -679,19 +679,48 @@ fn image_message(mut a App, m MsgItem, frame ui2.Rect) ui2.Element {
 	return ui2.view('', frame, box(c_panel, 8), inner)
 }
 
-// send_status marks one of the user's own messages, as in Telegram: a clock
-// while sending, one check once the server has it, two once another member
-// read it, a red ! when it failed.
+// Use the same path as the read receipt in static/chat.js.
+fn read_status(frame ui2.Rect) ui2.Element {
+	icon := ui2.rect(frame.width - 16, (frame.height - 11) / 2, 16, 11)
+	$if android {
+		return ui2.Element{
+			...ui2.view('', frame, ui2.BoxStyle{ transparent: true }, [
+				ui2.Element{
+					...ui2.image('', 'drawable:volt_status_read', icon)
+					text_style: style(c_accent, 11, false)
+				},
+			])
+			accessibility_label: 'Read'
+		}
+	}
+	return ui2.Element{
+		...ui2.shape('', ui2.rect(frame.x + icon.x, frame.y + icon.y, icon.width, icon.height), [
+			ui2.path_move_to(1, 5.8),
+			ui2.path_line_to(4, 8.8),
+			ui2.path_line_to(11, 1.8),
+			ui2.path_move_to(7.4, 8.6),
+			ui2.path_line_to(7.6, 8.8),
+			ui2.path_line_to(14.6, 1.8),
+		], ui2.ShapeStyle{
+			stroke:       c_accent
+			stroke_width: 1.6
+			line_cap:     .round
+			line_join:    .round
+		})
+		accessibility_label: 'Read'
+	}
+}
+
+// send_status marks the delivery or read state of an outgoing message.
 fn send_status(a &App, m MsgItem, frame ui2.Rect) ui2.Element {
 	text, color, name := match m.state {
 		.pending { '◷', c_dim, 'Sending' }
 		.failed { '!', c_danger, 'Send failed' }
 		else {
 			if m.id > 0 && m.id <= a.read_up_to {
-				'✓✓', c_accent, 'Read'
-			} else {
-				'✓', c_dim, 'Sent'
+				return read_status(frame)
 			}
+			'✓', c_dim, 'Sent'
 		}
 	}
 	return ui2.Element{
