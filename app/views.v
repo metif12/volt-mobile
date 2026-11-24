@@ -533,11 +533,20 @@ fn image_viewer(image ImageViewer, b ui2.Rect, top f64) ui2.Element {
 	])
 }
 
-fn send_image_dialog(b ui2.Rect, bottom f64, video bool) ui2.Element {
+fn send_image_dialog(b ui2.Rect, top f64, bottom f64, pending PendingImage) ui2.Element {
+	video := pending.manifest.is_video
 	width := math.min(300.0, b.width - 2 * pad)
-	send_y := if video { 50.0 } else { 100.0 }
-	height := send_y + 106
 	button_w := width - 24
+	usable_height := b.height - top - bottom
+	choices_height := if video { 156.0 } else { 206.0 }
+	preview_height := if pending.preview_path == '' {
+		0.0
+	} else {
+		math.max(0.0, math.min(button_w, usable_height - choices_height - 2 * pad - 8))
+	}
+	choice_y := if preview_height > 0 { 58.0 + preview_height } else { 50.0 }
+	send_y := if video { choice_y } else { choice_y + 50 }
+	height := send_y + 106
 	mut options := [
 		label(if video { tr('Send video?') } else { tr('Send image?') },
 			ui2.rect(12, 8, button_w, 36), centered(c_text, 17, true)),
@@ -548,8 +557,14 @@ fn send_image_dialog(b ui2.Rect, bottom f64, video bool) ui2.Element {
 			box(c_panel, 8), centered(c_dim, 15, false)),
 	]
 	if !video {
-		options.insert(1, ui2.button('send_blurred_image', tr('Send blurred'), ui2.rect(12, 50, button_w, 44),
+		options.insert(1, ui2.button('send_blurred_image', tr('Send blurred'), ui2.rect(12, choice_y, button_w, 44),
 			box(c_input, 8), centered(c_accent, 15, true)))
+	}
+	if preview_height > 0 {
+		frame := ui2.image_fit_rect(.contain, button_w, preview_height, pending.manifest.width,
+			pending.manifest.height, 0.5, 0.5)
+		options.insert(1, ui2.image('paste_image_preview', pending.preview_path,
+			ui2.rect(12 + frame.x, 46 + frame.y, frame.width, frame.height)))
 	}
 	return ui2.view('send_image_dialog', b, ui2.BoxStyle{ transparent: true }, [
 		ui2.Element{
@@ -558,7 +573,7 @@ fn send_image_dialog(b ui2.Rect, bottom f64, video bool) ui2.Element {
 			accessibility_role: 'presentation'
 		},
 		ui2.view('send_image_options', ui2.rect((b.width - width) / 2,
-			math.max(pad, (b.height - bottom - height) / 2), width, height), box(c_panel, 12), options),
+			top + math.max(pad, (usable_height - height) / 2), width, height), box(c_panel, 12), options),
 	])
 }
 

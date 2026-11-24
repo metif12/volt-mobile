@@ -98,7 +98,7 @@ fn build() ui2.Element {
 		children << reaction_picker(b, a.bottom_inset)
 	}
 	if a.pending_image.bytes.len > 0 {
-		children << send_image_dialog(b, a.bottom_inset, a.pending_image.manifest.is_video)
+		children << send_image_dialog(b, top, a.bottom_inset, a.pending_image)
 	}
 	if a.voice_draft.id != 0 {
 		children << voice_draft_view(a, b)

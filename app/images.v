@@ -277,8 +277,9 @@ struct PhotoPick {
 }
 
 struct PendingImage {
-	bytes    []u8
-	manifest FileManifest
+	bytes        []u8
+	manifest     FileManifest
+	preview_path string
 }
 
 fn pick_photo(mut a App) {
@@ -327,10 +328,11 @@ fn finish_photo_pick(mut a App, photo PhotoResult) {
 		a.status = photo.problem
 	} else if is_mp4(photo.bytes) {
 		transferred = true
-		choose_image_visibility(mut a, photo.bytes, video_mime, 0, 0, 'video')
+		choose_image_visibility(mut a, photo.bytes, video_mime, 0, 0, 'video', '')
 	} else if sniff_image_mime(photo.bytes) == 'image/jpeg' {
 		transferred = true
-		choose_image_visibility(mut a, photo.bytes, 'image/jpeg', photo.width, photo.height, 'photo')
+		choose_image_visibility(mut a, photo.bytes, 'image/jpeg', photo.width, photo.height, 'photo',
+			'')
 	} else if photo.bytes.len > 0 {
 		a.status = 'Could not read the selected attachment'
 	}
@@ -369,22 +371,24 @@ fn paste_image(mut a App) {
 		return
 	}
 	bytes := os.read_bytes(tmp) or { []u8{} }
-	natural := ui2.image_natural_size(tmp) or { ui2.ImageSize{} }
-	os.rm(tmp) or {}
 	mime := sniff_image_mime(bytes)
 	if mime == '' {
+		os.rm(tmp) or {}
 		a.status = 'The clipboard image is not PNG, JPEG, GIF or WebP'
 		return
 	}
-	choose_image_visibility(mut a, bytes, mime, int(natural.width), int(natural.height), 'pasted-image')
+	natural := ui2.image_natural_size(tmp) or { ui2.ImageSize{} }
+	choose_image_visibility(mut a, bytes, mime, int(natural.width), int(natural.height), 'pasted-image',
+		tmp)
 }
 
-fn choose_image_visibility(mut a App, bytes []u8, mime string, width int, height int, name string) {
+fn choose_image_visibility(mut a App, bytes []u8, mime string, width int, height int, name string, preview_path string) {
 	volt_dismiss_keyboard()
 	discard_pending_image(mut a)
 	a.pending_image = PendingImage{
-		bytes:    bytes
-		manifest: FileManifest{
+		bytes:        bytes
+		preview_path: preview_path
+		manifest:     FileManifest{
 			name:      '${name}.${mime_ext(mime)}'
 			size:      bytes.len
 			width:     width
@@ -397,6 +401,9 @@ fn choose_image_visibility(mut a App, bytes []u8, mime string, width int, height
 }
 
 fn discard_pending_image(mut a App) {
+	if a.pending_image.preview_path != '' {
+		os.rm(a.pending_image.preview_path) or {}
+	}
 	$if ios {
 		if a.pending_image.bytes.len > 0 {
 			unsafe { a.pending_image.bytes.free() }
@@ -411,6 +418,9 @@ fn send_image(mut a App, blurred bool) {
 	}
 	pending := a.pending_image
 	a.pending_image = PendingImage{}
+	if pending.preview_path != '' {
+		os.rm(pending.preview_path) or {}
+	}
 	a.sending++
 	a.status = ''
 	gen := a.session_gen
