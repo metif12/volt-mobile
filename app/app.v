@@ -263,7 +263,6 @@ mut:
 	typing_outgoing TypingUpdate
 	typing_updates  chan TypingUpdate = chan TypingUpdate{cap: 8}
 	typing_timer    ui2.TimerId
-	typing_height   f64
 	chat_typers     map[int]ChatTyper
 	avatars         map[int]AvatarState
 	avatar_queue    []AvatarJob
