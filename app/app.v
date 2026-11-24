@@ -178,6 +178,7 @@ struct Crypto {
 	api     Api
 	key     RsaKey
 	user_id int
+	is_admin bool
 mut:
 	keys &KeyCache
 }
@@ -200,6 +201,7 @@ mut:
 	username    string
 	display_name DisplayNameSettings
 	user_id     int
+	is_admin    bool
 	private_key RsaKey
 	wrap_key    []u8
 	pending_enc EncryptionMe // Waiting for the separate encryption key.
@@ -219,6 +221,7 @@ mut:
 	chat              ChatItem
 	rename_contact    ContactRename
 	message_edit      MessageEdit
+	message_delete    MessageDelete
 	msgs              []MsgItem
 	thread_root       MsgItem
 	thread_browser    ThreadBrowser
@@ -340,6 +343,7 @@ fn (a &App) crypto() Crypto {
 		api:     a.api
 		key:     a.private_key
 		user_id: a.user_id
+		is_admin: a.is_admin
 		keys:    a.keys
 	}
 }
@@ -391,8 +395,10 @@ fn resume_session(mut a App) {
 			})
 			return
 		}
-		post(gen, fn [key] (mut a App) {
+		is_admin := enc.is_admin
+		post(gen, fn [key, is_admin] (mut a App) {
 			a.private_key = key
+			a.is_admin = is_admin
 			enter_home(mut a)
 		})
 	}()
@@ -503,10 +509,12 @@ fn unlock_with(gen int, api Api, name string, id int, enc EncryptionMe, material
 		})
 		return
 	}
-	post(gen, fn [api, name, id, wrap, key] (mut a App) {
+	is_admin := enc.is_admin
+	post(gen, fn [api, name, id, wrap, key, is_admin] (mut a App) {
 		a.api = api
 		a.username = name
 		a.user_id = id
+		a.is_admin = is_admin
 		a.wrap_key = wrap
 		a.private_key = key
 		save_session(Session{
@@ -594,6 +602,7 @@ fn logout(mut a App, reason string) {
 	a.username = ''
 	a.display_name = DisplayNameSettings{}
 	a.user_id = 0
+	a.is_admin = false
 	a.mobile_messages_left = false
 	a.alignment_busy = false
 	a.alignment_error = ''
@@ -609,6 +618,7 @@ fn logout(mut a App, reason string) {
 	a.chat = ChatItem{}
 	a.rename_contact = ContactRename{}
 	close_message_edit(mut a)
+	a.message_delete = MessageDelete{}
 	reset_history_search(mut a)
 	reset_chat_media(mut a)
 	a.image_viewer = ImageViewer{}
@@ -700,6 +710,7 @@ fn open_chat(mut a App, chat ChatItem) {
 
 fn open_chat_scope(mut a App, chat ChatItem) {
 	close_message_edit(mut a)
+	a.message_delete = MessageDelete{}
 	stop_composer_typing(mut a)
 	clear_chat_typing(mut a)
 	close_thread_browser(mut a)
@@ -815,14 +826,14 @@ fn merge_history(mut a App, items []MsgItem) {
 	mut visible := []MsgItem{cap: items.len}
 	for m in items {
 		source := a.reply_sources[m.id]
-		if !source.is_deleted {
+		if a.is_admin || (!m.is_deleted && !source.is_deleted) {
 			visible << if source.revision > m.revision { source } else { m }
 		}
 	}
 	a.msgs = merge_messages(a.msgs, visible)
 	a.transcript_layout.invalidate_from(0)
 	for msg in visible {
-		if msg.user_id != a.user_id && msg.id > a.latest_incoming {
+		if !msg.is_deleted && msg.user_id != a.user_id && msg.id > a.latest_incoming {
 			a.latest_incoming = msg.id
 		}
 	}
@@ -1087,6 +1098,7 @@ fn try_pending_open(mut a App) {
 					a.tab = .servers
 					if a.screen == .chat {
 						close_message_edit(mut a)
+						a.message_delete = MessageDelete{}
 						a.screen = .home
 					}
 					open_server(mut a, server)
@@ -1152,7 +1164,7 @@ fn start_socket(mut a App) {
 			mut cr := c
 			msg := cr.decrypt_item(ev.message, mut map[string]bool{})
 			post(gen, fn [msg] (mut a App) {
-				apply_message_change(mut a, msg)
+				receive_message_change(mut a, msg)
 			})
 			return
 		}
@@ -1285,7 +1297,7 @@ fn message_index(msgs []MsgItem, message_id int) int {
 // ── Crypto on workers ─────────────────────────────────────────────
 
 fn (mut c Crypto) fetch(chat_id int, before int) ![]MsgItem {
-	raw := c.api.messages(chat_id, before)!
+	raw := c.api.messages(chat_id, before, c.is_admin)!
 	mut tried := map[string]bool{}
 	mut out := []MsgItem{cap: raw.len}
 	for m in raw {
@@ -1347,7 +1359,7 @@ fn msg_item(m ApiMsg, text string) MsgItem {
 		time:        m.time
 		chat_id:     m.chat_id
 		text:        if file.id > 0 { file_row_text(file) } else { text }
-		file:        file
+		file:        if m.is_deleted { FileInfo{} } else { file }
 		client_id:   m.client_id
 		reply_to_id: m.reply_to_id
 		thread_id: m.thread_id

@@ -24,7 +24,8 @@ fn (mut c Crypto) fetch_transcript(chat ChatItem, before int) !TranscriptPage {
 		items := c.fetch(chat.id, before)!
 		return TranscriptPage{ messages: items, has_more: items.len >= 100 }
 	}
-	page := c.api.get[ApiThreadPage]('/chats/${chat.id}/threads/${chat.thread_id}?before=${before}')!
+	query := message_page_query(before, c.is_admin)
+	page := c.api.get[ApiThreadPage]('/chats/${chat.id}/threads/${chat.thread_id}${query}')!
 	mut tried := map[string]bool{}
 	mut messages := []MsgItem{cap: page.messages.len}
 	root := c.decrypt_item(page.root, mut tried)
@@ -129,7 +130,8 @@ fn load_thread_list(mut a App) {
 	c := a.crypto()
 	spawn fn [gen, scope, chat_id, before, c] () {
 		mut cr := c
-		page := cr.api.get[ApiThreadList]('/chats/${chat_id}/threads?before=${before}') or {
+		query := message_page_query(before, cr.is_admin)
+		page := cr.api.get[ApiThreadList]('/chats/${chat_id}/threads${query}') or {
 			post(gen, fn [scope] (mut a App) {
 				if a.thread_browser_generation == scope {
 					a.thread_browser.loading = false
@@ -157,9 +159,15 @@ fn thread_browser_view(a &App, b ui2.Rect, top f64) []ui2.Element {
 	mut rows := []ui2.Element{}
 	mut row_y := 10.0
 	for root in a.thread_browser.roots {
-		author, preview := reply_preview(a.chat, root)
+		show_deleted := a.is_admin && root.is_deleted
+		author, preview := if show_deleted {
+			tr('Message deleted'), deleted_message_preview(a.chat, root)
+		} else {
+			reply_preview(a.chat, root)
+		}
 		count := tr('Thread replies: {count}').replace('{count}', root.thread_reply_count.str())
-		rows << ui2.button_view('thread:${root.id}', ui2.rect(pad, row_y, width, 64), box(c_panel, 8), [
+		row_box := if show_deleted { deleted_message_box() } else { box(c_panel, 8) }
+		rows << ui2.button_view('thread:${root.id}', ui2.rect(pad, row_y, width, 64), row_box, [
 			label('${author} · ${preview}', ui2.rect(12, 10, width - 24, 25), style(c_text, 14, true)),
 			label(count, ui2.rect(12, 36, width - 24, 18), style(c_dim, 12, false)),
 		])
@@ -190,6 +198,9 @@ fn apply_thread_clear(mut a App, boundary ApiThreadClearBoundary) {
 	}
 	if a.message_edit.message.id > 0 && a.message_edit.message.id <= boundary.cleared_id {
 		close_message_edit(mut a)
+	}
+	if a.message_delete.message.id > 0 && a.message_delete.message.id <= boundary.cleared_id {
+		a.message_delete = MessageDelete{}
 	}
 	if a.chat.thread_id > 0 && a.chat.thread_id <= boundary.cleared_id {
 		leave_thread(mut a)

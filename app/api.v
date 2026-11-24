@@ -44,6 +44,7 @@ struct MobileMessageAlignment {
 
 struct EncryptionMe {
 	user_id               int
+	is_admin              bool
 	enc_public_key        string
 	enc_private_key       string
 	enc_key_salt          string
@@ -319,8 +320,12 @@ fn (api Api) server_chats(server_id int) ![]ApiChat {
 	return api.get[[]ApiChat]('/servers/${server_id}/chats')
 }
 
-fn (api Api) messages(chat_id int, before int) ![]ApiMsg {
-	query := if before > 0 { '?before=${before}' } else { '' }
+fn message_page_query(before int, include_deleted bool) string {
+	return '?before=${before}' + if include_deleted { '&include_deleted_content=true' } else { '' }
+}
+
+fn (api Api) messages(chat_id int, before int, include_deleted bool) ![]ApiMsg {
+	query := message_page_query(before, include_deleted)
 	return api.get[[]ApiMsg]('/chats/${chat_id}/messages${query}')
 }
 
@@ -331,6 +336,10 @@ fn (api Api) chat_history(chat_id int, before int) !ApiChatHistory {
 
 fn (api Api) reply_source(chat_id int, message_id int) !ApiMsg {
 	return api.get[ApiMsg]('/chats/${chat_id}/messages/${message_id}?include_deleted=true')
+}
+
+fn (api Api) deleted_message(chat_id int, message_id int) !ApiMsg {
+	return api.get[ApiMsg]('/chats/${chat_id}/messages/${message_id}?include_deleted_content=true')
 }
 
 fn (api Api) toggle_reaction(chat_id int, message_id int, emoji string) !ApiMsg {
@@ -395,6 +404,21 @@ fn (api Api) edit_message(chat_id int, message_id int, text string) !ApiMsg {
 	body := json2.encode({'text': text})
 	return json2.decode[ApiMsg](api.request('PATCH', '/chats/${chat_id}/messages/${message_id}',
 		body)!)!
+}
+
+struct ApiDeletion {
+	status  string
+	message ApiMsg
+}
+
+fn (api Api) delete_message(chat_id int, message_id int, include_deleted bool) !ApiMsg {
+	query := if include_deleted { '?include_deleted_content=true' } else { '' }
+	response := api.request('DELETE', '/chats/${chat_id}/messages/${message_id}${query}', '')!
+	result := json2.decode[ApiDeletion](response)!
+	if result.status != 'ok' {
+		return error('Message deletion was not confirmed')
+	}
+	return result.message
 }
 
 // ── Files ─────────────────────────────────────────────────────────

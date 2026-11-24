@@ -15,7 +15,7 @@ fn reply_action(id int, x f64, y f64) ui2.Element {
 
 fn begin_reply(mut a App, id int) {
 	i := message_index(a.msgs, id)
-	if a.screen != .chat || id <= 0 || i == a.msgs.len || a.msgs[i].id != id {
+	if a.screen != .chat || id <= 0 || i == a.msgs.len || a.msgs[i].id != id || a.msgs[i].is_deleted {
 		return
 	}
 	a.reply_to_id = id
@@ -85,7 +85,9 @@ fn apply_message_change(mut a App, msg MsgItem) {
 	update_media_message(mut a, msg)
 	update_search_message(mut a, msg)
 	previous := reply_source(a, msg.id)
-	if previous.is_deleted || previous.revision >= msg.revision {
+	if previous.revision > msg.revision || (previous.is_deleted && !msg.is_deleted)
+		|| (previous.revision == msg.revision && (!msg.is_deleted
+		|| (previous.is_deleted && (!a.is_admin || previous.text != '' || msg.text == '')))) {
 		return
 	}
 	if a.voice_playback.message_id == msg.id && a.voice_playback.file_id != msg.file.id {
@@ -99,6 +101,9 @@ fn apply_message_change(mut a App, msg MsgItem) {
 		if a.message_edit.message.id == msg.id {
 			close_message_edit(mut a)
 		}
+		if a.message_delete.message.id == msg.id && !a.message_delete.busy {
+			a.message_delete = MessageDelete{}
+		}
 		if a.reply_to_id == msg.id {
 			a.reply_to_id = 0
 		}
@@ -106,7 +111,11 @@ fn apply_message_change(mut a App, msg MsgItem) {
 			a.reaction_target = 0
 		}
 		if loaded {
-			a.msgs.delete(i)
+			if a.is_admin {
+				a.msgs[i] = msg
+			} else {
+				a.msgs.delete(i)
+			}
 			a.transcript_layout.invalidate_from(i)
 		}
 	} else if previous.user != '' {
@@ -135,18 +144,30 @@ fn reply_preview(chat ChatItem, source MsgItem) (string, string) {
 	return author, display_message_text(source, app().active_language).fields().join(' ')
 }
 
-fn reply_quote(id string, target int, chat ChatItem, source MsgItem, x f64, y f64, width f64) ui2.Element {
+@[params]
+struct ReplyQuoteView {
+	show_deleted bool
+}
+
+fn reply_quote(id string, target int, chat ChatItem, source MsgItem, x f64, y f64, width f64, view ReplyQuoteView) ui2.Element {
 	w := math.min(reply_quote_max_w, width)
 	stripe := math.min(4.0 / w, 1.0)
 	// Two stops at the same position keep the stripe sharp and clipped to the card.
-	bg := ui2.BoxStyle{
+	show_deleted := view.show_deleted && source.is_deleted
+	bg := if show_deleted {
+		deleted_message_box()
+	} else { ui2.BoxStyle{
 		bg:       c_panel
 		radius:   8
 		gradient: ui2.linear_gradient(0, ui2.gradient_stop(c_accent, 0),
 			ui2.gradient_stop(c_accent, stripe), ui2.gradient_stop(c_panel, stripe),
 			ui2.gradient_stop(c_panel, 1))
+	} }
+	author, text := if show_deleted {
+		tr('Message deleted'), deleted_message_preview(chat, source)
+	} else {
+		reply_preview(chat, source)
 	}
-	author, text := reply_preview(chat, source)
 	frame := ui2.rect(x, y, w, reply_quote_h)
 	content := [
 		label(author, ui2.rect(12, 4, w - 22, 18), style(c_accent_text, 12, true)),

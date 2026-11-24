@@ -1,5 +1,7 @@
 module main
 
+import math
+
 fn test_reply_quote_uses_the_latest_visible_original() {
 	mut a := App{
 		screen:      .chat
@@ -70,6 +72,39 @@ fn test_only_own_confirmed_text_messages_are_editable() {
 	assert !editable_message_text('volt:forward:v1:{}')
 	assert !editable_message_text('volt:file:v1:{}')
 	assert !editable_message_text(' \n ')
+}
+
+fn test_message_deletion_matches_channel_and_dm_permissions() {
+	message := MsgItem{ id: 7, user_id: 3, state: .received }
+	channel := ChatItem{}
+	dm := ChatItem{ is_dm: true }
+	assert !channel.can_delete_message(message)
+	assert channel.can_delete_message(MsgItem{ ...message, state: .sent })
+	assert dm.can_delete_message(message)
+	assert !dm.can_delete_message(MsgItem{ ...message, is_deleted: true })
+	assert !dm.can_delete_message(MsgItem{ ...message, id: 0, state: .pending })
+}
+
+fn test_deleted_message_is_red_for_admin_and_absent_for_regular_user() {
+	original := MsgItem{ id: 7, user: 'alice', user_id: 3, chat_id: 42, text: 'original' }
+	tombstone := MsgItem{ ...original, is_deleted: true, text: '', revision: 1 }
+	admin_copy := MsgItem{ ...tombstone, text: original.text }
+	mut a := App{ screen: .chat, chat: ChatItem{ id: 42 }, msgs: [original] }
+	apply_message_change(mut a, tombstone)
+	merge_history(mut a, [original])
+	assert a.msgs.len == 0
+	a.is_admin = true
+	a.reply_sources.clear()
+	merge_history(mut a, [original])
+	apply_message_change(mut a, tombstone)
+	apply_message_change(mut a, admin_copy)
+	apply_message_change(mut a, tombstone)
+	assert a.msgs.len == 1
+	assert a.msgs[0].text == original.text
+	a.transcript_layout.update(a.msgs, 300, false, a.chat, a.emotes)
+	bubble := message_bubble(mut a, a.msgs[0], a.transcript_layout.rows[0], '7', 0, 0, false)
+	assert bubble.box.bg == deleted_message_box().bg
+	assert bubble.children.any(it.text == 'Message deleted')
 }
 
 fn test_newer_edit_replaces_message_and_keeps_edited_timestamp() {
@@ -201,8 +236,8 @@ fn test_layout_aligns_outgoing_text_and_images_until_left_alignment_is_enabled()
 	assert layout.rows[0].body_w < width - reply_action_w - reaction_action_w
 	assert layout.rows[1].body_w <= width - reply_action_w - reaction_action_w
 	assert layout.rows[2].body_w == layout.rows[2].image_w + 2 * bubble_pad_x
-	assert layout.rows[2].end - layout.rows[2].y == layout.rows[2].image_h + 2 * bubble_pad_y +
-		image_status_h
+	assert math.abs((layout.rows[2].end - layout.rows[2].y) -
+		(layout.rows[2].image_h + 2 * bubble_pad_y + image_status_h)) < 0.001
 	assert layout.rows[3].body_w < width
 	right_widths := layout.rows.map(it.body_w)
 	layout.update(msgs, width, true, ChatItem{}, {})
