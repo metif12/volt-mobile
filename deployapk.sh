@@ -5,8 +5,8 @@ repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source "$repo/mobile/android/release-size.sh"
 
 usage() {
-	echo 'Usage: ./deployapk.sh [--apk FILE] [release notes]'
-	echo 'Build and publish a Volt release APK, or publish an existing APK within the release size limit.'
+	echo 'Usage: ./deployapk.sh [--apk ARM_APK [--universal-apk UNIVERSAL_APK]] [release notes]'
+	echo 'Build and publish the ARM and universal APKs, or publish an existing pair.'
 }
 
 apk=
@@ -19,12 +19,22 @@ case "${1:-}" in
 		[[ -f "$apk" ]] || { echo "APK not found: $apk" >&2; exit 1; }
 		;;
 esac
+if [[ -n "$apk" ]]; then
+	universal="$(dirname -- "$apk")/volt-release-universal.apk"
+	if [[ "${1:-}" == --universal-apk ]]; then
+		[[ $# -ge 2 ]] || { usage >&2; exit 1; }
+		universal="$2"
+		shift 2
+	fi
+	[[ -f "$universal" ]] || { echo "Universal APK not found: $universal" >&2; exit 1; }
+fi
 [[ $# -le 1 && "${1:-}" != --* ]] || { usage >&2; exit 1; }
 notes="${1:-Volt for Android update.}"
 
 if [[ -n "$apk" ]]; then
 	check_release_apk_size "$apk"
-	exec "$repo/mobile/android/publish.sh" "$apk" "$notes"
+	check_release_apk_size "$universal"
+	exec "$repo/mobile/android/publish.sh" "$apk" "$notes" "$universal"
 fi
 
 cd "$repo"
@@ -33,13 +43,18 @@ cd "$repo"
 release_dir=$(mktemp -d "${TMPDIR:-/tmp}/volt-apk-deploy.XXXXXX")
 source_dir="$release_dir/source"
 shared_apk="$repo/mobile/android/build/volt-release.apk"
+shared_universal="$repo/mobile/android/build/volt-release-universal.apk"
 staged_apk=
+staged_universal=
 cleanup() {
 	if [[ -f "$source_dir/.git" ]]; then
 		git worktree remove --force "$source_dir"
 	fi
 	if [[ -n "$staged_apk" ]]; then
 		rm -f "$staged_apk"
+	fi
+	if [[ -n "$staged_universal" ]]; then
+		rm -f "$staged_universal"
 	fi
 	rm -rf "$release_dir"
 }
@@ -63,12 +78,18 @@ if (( code <= latest )); then
 	mv "$release_dir/AndroidManifest.xml" "$manifest"
 fi
 
-(cd "$source_dir" && unset VOLT_DEV VOLT_ARCHS && mobile/android/build.sh release)
+(cd "$source_dir" && unset VOLT_DEV VOLT_ARCHS && mobile/android/build.sh release && mobile/android/build.sh release-universal)
 apk="$source_dir/mobile/android/build/volt-release.apk"
+universal="$source_dir/mobile/android/build/volt-release-universal.apk"
 check_release_apk_size "$apk"
+check_release_apk_size "$universal"
 mkdir -p "$(dirname -- "$shared_apk")"
 staged_apk=$(mktemp "$shared_apk.XXXXXX")
+staged_universal=$(mktemp "$shared_universal.XXXXXX")
 cp -p "$apk" "$staged_apk"
+cp -p "$universal" "$staged_universal"
 mv -f "$staged_apk" "$shared_apk"
+mv -f "$staged_universal" "$shared_universal"
 echo "Updated $shared_apk"
-"$source_dir/mobile/android/publish.sh" "$apk" "$notes"
+echo "Updated $shared_universal"
+"$source_dir/mobile/android/publish.sh" "$apk" "$notes" "$universal"

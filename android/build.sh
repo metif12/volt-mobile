@@ -2,7 +2,8 @@
 # Builds the Volt Android APK from the shared ui2 app in mobile/app.
 #
 #   ./build.sh            debug APK (arm64-v8a + x86_64)  -> build/volt.apk
-#   ./build.sh release    optimized APK, all ABIs           -> build/volt-release.apk
+#   ./build.sh release    optimized ARM APK                -> build/volt-release.apk
+#   ./build.sh release-universal  optimized ARM + x86_64    -> build/volt-release-universal.apk
 #   ./build.sh run        debug APK, installed and launched on a device
 #
 # VOLT_DEV=1 talks to http://localhost:8077 (use `adb reverse tcp:8077
@@ -70,16 +71,21 @@ vab_command=("$vab")
 extra=()
 case "$mode" in
 	debug | run) ;;
-	release)
+	release | release-universal)
 		command -v cwebp >/dev/null || { echo 'Install cwebp from libwebp to build Android releases' >&2; exit 1; }
-		archs="${VOLT_ARCHS:-arm64-v8a,armeabi-v7a,x86_64}"
+		archs=arm64-v8a,armeabi-v7a
 		output="$out_dir/volt-release.apk"
+		if [[ "$mode" == release-universal ]]; then
+			archs+=,x86_64
+			output="$out_dir/volt-release-universal.apk"
+		fi
+		archs="${VOLT_ARCHS:-$archs}"
 		# vab consumes -prod to select native optimization; V needs it as well.
 		# vab has no linker flag option and its cache does not track Clang's environment.
 		extra+=(-prod --nocache)
 		;;
 	*)
-		echo "usage: $0 [debug|release|run]" >&2
+		echo "usage: $0 [debug|release|release-universal|run]" >&2
 		exit 1
 		;;
 esac
@@ -88,7 +94,7 @@ mkdir -p "$out_dir"
 package_inputs=$(mktemp -d "$out_dir/package-inputs.XXXXXX")
 link_inputs=
 trap 'rm -rf "$package_inputs" ${link_inputs:+"$link_inputs"}' EXIT
-if [ "$mode" = release ]; then
+if [[ "$mode" == release* ]]; then
 	release_sdk="$package_inputs/sdk"
 	bash "$script_dir/release-sdk.sh" "${ANDROID_SDK_ROOT:?Set ANDROID_SDK_ROOT to your Android SDK}" "$release_sdk"
 	# Clang splits these edits on spaces, so stage the map at a space-free path.
@@ -111,7 +117,7 @@ mkdir -p "$java_overrides/res/raw" "$video_assets" "$emote_assets/emotes"
 for emote in "$script_dir"/../../static/img/emotes/*.webp; do
 	asset="$emote_assets/emotes/${emote##*/}"
 	# Standalone emotes render at up to 100 dp. Keep about 3x that resolution.
-	if [[ "$mode" = release ]] && cwebp -quiet -q 85 -resize 320 0 "$emote" -o "$asset" &&
+	if [[ "$mode" == release* ]] && cwebp -quiet -q 85 -resize 320 0 "$emote" -o "$asset" &&
 		[[ $(wc -c < "$asset") -lt $(wc -c < "$emote") ]]; then
 		continue
 	fi
@@ -139,7 +145,7 @@ sed '/^#/d' "$app_dir/isrg_roots.pem" > "$java_overrides/res/raw/volt_isrg_root.
 	-o "$staged_apk" \
 	"$app_dir"
 
-if [ "$mode" = release ]; then
+if [[ "$mode" == release* ]]; then
 	check_release_apk_size "$staged_apk"
 fi
 mv -f "$staged_apk" "$output"

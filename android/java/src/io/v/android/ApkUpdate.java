@@ -299,7 +299,7 @@ final class ApkUpdate {
 		File file = File.createTempFile("volt-" + version + "-", ".apk", directory);
 		boolean valid = false;
 		try {
-			HttpsURLConnection connection = openRelease("/apk");
+			HttpsURLConnection connection = openRelease(downloadPath(Build.SUPPORTED_ABIS));
 			try (InputStream in = connection.getInputStream(); FileOutputStream out = new FileOutputStream(file)) {
 				long length = connection.getContentLengthLong();
 				if (length > MAX_APK_BYTES) throw new IOException("APK is too large");
@@ -330,6 +330,12 @@ final class ApkUpdate {
 		} finally {
 			if (!valid) file.delete();
 		}
+	}
+
+	private static String downloadPath(String[] abis) {
+		String preferred = abis.length == 0 ? "" : abis[0];
+		return "arm64-v8a".equals(preferred) || "armeabi-v7a".equals(preferred)
+			? "/apk?abi=arm" : "/apk-universal";
 	}
 
 	@SuppressWarnings("deprecation")

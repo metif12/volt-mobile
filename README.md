@@ -93,7 +93,8 @@ Android transcription requires at least 3 GiB of system memory.
 
 ```sh
 mobile/android/build.sh            # build/volt.apk, arm64-v8a + x86_64
-mobile/android/build.sh release    # build/volt-release.apk, optimized, + armeabi-v7a
+mobile/android/build.sh release    # build/volt-release.apk, ARM64 and ARMv7
+mobile/android/build.sh release-universal # build/volt-release-universal.apk, also x86_64
 mobile/android/build.sh run        # install and launch on a connected device
 ```
 
@@ -109,14 +110,19 @@ may ask you to allow installs from Volt the first time.
 From the repository root, sign in to GitHub CLI and run `./deployapk.sh` for
 a public release. It builds from integrated `master`, increasing the version
 code and patch version in the build checkout if needed, and updates the shared
-APK at `mobile/android/build/volt-release.apk`. To publish an already built
-release APK, run `./deployapk.sh --apk mobile/android/build/volt-release.apk`.
+APKs at `mobile/android/build/volt-release.apk` and
+`mobile/android/build/volt-release-universal.apk`. To publish an already built
+pair, run `./deployapk.sh --apk mobile/android/build/volt-release.apk`. The
+script looks for the universal APK alongside it, or accepts its path with
+`--universal-apk FILE`.
 Either command accepts release notes as its final argument.
 
 Publishing requires the same signing certificate as the previous release. The
-script publishes the APK and version code together and verifies them through
-`https://app.volt.im/apk` and `https://app.volt.im/apk-version`, the endpoints
-used by the app when it checks for updates.
+script publishes both APKs with one version code and installs the nginx download
+routes on the deployment host when needed. It verifies the ARM download at
+`https://app.volt.im/apk`, the universal download at
+`https://app.volt.im/apk-universal`, and `https://app.volt.im/apk-version`.
+The app selects the download that matches the device's preferred architecture.
 
 Android uses the system editor, input method, scrolling and accessibility tree.
 The activity renders the visible view tree when state changes or the user
