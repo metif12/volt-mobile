@@ -133,8 +133,8 @@ fn schedule_typing_expiry(mut a App) {
 		mut a := app()
 		a.typing_timer = 0
 		current := typing_now()
-		for id, typer in a.chat_typers {
-			if typer.expires <= current {
+		for id in a.chat_typers.keys() {
+			if a.chat_typers[id].expires <= current {
 				a.chat_typers.delete(id)
 			}
 		}
