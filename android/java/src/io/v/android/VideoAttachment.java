@@ -7,6 +7,7 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Base64;
+import android.util.Log;
 import android.view.ViewGroup;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
@@ -19,13 +20,14 @@ import android.widget.VideoView;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 
-// The synthetic origin serves the encoder and its input directly from the app.
+// The synthetic origin serves the verified encoder and its input from local files.
 public final class VideoAttachment {
 	static final int INPUT_TOO_LARGE = 3;
 	static final int TOO_LONG = 4;
@@ -33,11 +35,11 @@ public final class VideoAttachment {
 	static final int OUTPUT_TOO_LARGE = 6;
 	private static final int INPUT_LIMIT = 128 * 1024 * 1024;
 	private static final String ORIGIN = "https://volt-video.invalid";
-	private static final String CODEC = "/video-codec/0.12.10/ffmpeg-core.";
+	private static final String CODEC = VideoCodec.PATH;
 	private static final String ENCODER_PAGE = "<!doctype html>"
 		+ "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; connect-src 'self'; "
 		+ "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'\">"
-		+ "<script src='/video-codec/0.12.10/ffmpeg-core.js'></script><script src='/video-encoder.js'></script>"
+		+ "<script src='" + CODEC + "js'></script><script src='/video-encoder.js'></script>"
 		+ "<script>(async () => {"
 		+ " const res = await fetch('/source');"
 		+ " if (!res.ok) throw new Error('Video is unavailable');"
@@ -55,6 +57,7 @@ public final class VideoAttachment {
 		public void run() { finish(ENCODE_FAILED, null); }
 	};
 	private File source;
+	private File wasm;
 	private WebView web;
 	private volatile boolean finished;
 
@@ -64,7 +67,7 @@ public final class VideoAttachment {
 	}
 
 	void prepare(final Uri uri) {
-		MAIN.postDelayed(timeout, 60_000);
+		MAIN.postDelayed(timeout, 180_000);
 		new Thread(new Runnable() {
 			public void run() { copySource(uri); }
 		}, "Volt video picker").start();
@@ -72,6 +75,7 @@ public final class VideoAttachment {
 
 	private void copySource(Uri uri) {
 		File file = null;
+		File codec = null;
 		int failure = 0;
 		try {
 			file = File.createTempFile("volt-video-", ".source", activity.getCacheDir());
@@ -88,11 +92,19 @@ public final class VideoAttachment {
 					}
 					out.write(buffer, 0, read);
 				}
+				if (total == 0) failure = INPUT_TOO_LARGE;
+			}
+			if (!finished && failure == 0) {
+				codec = VideoCodec.prepare(activity, new VideoCodec.Cancellation() {
+					@Override public boolean cancelled() { return finished; }
+				});
 			}
 		} catch (IOException | RuntimeException e) {
+			if (!finished) Log.w("VoltVideo", "Could not prepare video encoder input", e);
 			failure = ENCODE_FAILED;
 		}
 		final File prepared = file;
+		final File preparedCodec = codec;
 		final int status = failure;
 		MAIN.post(new Runnable() {
 			public void run() {
@@ -101,6 +113,7 @@ public final class VideoAttachment {
 					return;
 				}
 				source = prepared;
+				wasm = preparedCodec;
 				if (status == 0) startEncoder();
 				else finish(status, null);
 			}
@@ -132,13 +145,13 @@ public final class VideoAttachment {
 									new ByteArrayInputStream(ENCODER_PAGE.getBytes(StandardCharsets.UTF_8)));
 							}
 							if ("/source".equals(path)) {
-								return response("application/octet-stream", new java.io.FileInputStream(source));
+								return response("application/octet-stream", new FileInputStream(source));
 							}
 							if ("/video-encoder.js".equals(path) || (CODEC + "js").equals(path)) {
 								return response("application/javascript", activity.getAssets().open(path.substring(1)));
 							}
 							if ((CODEC + "wasm").equals(path)) {
-								return response("application/wasm", activity.getAssets().open(path.substring(1)));
+								return response("application/wasm", new FileInputStream(wasm));
 							}
 						} catch (IOException ignored) {}
 					}

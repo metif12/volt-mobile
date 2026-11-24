@@ -50,7 +50,9 @@ ui2 must be linked into `~/.vmodules/ui2`.
   limit on the resulting file. Download a video once to keep a local copy and
   play it. In a private chat, downloading and saving the last participant’s
   copy immediately removes the server copy.
-  Android packages the same WebAssembly encoder used by the web client.
+  Android verifies and caches the web client's WebAssembly encoder on first
+  use. The first video preparation needs an internet connection for the download
+  (about 32 MB).
 - On Android, tap **Call** in a direct message to start a voice call with
   another Android or web client. Volt asks for microphone permission on the
   first call. Tap an incoming call notification to open Volt and answer.
@@ -96,6 +98,7 @@ mobile/android/build.sh run        # install and launch on a connected device
 ```
 
 The APK is signed with vab's debug key. Android 7.0 (API 24) or newer.
+Release builds enforce a 15 MB APK limit.
 
 Volt checks for updates when opened. If a newer APK is available, tap
 **Update** to download it and follow Android's prompts. Android 8 and later

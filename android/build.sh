@@ -82,6 +82,7 @@ esac
 mkdir -p "$out_dir"
 package_inputs=$(mktemp -d "$out_dir/package-inputs.XXXXXX")
 trap 'rm -rf "$package_inputs"' EXIT
+staged_apk="$package_inputs/$(basename -- "$output")"
 java_overrides="$package_inputs/java"
 video_assets="$package_inputs/video-assets"
 emote_assets="$package_inputs/emote-assets"
@@ -108,9 +109,17 @@ sed '/^#/d' "$app_dir/isrg_roots.pem" > "$java_overrides/res/raw/volt_isrg_root.
 	--archs "$archs" \
 	"${v_flags[@]}" \
 	${extra[@]+"${extra[@]}"} \
-	-o "$output" \
+	-o "$staged_apk" \
 	"$app_dir"
 
+if [ "$mode" = release ]; then
+	size=$(wc -c < "$staged_apk")
+	if (( size > 15000000 )); then
+		echo "Release APK is $((size)) bytes and exceeds the 15 MB limit (15000000 bytes)" >&2
+		exit 1
+	fi
+fi
+mv -f "$staged_apk" "$output"
 echo "Built $output"
 
 if [ "$mode" = run ]; then
