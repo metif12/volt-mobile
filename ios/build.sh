@@ -91,7 +91,26 @@ obj_dir="$build_dir/obj"
 mkdir -p "$obj_dir"
 
 echo "[1/4] V -> C" >&2
-"$vexe" "${v_flags[@]}" -o "$build_dir/main.c" "$app_src"
+# Backport TextStyle.font_family while this ui2 version's UIKit backend
+# only uses the system font. Leave the shared ui2 checkout intact.
+module_roots="$("$vexe" -e 'import os; print(os.vmodules_paths().join(":"))')"
+IFS=: read -r -a module_paths <<< "$module_roots"
+ui2_src=
+for module_path in "${module_paths[@]}"; do
+	if [ -f "$module_path/ui2/uikit/ui_ios.v" ]; then
+		ui2_src="$module_path/ui2"
+		break
+	fi
+done
+: "${ui2_src:?ui2 must be installed in a V modules directory}"
+ui2_overlay=$(mktemp -d "$build_dir/ui2-modules.XXXXXX")
+trap 'rm -rf "$ui2_overlay"' EXIT
+mkdir -p "$ui2_overlay/ui2"
+cp "$ui2_src/v.mod" "$ui2_overlay/ui2/"
+ln -s "$ui2_src/ui" "$ui2_overlay/ui2/ui"
+cp -R "$ui2_src/uikit" "$ui2_overlay/ui2/uikit"
+patch -s -d "$ui2_overlay/ui2" -p1 < "$script_dir/ui2-font-family.patch"
+VMODULES="$ui2_overlay:$module_roots" "$vexe" "${v_flags[@]}" -o "$build_dir/main.c" "$app_src"
 
 # The C files that V's iOS flags name as host-built objects, rebuilt for this
 # SDK, and mbedtls for the message encryption (V's net module, which links it

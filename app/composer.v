@@ -10,14 +10,15 @@ const composer_line_height = 22.0
 const composer_max_rows = 5
 
 struct ComposerLayout {
-	text    string
-	width   f64
-	height  f64
-	caret   int
-	focused bool
-	reveal  bool
-	exact   bool
-	rows    []ComposerRow
+	text        string
+	width       f64
+	height      f64
+	caret       int
+	focused     bool
+	reveal      bool
+	exact       bool
+	font_family string
+	rows        []ComposerRow
 }
 
 struct ComposerRow {
@@ -123,7 +124,8 @@ fn chat_composer(mut a App, placeholder string, x f64, width f64, available_heig
 	$if android {
 		value := if a.composer_seed != '' { a.composer_seed } else { volt_text('composer') }
 		previous := a.composer_layout
-		rows := if value == previous.text && width == previous.width && previous.rows.len > 0 {
+		rows := if value == previous.text && width == previous.width
+			&& text_style.font_family == previous.font_family && previous.rows.len > 0 {
 			previous.rows
 		} else {
 			composer_rows(value.runes(), math.max(1.0, width - 2 * composer_text_inset), text_style)
@@ -131,7 +133,13 @@ fn chat_composer(mut a App, placeholder string, x f64, width f64, available_heig
 		content_height := f64(rows.len) * composer_line_height + 2 * composer_text_inset
 		max_height := math.min(available_height, composer_max_rows * composer_line_height + 2 * composer_text_inset)
 		height := math.max(composer_button_h, math.min(content_height, max_height))
-		a.composer_layout = ComposerLayout{ text: value, width: width, rows: rows, height: height }
+		a.composer_layout = ComposerLayout{
+			text:        value
+			width:       width
+			rows:        rows
+			height:      height
+			font_family: text_style.font_family
+		}
 		return ui2.Element{
 			...ui2.text_area('composer', '', ui2.rect(x, composer_pad, width, height), background,
 				text_style)
@@ -156,7 +164,7 @@ $if !android {
 		exact := volt_text_measurement_exact()
 		text_width := math.max(1.0, width - composer_text_inset - composer_scroll_gutter)
 		rows := if value == previous.text && width == previous.width && exact == previous.exact
-			&& previous.rows.len > 0 {
+			&& text_style.font_family == previous.font_family && previous.rows.len > 0 {
 			previous.rows
 		} else {
 			composer_rows(value.runes(), text_width, text_style)
@@ -178,6 +186,7 @@ $if !android {
 		mut offset := math.min(volt_scroll_offset('composer'), math.max(0.0, content_height - height))
 		changed := value != previous.text || caret != previous.caret || width != previous.width
 			|| height != previous.height || focused != previous.focused || exact != previous.exact
+			|| text_style.font_family != previous.font_family
 		mut reveal := false
 		if focused && (changed || previous.reveal) {
 			visible_height := height - 2 * composer_text_inset
@@ -194,14 +203,15 @@ $if !android {
 			}
 		}
 		a.composer_layout = ComposerLayout{
-			text:    value
-			width:   width
-			height:  height
-			caret:   caret
-			focused: focused
-			reveal:  reveal
-			exact:   exact
-			rows:    rows
+			text:        value
+			width:       width
+			height:      height
+			caret:       caret
+			focused:     focused
+			reveal:      reveal
+			exact:       exact
+			font_family: text_style.font_family
+			rows:        rows
 		}
 		mut children := [
 			ui2.Element{

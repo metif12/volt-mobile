@@ -495,6 +495,9 @@ fn on_event(id string) {
 		'save_chat_appearance' {
 			save_appearance(mut a)
 		}
+		'appearance_font:system', 'appearance_font:serif', 'appearance_font:monospace' {
+			set_appearance_font(mut a, id.all_after(':'))
+		}
 		'reset_chat_color' {
 			volt_set_text(appearance_color_field, '')
 		}

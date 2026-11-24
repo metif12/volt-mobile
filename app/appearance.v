@@ -5,10 +5,13 @@ import strconv
 import ui2
 
 const appearance_color_field = 'appearance_color'
+const default_interface_font = 'system'
+const interface_font_choices = ['system', 'serif', 'monospace']
 const transparency_slider = 'bubble_transparency'
 
 struct AppearanceSettings {
 mut:
+	font         string = default_interface_font
 	saved        ChatAppearance
 	transparency int
 	busy         bool
@@ -43,6 +46,7 @@ fn update_chat_appearance(mut a App, change ?ChatAppearanceChange) {
 		post(gen, fn [result] (mut a App) {
 			a.appearance.busy = false
 			a.appearance.saved = result
+			a.appearance.font = result.preferred_font()
 			a.appearance.transparency = result.bubble_transparency
 			if a.screen == .settings {
 				volt_set_text(appearance_color_field, result.color)
@@ -62,6 +66,11 @@ fn save_appearance(mut a App) {
 	}
 	saved := a.appearance.saved
 	update := ChatAppearanceChange{
+		interface_font:      if a.appearance.font != saved.preferred_font() {
+			?string(a.appearance.font)
+		} else {
+			none
+		}
 		color:               if color != saved.color { ?string(color) } else { none }
 		bubble_transparency: if a.appearance.transparency != saved.bubble_transparency {
 			?int(a.appearance.transparency)
@@ -70,10 +79,46 @@ fn save_appearance(mut a App) {
 		}
 	}
 	volt_dismiss_keyboard()
-	if update.color != none || update.bubble_transparency != none {
+	if update.color != none || update.bubble_transparency != none || update.interface_font != none {
 		update_chat_appearance(mut a, update)
 	} else {
 		a.appearance.error = ''
+	}
+}
+
+fn (appearance &ChatAppearance) preferred_font() string {
+	return if appearance.interface_font in interface_font_choices {
+		appearance.interface_font
+	} else {
+		default_interface_font
+	}
+}
+
+fn set_appearance_font(mut a App, font string) {
+	if a.screen == .settings && !a.appearance.busy && font in interface_font_choices {
+		a.appearance.font = font
+	}
+}
+
+fn interface_font_family(font string, bold bool) string {
+	$if android {
+		return if font in ['serif', 'monospace'] { font } else { '' }
+	} $else $if ios {
+		return match font {
+			'serif' {
+				if bold { 'Georgia-Bold' } else { 'Georgia' }
+			}
+			'monospace' {
+				if bold { 'Menlo-Bold' } else { 'Menlo-Regular' }
+			}
+			else { '' }
+		}
+	} $else {
+		return match font {
+			'serif' { 'Georgia' }
+			'monospace' { 'Menlo' }
+			else { '' }
+		}
 	}
 }
 
@@ -145,14 +190,35 @@ fn appearance_setting(a &App, frame ui2.Rect) ui2.Element {
 			autocorrect:         false
 		},
 		secondary_button('reset_chat_color', tr('Reset'), ui2.rect(w - 66, 176, 78, 44), ready),
-		primary_button('save_chat_appearance', if ready {
-			tr('Save appearance')
-		} else {
-			tr('Working…')
-		},
-			ui2.rect(12, 230, w, 44), ready),
+		label(tr('Font'), ui2.rect(12, 230, w, 20), style(c_text, 14, true)),
 	]
-	mut h := 286.0
+	button_w := (w - 12) / 3
+	for i, font in interface_font_choices {
+		title := tr(match font {
+			'serif' { 'Serif' }
+			'monospace' { 'Monospace' }
+			else { 'System' }
+		})
+		selected := font == a.appearance.font
+		children << ui2.Element{
+			...ui2.button('appearance_font:${font}', title,
+				ui2.rect(12 + i * (button_w + 6), 254, button_w, 44),
+				box(if selected { c_outgoing } else { c_input }, 8),
+				ui2.TextStyle{
+					...centered(if selected { c_accent_text } else { c_text }, 12, selected)
+					font_family: interface_font_family(font, selected)
+				})
+			accessibility_label: if selected { '${title}, ${tr('Selected')}' } else { title }
+			enabled:             ready
+		}
+	}
+	children << primary_button('save_chat_appearance', if ready {
+		tr('Save appearance')
+	} else {
+		tr('Working…')
+	},
+		ui2.rect(12, 308, w, 44), ready)
+	mut h := 364.0
 	if a.appearance.error != '' {
 		for line in volt_wrap_text_to_width(error_text(a.appearance.error), style(c_danger, 13, false), w) {
 			children << label(line, ui2.rect(12, h - 4, w, 18), style(c_danger, 13, false))
@@ -175,7 +241,10 @@ fn appearance_preview(a &App, frame ui2.Rect) ui2.Element {
 	for i, title in [tr('Received'), tr('Sent')] {
 		children << ui2.view('', ui2.rect(10 + f64(i) * (w + 10), 13, w, 35),
 			message_bubble_style(i == 1, a.appearance.transparency, false), [
-				label(title, ui2.rect(0, 0, w, 35), centered(c_text, 13, false)),
+				ui2.label('', title, ui2.rect(0, 0, w, 35), ui2.TextStyle{
+					...centered(c_text, 13, false)
+					font_family: interface_font_family(a.appearance.font, false)
+				}),
 			])
 	}
 	return ui2.view('appearance_preview', frame, box(bg, 8), children)

@@ -30,23 +30,29 @@ const older_h = 48.0
 
 fn style(color u32, size f64, bold bool) ui2.TextStyle {
 	return ui2.TextStyle{
-		color: color
-		size:  size
-		bold:  bold
+		color:       color
+		size:        size
+		bold:        bold
+		font_family: interface_font_family(app().appearance.saved.interface_font, bold)
 	}
 }
 
 fn centered(color u32, size f64, bold bool) ui2.TextStyle {
 	return ui2.TextStyle{
-		color: color
-		size:  size
-		bold:  bold
+		...style(color, size, bold)
 		align: .center
 	}
 }
 
 fn label(text string, frame ui2.Rect, st ui2.TextStyle) ui2.Element {
-	return ui2.label('', text, frame, st)
+	return ui2.label('', text, frame, ui2.TextStyle{
+		...st
+		font_family: if st.font_family != '' {
+			st.font_family
+		} else {
+			interface_font_family(app().appearance.saved.interface_font, st.bold)
+		}
+	})
 }
 
 fn box(bg u32, radius f64) ui2.BoxStyle {
@@ -607,10 +613,11 @@ struct MsgRow {
 
 struct TranscriptLayout {
 mut:
-	width         f64
-	exact         bool
-	messages_left bool
-	rows          []MsgRow
+	width          f64
+	exact          bool
+	messages_left  bool
+	interface_font string
+	rows           []MsgRow
 }
 
 const msg_margin = 12.0
@@ -649,11 +656,14 @@ fn (mut layout TranscriptLayout) invalidate_from(index int) {
 
 fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left bool, chat ChatItem, emotes map[string]bool) f64 {
 	exact := volt_text_measurement_exact()
-	if width != layout.width || exact != layout.exact || messages_left != layout.messages_left {
+	font := app().appearance.saved.interface_font
+	if width != layout.width || exact != layout.exact || messages_left != layout.messages_left
+		|| font != layout.interface_font {
 		layout.rows.clear()
 		layout.width = width
 		layout.exact = exact
 		layout.messages_left = messages_left
+		layout.interface_font = font
 	}
 	mut y := if layout.rows.len == 0 { 10.0 } else { layout.rows.last().end }
 	for i in layout.rows.len .. msgs.len {
