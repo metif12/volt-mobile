@@ -120,22 +120,14 @@ fn icon_button(id string, name string, icon string, fallback string, frame ui2.R
 	}
 }
 
-fn last_active_label(unix int) string {
+fn chat_list_age(unix i64) string {
 	if unix <= 0 {
 		return ''
 	}
-	diff := int(time.now().unix()) - unix
-	if diff < 60 {
-		return tr('active just now')
+	if time.now().unix() - unix < 60 {
+		return 'now'
 	}
-	elapsed := if diff < 3600 {
-		tr('{count}m').replace('{count}', (diff / 60).str())
-	} else if diff < 86400 {
-		tr('{count}h').replace('{count}', (diff / 3600).str())
-	} else {
-		tr('{count}d').replace('{count}', (diff / 86400).str())
-	}
-	return tr('active {time} ago').replace('{time}', elapsed)
+	return time.unix(unix).relative_short().trim_string_right(' ago')
 }
 
 fn clock_time(unix i64) string {
@@ -323,9 +315,10 @@ fn badge(count int, right f64, y f64) ui2.Element {
 	])
 }
 
-fn list_row(id string, y f64, width f64, title string, subtitle string, subtitle_color u32, unread int, square bool, online bool, photo string) ui2.Element {
+fn list_row(id string, y f64, width f64, title string, subtitle string, subtitle_color u32, unread int, square bool, online bool, photo string, age string) ui2.Element {
 	title_x := 52.0
-	title_w := width - title_x - if unread > 0 { 44.0 } else { 12.0 }
+	age_w := if age == '' { 0.0 } else { 42.0 }
+	title_w := width - title_x - age_w - if unread > 0 { 44.0 } else { 12.0 }
 	title_y := if subtitle == '' { 0.0 } else { 6.0 }
 	title_h := if subtitle == '' { row_h } else { 24.0 }
 	mut children := [
@@ -349,7 +342,15 @@ fn list_row(id string, y f64, width f64, title string, subtitle string, subtitle
 			if unread > 0 { c_outgoing } else { c_panel }), [])
 	}
 	if unread > 0 {
-		children << badge(unread, width - 10, (row_h - 18) / 2)
+		children << badge(unread, width - 10 - age_w, (row_h - 18) / 2)
+	}
+	if age != '' {
+		children << label(age, ui2.rect(width - 10 - age_w, 0, age_w, row_h), ui2.TextStyle{
+			color:  c_dim
+			size:   12
+			align:  .right
+			valign: .middle
+		})
 	}
 	return ui2.Element{
 		...ui2.button_view(id, ui2.rect(pad / 2, y, width, row_h), box(if unread > 0 {
@@ -357,7 +358,8 @@ fn list_row(id string, y f64, width f64, title string, subtitle string, subtitle
 		} else {
 			c_panel
 		}, 9), children)
-		accessibility_label: if unread > 0 { '${title}, ${unread} unread' } else { title }
+		accessibility_label: (if unread > 0 { '${title}, ${unread} unread' } else { title }) +
+			if age != '' { ', ${age}' } else { '' }
 	}
 }
 
@@ -366,6 +368,15 @@ fn empty_note(text string, y f64, width f64) ui2.Element {
 }
 
 fn home_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
+	if a.chat_list_timer == 0 && (a.dms.len > 0 || a.channels.len > 0) {
+		a.chat_list_timer = volt_after(30, fn () {
+			mut a := app()
+			a.chat_list_timer = 0
+			if a.screen == .home {
+				volt_refresh()
+			}
+		})
+	}
 	mut out := []ui2.Element{}
 	sharing := a.incoming_share.payload != ''
 	out << page_header(b.width, top, if sharing { tr('Choose a chat') } else { 'Volt' }, '', false,
@@ -425,13 +436,14 @@ fn home_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 			} else if chat.is_partner_online {
 				tr('online')
 			} else {
-				last_active_label(chat.last_msg_time)
+				''
 			}
 			rows << list_row('chat:${chat.id}', row_y + row_h * i, row_w, chat.display_name(), subtitle, if chat.is_partner_online {
 				c_online
 			} else {
 				c_dim
-			}, chat.nr_unread, false, chat.is_partner_online, avatar_path(mut a, chat.avatar_user_id))
+			}, chat.nr_unread, false, chat.is_partner_online, avatar_path(mut a, chat.avatar_user_id),
+				chat_list_age(chat.last_message_time))
 		}
 		if a.dms.len == 0 {
 			rows << empty_note(if a.busy { tr('Loading…') } else { tr('No conversations yet') }, 32,
@@ -446,7 +458,7 @@ fn home_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 				tr('Server')
 			}
 			rows << list_row('server:${server.id}', row_y + row_h * i, row_w, server.name, subtitle, c_dim,
-				server.nr_unread, true, false, '')
+				server.nr_unread, true, false, '', '')
 		}
 		if a.servers.len == 0 {
 			rows << empty_note(if a.busy {
@@ -464,7 +476,7 @@ fn home_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		for i in first_row .. end {
 			chat := a.channels[i]
 			rows << list_row('channel:${chat.id}', row_y + row_h * i, row_w, chat.name, '', c_dim,
-				chat.nr_unread, true, false, '')
+				chat.nr_unread, true, false, '', chat_list_age(chat.last_message_time))
 		}
 		if a.channels.len == 0 {
 			rows << empty_note(tr('Loading channels…'), row_y + 24, b.width)

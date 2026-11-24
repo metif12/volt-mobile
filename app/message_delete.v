@@ -76,6 +76,7 @@ fn confirm_message_delete(mut a App) {
 			if a.reply_scope == scope && a.message_delete.message.id == deleted.id {
 				a.message_delete = MessageDelete{}
 			}
+			refresh_deleted_chat_list_time(mut a, deleted)
 			apply_message_change(mut a, deleted)
 		})
 	}()
@@ -84,6 +85,7 @@ fn confirm_message_delete(mut a App) {
 // Socket tombstones have no body. Retrieve it through the admin-only history
 // lookup, only for the open conversation.
 fn receive_message_change(mut a App, msg MsgItem) {
+	refresh_deleted_chat_list_time(mut a, msg)
 	if !a.is_admin || !msg.is_deleted {
 		apply_message_change(mut a, msg)
 		return

@@ -30,6 +30,8 @@ struct ChatItem {
 	name              string
 	nr_unread         int
 	last_msg_time     int
+	last_msg_id       int
+	last_message_time i64
 	is_partner_online bool
 	bridged           bool
 	is_dm             bool
@@ -70,6 +72,8 @@ fn chat_item(c ApiChat, private bool) ChatItem {
 		name:              c.name
 		nr_unread:         c.nr_unread
 		last_msg_time:     c.last_msg_time
+		last_msg_id:       c.last_msg_id
+		last_message_time: c.last_message_time
 		is_partner_online: c.is_partner_online
 		bridged:           c.discord_bridge_id != '' || c.tg_bridge_id != ''
 		is_dm:             c.user1_id != 0 || c.user2_id != 0
@@ -270,6 +274,7 @@ mut:
 	typing_outgoing TypingUpdate
 	typing_updates  chan TypingUpdate = chan TypingUpdate{cap: 8}
 	typing_timer    ui2.TimerId
+	chat_list_timer ui2.TimerId
 	chat_typers     map[int]ChatTyper
 	avatars         map[int]AvatarState
 	avatar_queue    []AvatarJob
@@ -1177,6 +1182,7 @@ fn start_socket(mut a App) {
 		}
 		if ev := parse_thread_clear(frame) {
 			post(gen, fn [ev] (mut a App) {
+				clear_chat_list_time(mut a.dms, ev.conversation)
 				apply_thread_clear(mut a, ev.conversation)
 			})
 			return
@@ -1227,6 +1233,7 @@ fn add_live_message(mut a App, msg MsgItem) {
 			|| a.scroll_builds > 0 || (a.transcript_layout.rows.len > 0
 			&& volt_scroll_offset('transcript_${a.chat.id}_${a.transcript_gen}') + a.media.viewport_h <
 				a.transcript_layout.rows.last().end + if a.has_more { older_h } else { 0.0 }))
+		update_chat_list_message(mut a, msg, false)
 		if !insert_live_message(mut a, msg, own) {
 			return
 		}
@@ -1239,35 +1246,89 @@ fn add_live_message(mut a App, msg MsgItem) {
 		}
 		return
 	}
-	if msg.thread_id > 0 { return }
-	now := int(time.now().unix())
-	mut known := false
-	for i, c in a.dms {
-		if c.id == msg.chat_id {
-			known = true
-			a.dms[i] = ChatItem{
-				...c
-				nr_unread:     c.nr_unread + if msg.user_id == a.user_id { 0 } else { 1 }
-				last_msg_time: now
-			}
-		}
-	}
-	for i, c in a.channels {
-		if c.id == msg.chat_id {
-			known = true
-			a.channels[i] = ChatItem{
-				...c
-				nr_unread:     c.nr_unread + if msg.user_id == a.user_id { 0 } else { 1 }
-				last_msg_time: now
-			}
-		}
-	}
-	if known {
-		a.dms.sort(a.last_msg_time > b.last_msg_time)
-	} else if a.screen == .home {
+	if msg.thread_id == 0 && !update_chat_list_message(mut a, msg, !own) && a.screen == .home {
 		// A conversation we have not listed yet, such as a new DM.
 		load_home(mut a)
 	}
+}
+
+fn update_chat_list_message(mut a App, msg MsgItem, unread bool) bool {
+	if msg.thread_id > 0 || msg.is_deleted {
+		return false
+	}
+	if update_list_row_message(mut a.dms, msg, unread) {
+		a.dms.sort(a.last_msg_time > b.last_msg_time)
+		return true
+	}
+	return update_list_row_message(mut a.channels, msg, unread)
+}
+
+fn update_list_row_message(mut chats []ChatItem, msg MsgItem, unread bool) bool {
+	for i, chat in chats {
+		if chat.id != msg.chat_id {
+			continue
+		}
+		if msg.id > chat.last_msg_id {
+			chats[i] = ChatItem{
+				...chat
+				nr_unread:         chat.nr_unread + if unread { 1 } else { 0 }
+				last_msg_time:     int(msg.time)
+				last_msg_id:       msg.id
+				last_message_time: msg.time
+			}
+		} else if unread && msg.id < chat.last_msg_id {
+			chats[i] = ChatItem{ ...chat, nr_unread: chat.nr_unread + 1 }
+		}
+		return true
+	}
+	return false
+}
+
+fn clear_chat_list_time(mut chats []ChatItem, boundary ApiThreadClearBoundary) {
+	for i, chat in chats {
+		if chat.id == boundary.chat_id && chat.last_msg_id <= boundary.cleared_id {
+			chats[i] = ChatItem{ ...chat, last_msg_id: boundary.cleared_id, last_message_time: 0 }
+			return
+		}
+	}
+}
+
+const chat_list_time_pending = i64(-1)
+
+fn refresh_deleted_chat_list_time(mut a App, msg MsgItem) {
+	if msg.thread_id > 0 || !msg.is_deleted {
+		return
+	}
+	chat_id, deleted_id := msg.chat_id, msg.id
+	pending := ApiMsg{ id: deleted_id, time: chat_list_time_pending }
+	dm := replace_list_message_after_delete(mut a.dms, chat_id, deleted_id, false, pending)
+	if !dm && !replace_list_message_after_delete(mut a.channels, chat_id, deleted_id, false, pending) {
+		return
+	}
+	gen := a.session_gen
+	api := a.api
+	spawn fn [gen, api, chat_id, deleted_id, dm] () {
+		page := api.messages(chat_id, deleted_id, false) or { return }
+		latest := if page.len > 0 { page.last() } else { ApiMsg{ id: deleted_id } }
+		post(gen, fn [latest, chat_id, deleted_id, dm] (mut a App) {
+			if dm {
+				replace_list_message_after_delete(mut a.dms, chat_id, deleted_id, true, latest)
+			} else {
+				replace_list_message_after_delete(mut a.channels, chat_id, deleted_id, true, latest)
+			}
+		})
+	}()
+}
+
+fn replace_list_message_after_delete(mut chats []ChatItem, chat_id int, deleted_id int, pending bool, latest ApiMsg) bool {
+	for i, chat in chats {
+		if chat.id == chat_id && chat.last_msg_id == deleted_id
+			&& (if pending { chat.last_message_time == chat_list_time_pending } else { chat.last_message_time > 0 }) {
+			chats[i] = ChatItem{ ...chat, last_msg_id: latest.id, last_message_time: latest.time }
+			return true
+		}
+	}
+	return false
 }
 
 // Confirmed messages are ordered by id, followed by the local outbox.

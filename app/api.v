@@ -78,6 +78,8 @@ struct ApiChat {
 	contact_display_name string
 	nr_unread         int
 	last_msg_time     int
+	last_msg_id       int
+	last_message_time i64
 	is_partner_online bool
 	discord_bridge_id string
 	tg_bridge_id      string
