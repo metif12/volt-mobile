@@ -149,6 +149,7 @@ struct ApiRead {
 struct ApiReadEvent {
 	event      string
 	chat_id    int
+	thread_id  int
 	user_id    int
 	message_id int
 }
@@ -317,12 +318,13 @@ fn (api Api) toggle_reaction(chat_id int, message_id int, emoji string) !ApiMsg 
 		}))
 }
 
-fn (api Api) reads(chat_id int) ![]ApiRead {
-	return api.get[[]ApiRead]('/chats/${chat_id}/reads')
+fn (api Api) reads(chat ChatItem) ![]ApiRead {
+	return api.get[[]ApiRead]('/chats/${chat.id}/reads?thread_id=${chat.thread_id}')
 }
 
-fn (api Api) mark_read(chat_id int, message_id int) ! {
-	api.request('POST', '/chats/${chat_id}/read', '{"message_id":${message_id}}')!
+fn (api Api) mark_read(chat ChatItem, message_id int) ! {
+	api.request('POST', '/chats/${chat.id}/read',
+		'{"message_id":${message_id},"thread_id":${chat.thread_id}}')!
 }
 
 fn (api Api) chat_encryption(chat_id int) !ChatEncryptionInfo {
@@ -428,11 +430,12 @@ fn (api Api) file_seen(chat_id int, file_id int) !bool {
 
 // parse_read_event picks `read` events out of the socket's frames.
 fn parse_read_event(frame string) ?ApiReadEvent {
-	if !frame.starts_with('{') || !frame.contains('"event":"read"') {
+	if !frame.starts_with('{') || (!frame.contains('"event":"read"') && !frame.contains('"event":"thread_read"')) {
 		return none
 	}
 	ev := json2.decode[ApiReadEvent](frame) or { return none }
-	if ev.event != 'read' || ev.chat_id <= 0 || ev.message_id <= 0 {
+	if ev.event !in ['read', 'thread_read'] || (ev.event == 'thread_read') != (ev.thread_id > 0)
+		|| ev.chat_id <= 0 || ev.message_id <= 0 {
 		return none
 	}
 	return ev

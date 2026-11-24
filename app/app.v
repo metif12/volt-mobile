@@ -960,7 +960,7 @@ fn resend(mut a App, client_id string) {
 // Community channels have no fixed audience, and a read event there would go
 // to every member.
 fn send_read_receipt(mut a App) {
-	if a.screen != .chat || !a.chat.private || a.chat.thread_id > 0 {
+	if a.screen != .chat || !a.chat.private {
 		return
 	}
 	last := a.latest_incoming
@@ -970,16 +970,17 @@ fn send_read_receipt(mut a App) {
 	a.my_read_id = last
 	api := a.api
 	gen := a.session_gen
-	chat_id := a.chat.id
-	spawn fn [api, gen, chat_id, last] () {
-		api.mark_read(chat_id, last) or {
+	chat := a.chat
+	scope := a.reply_scope
+	spawn fn [api, gen, chat, scope, last] () {
+		api.mark_read(chat, last) or {
 			eprintln('read receipt: ${err}')
 			if err.code() >= 400 && err.code() < 500 && err.code() != 429 {
 				return
 			}
 			time.sleep(2 * time.second)
-			post(gen, fn [chat_id, last] (mut a App) {
-				if a.chat.id == chat_id && a.my_read_id == last {
+			post(gen, fn [scope, last] (mut a App) {
+				if a.reply_scope == scope && a.my_read_id == last {
 					a.my_read_id = 0
 				}
 			})
@@ -988,17 +989,18 @@ fn send_read_receipt(mut a App) {
 }
 
 fn refresh_read_receipts(mut a App) {
-	if a.screen != .chat || !a.chat.private || a.chat.thread_id > 0 {
+	if a.screen != .chat || !a.chat.private {
 		return
 	}
 	gen := a.session_gen
-	chat_id := a.chat.id
+	chat := a.chat
+	scope := a.reply_scope
 	c := a.crypto()
-	spawn fn [gen, chat_id, c] () {
+	spawn fn [gen, chat, scope, c] () {
 		mut cr := c
-		read_up_to := cr.read_up_to(chat_id)
-		post(gen, fn [chat_id, read_up_to] (mut a App) {
-			if a.chat.id == chat_id && read_up_to > a.read_up_to {
+		read_up_to := cr.read_up_to(chat)
+		post(gen, fn [scope, read_up_to] (mut a App) {
+			if a.reply_scope == scope && read_up_to > a.read_up_to {
 				a.read_up_to = read_up_to
 			}
 		})
@@ -1006,7 +1008,8 @@ fn refresh_read_receipts(mut a App) {
 }
 
 fn apply_read_event(mut a App, ev ApiReadEvent) {
-	if ev.chat_id == a.chat.id && a.chat.thread_id == 0 && ev.user_id != a.user_id && ev.message_id > a.read_up_to {
+	if ev.chat_id == a.chat.id && ev.thread_id == a.chat.thread_id && ev.user_id != a.user_id
+		&& ev.message_id > a.read_up_to {
 		a.read_up_to = ev.message_id
 	}
 }
@@ -1282,8 +1285,8 @@ fn (mut c Crypto) decrypt_item(m ApiMsg, mut tried map[string]bool) MsgItem {
 }
 
 // read_up_to is the highest message id another member has read in a chat.
-fn (mut c Crypto) read_up_to(chat_id int) int {
-	reads := c.api.reads(chat_id) or { return 0 }
+fn (mut c Crypto) read_up_to(chat ChatItem) int {
+	reads := c.api.reads(chat) or { return 0 }
 	mut max := 0
 	for r in reads {
 		if r.user_id != c.user_id && r.message_id > max {
