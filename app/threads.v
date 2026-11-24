@@ -46,6 +46,9 @@ fn update_thread_root(mut a App, root MsgItem) {
 }
 
 fn thread_can_send(a &App) bool {
+	if a.chat.read_only {
+		return false
+	}
 	return a.chat.thread_id == 0 || (a.thread_root.id > 0 && !a.thread_root.is_deleted)
 }
 

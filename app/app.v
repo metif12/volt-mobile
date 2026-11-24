@@ -25,6 +25,7 @@ struct ChatItem {
 	id                int
 	thread_id         int
 	server_id         int
+	read_only         bool
 	name              string
 	nr_unread         int
 	last_msg_time     int
@@ -63,6 +64,7 @@ fn chat_item(c ApiChat, private bool) ChatItem {
 	return ChatItem{
 		id:                c.id
 		server_id:         c.server_id
+		read_only:         c.read_only
 		name:              c.name
 		nr_unread:         c.nr_unread
 		last_msg_time:     c.last_msg_time
@@ -70,9 +72,9 @@ fn chat_item(c ApiChat, private bool) ChatItem {
 		bridged:           c.discord_bridge_id != '' || c.tg_bridge_id != ''
 		is_dm:             c.user1_id != 0 || c.user2_id != 0
 		is_saved:          is_saved
-		can_pin:           private
+		can_pin:           private && !c.read_only
 		can_call:          c.user1_id > 0 && c.user2_id > 0 && c.user1_id != c.user2_id
-		private:           private
+		private:           private && !c.read_only
 		contact_user_id:   c.contact_user_id
 		avatar_user_id:    avatar_user_id
 		contact_nickname:  c.contact_nickname

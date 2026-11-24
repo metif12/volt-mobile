@@ -380,7 +380,7 @@ fn home_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	tabs_y := top + header_h
 	half := (b.width - 2 * pad - 4) / 2
 	out << ui2.view('tabs', ui2.rect(0, tabs_y, b.width, tabs_h), box(c_panel, 0), [
-		ui2.button('tab:direct', tr('Direct messages'), ui2.rect(pad, 6, half, 40), box(if a.tab == .direct {
+		ui2.button('tab:direct', if a.dms.any(it.read_only) { tr('Chats') } else { tr('Direct messages') }, ui2.rect(pad, 6, half, 40), box(if a.tab == .direct {
 			c_outgoing
 		} else {
 			c_panel
@@ -420,7 +420,9 @@ fn home_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	if a.tab == .direct {
 		for i in first_row .. end {
 			chat := a.dms[i]
-			subtitle := if chat.is_partner_online {
+			subtitle := if chat.read_only {
+				tr('Read-only channel')
+			} else if chat.is_partner_online {
 				tr('online')
 			} else {
 				last_active_label(chat.last_msg_time)
@@ -1027,6 +1029,8 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	title := if in_thread { tr('Thread') } else { chat_name }
 	subtitle := if in_thread {
 		''
+	} else if a.chat.read_only {
+		tr('Read-only channel')
 	} else if a.chat.bridged {
 		tr('Bridged chat')
 	} else if a.chat.is_dm {
@@ -1040,7 +1044,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	panel_bg := chat_panel_color(a.appearance.saved.color)
 	out << ui2.Element{
 		...page_header(b.width, top, title, subtitle, true, !in_thread, can_call,
-			!in_thread && a.chat.contact_user_id > 0, !in_thread)
+			!in_thread && a.chat.contact_user_id > 0, !in_thread && !a.chat.read_only)
 		box: box(panel_bg, 0)
 	}
 	bottom := a.bottom_inset
