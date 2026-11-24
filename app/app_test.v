@@ -349,11 +349,26 @@ fn test_contact_nickname_in_message_author_and_reply() {
 		contact_user_id: 17
 		contact_nickname: 'Colleague'
 	}
-	peer := MsgItem{ id: 2, user_id: 17, user: 'alice', text: 'hello' }
+	peer := msg_item(ApiMsg{ id: 2, user_id: 17, user: 'alice', author_display_name: 'Alice A.' }, 'hello')
 	assert chat.message_name(peer) == 'Colleague'
 	author, _ := reply_preview(chat, peer)
 	assert author == 'Colleague'
 	assert search_matches_message(chat, peer, 'colleague')
 	assert chat.message_name(MsgItem{ user_id: 18, user: 'alice' }) == 'alice'
-	assert ChatItem{}.message_name(peer) == 'alice'
+	assert ChatItem{}.message_name(peer) == 'Alice A.'
+	assert ChatItem{}.message_name(MsgItem{ user: 'tg Alice' }) == 'Alice'
+}
+
+fn test_account_display_name_fallback() {
+	mut a := App{ username: 'alice' }
+	assert a.visible_name() == 'alice'
+	a.display_name.value = 'Alice A.'
+	assert a.visible_name() == 'Alice A.'
+	a.display_name.value = ''
+	assert a.visible_name() == 'alice'
+
+	peer := ApiChat{ name: 'alice', contact_user_id: 17, contact_display_name: 'Alice A.' }
+	assert chat_item(peer, true).display_name() == 'Alice A.'
+	assert chat_item(ApiChat{ ...peer, contact_nickname: 'Colleague' }, true).display_name() == 'Colleague'
+	assert chat_item(ApiChat{ ...peer, contact_display_name: '' }, true).display_name() == 'alice'
 }

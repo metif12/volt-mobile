@@ -37,6 +37,7 @@ struct ChatItem {
 	// every member has a copy. Community channels have no fixed audience.
 	private         bool
 	contact_user_id int
+	contact_display_name string
 	avatar_user_id  int
 mut:
 	contact_nickname string
@@ -45,6 +46,9 @@ mut:
 fn (chat ChatItem) display_name() string {
 	if chat.contact_nickname != '' {
 		return chat.contact_nickname
+	}
+	if chat.contact_display_name != '' {
+		return chat.contact_display_name
 	}
 	if chat.is_saved && chat.name == 'Saved Messages' {
 		return tr('Saved Messages')
@@ -70,6 +74,7 @@ fn chat_item(c ApiChat, private bool) ChatItem {
 		contact_user_id:   c.contact_user_id
 		avatar_user_id:    avatar_user_id
 		contact_nickname:  c.contact_nickname
+		contact_display_name: c.contact_display_name
 	}
 }
 
@@ -110,6 +115,7 @@ struct MsgItem {
 	decrypt_failed bool
 	reactions      []ApiReaction
 
+	author_display_name  string
 	author_is_premium    bool
 	author_premium_emoji string
 }
@@ -192,6 +198,7 @@ mut:
 	// Session
 	api         Api
 	username    string
+	display_name DisplayNameSettings
 	user_id     int
 	private_key RsaKey
 	wrap_key    []u8
@@ -522,6 +529,7 @@ fn enter_home(mut a App) {
 		a.screen = .home
 	}
 	load_home(mut a)
+	update_display_name(mut a, none)
 	update_message_alignment(mut a, none)
 	update_chat_appearance(mut a, none)
 	load_wallpaper(mut a)
@@ -584,6 +592,7 @@ fn logout(mut a App, reason string) {
 	a.private_key = RsaKey{}
 	a.wrap_key = []
 	a.username = ''
+	a.display_name = DisplayNameSettings{}
 	a.user_id = 0
 	a.mobile_messages_left = false
 	a.alignment_busy = false
@@ -886,6 +895,7 @@ fn send_current(mut a App) {
 	a.status = ''
 	item := MsgItem{
 		user:        a.username
+		author_display_name: a.display_name.value
 		user_id:     a.user_id
 		time:        time.now().unix()
 		chat_id:     a.chat.id
@@ -1347,6 +1357,7 @@ fn msg_item(m ApiMsg, text string) MsgItem {
 		is_deleted:  m.is_deleted
 		reactions:   m.reactions
 
+		author_display_name:  m.author_display_name
 		author_is_premium:    m.author_is_premium
 		author_premium_emoji: m.author_premium_emoji
 	}

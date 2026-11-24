@@ -29,8 +29,13 @@ struct AuthResponse {
 }
 
 struct MeResponse {
-	name string
-	id   string
+	name         string
+	id           string
+	display_name string
+}
+
+struct DisplayNameResponse {
+	display_name string
 }
 
 struct MobileMessageAlignment {
@@ -67,6 +72,7 @@ struct ApiChat {
 	name              string
 	contact_user_id   int
 	contact_nickname  string
+	contact_display_name string
 	nr_unread         int
 	last_msg_time     int
 	is_partner_online bool
@@ -100,6 +106,7 @@ struct ApiMsg {
 	is_deleted  bool
 	reactions   []ApiReaction
 
+	author_display_name  string
 	author_is_premium    bool
 	author_premium_emoji string
 }
@@ -223,6 +230,17 @@ fn login_request(username string, password string) !string {
 
 fn (api Api) me() !MeResponse {
 	return api.get[MeResponse]('/me')
+}
+
+fn (api Api) display_name(change ?string) !string {
+	if name := change {
+		response := api.post[DisplayNameResponse]('/me/display-name', json2.encode(DisplayNameResponse{
+			display_name: name
+		}))!
+		return response.display_name
+	}
+	me := api.me()!
+	return me.display_name
 }
 
 fn (api Api) message_alignment() !MobileMessageAlignment {

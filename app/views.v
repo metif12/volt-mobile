@@ -478,8 +478,8 @@ fn home_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	profile_y := list_y + list_h + status_h
 	mut profile := [
 		ui2.view('', ui2.rect(0, 0, b.width, 1), box(c_line, 0), []),
-		avatar(a.username, pad, 14, 34, false, avatar_path(mut a, a.user_id)),
-		label(a.username, ui2.rect(60, 0, b.width - 128, profile_h), style(c_text, 14, true)),
+		avatar(a.visible_name(), pad, 14, 34, false, avatar_path(mut a, a.user_id)),
+		label(a.visible_name(), ui2.rect(60, 0, b.width - 128, profile_h), style(c_text, 14, true)),
 	]
 	if !sharing {
 		profile << icon_button('settings', tr('Settings'), 'settings', '⚙', ui2.rect(b.width - 56, 9,
@@ -859,7 +859,7 @@ fn (chat ChatItem) message_name(m MsgItem) string {
 	if chat.contact_user_id > 0 && chat.contact_user_id == m.user_id && chat.contact_nickname != '' {
 		return chat.contact_nickname
 	}
-	return m.user.trim_string_left('tg ')
+	return if m.author_display_name == '' { m.user.trim_string_left('tg ') } else { m.author_display_name }
 }
 
 fn message_name_width(name string) f64 {
@@ -1238,14 +1238,17 @@ fn settings_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	row_width := b.width - 2 * pad
 	content << ui2.view('settings_profile', ui2.rect(pad, 16, row_width, 72),
 		bordered_box(c_panel, 12, c_line), [
-			avatar(a.username, 14, 14, 44, false, avatar_path(mut a, a.user_id)),
-			label(a.username, ui2.rect(70, 12, row_width - 84, 24), style(c_text, 16, true)),
+			avatar(a.visible_name(), 14, 14, 44, false, avatar_path(mut a, a.user_id)),
+			label(a.visible_name(), ui2.rect(70, 12, row_width - 84, 24), style(c_text, 16, true)),
 			label(tr('Direct messages are end-to-end encrypted'), ui2.rect(70, 34, row_width - 84, 34),
 				ui2.TextStyle{ color: c_dim, size: 12, lines: 2 }),
 		])
-	language := language_setting(a, ui2.rect(pad, 104, row_width, 0))
+	name_setting := display_name_setting(a, ui2.rect(pad, 104, row_width, 0))
+	content << name_setting
+	language_y := name_setting.frame.y + name_setting.frame.height + 16
+	language := language_setting(a, ui2.rect(pad, language_y, row_width, 0))
 	content << language
-	appearance_y := 104 + language.frame.height + 20
+	appearance_y := language_y + language.frame.height + 20
 	content << label(tr('APPEARANCE'), ui2.rect(pad, appearance_y, row_width, 18), style(c_dim, 11, true))
 	mut y := appearance_y + 23
 	alignment_label := tr('Show my messages on the left')

@@ -384,9 +384,19 @@ fn on_event(id string) {
 			stop_voice_playback(mut a)
 			a.status = ''
 			a.screen = .settings
+			volt_set_text(display_name_field, a.display_name.value)
+			update_display_name(mut a, none)
 			update_message_alignment(mut a, none)
 			update_chat_appearance(mut a, none)
 			load_wallpaper(mut a)
+		}
+		'save_display_name' {
+			save_display_name(mut a)
+		}
+		'retry_display_name' {
+			if a.screen == .settings {
+				update_display_name(mut a, none)
+			}
 		}
 		'mobile_messages_left' {
 			update_message_alignment(mut a, !a.mobile_messages_left)
@@ -411,6 +421,7 @@ fn on_event(id string) {
 		'web_workspace_return' {
 			if a.screen == .home && a.private_key.is_valid() {
 				load_home(mut a)
+				update_display_name(mut a, none)
 				update_message_alignment(mut a, none)
 				update_chat_appearance(mut a, none)
 				load_wallpaper(mut a)
