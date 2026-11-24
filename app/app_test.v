@@ -204,7 +204,7 @@ fn test_layout_transcript_reserves_image_height() {
 		},
 	]
 	mut layout := TranscriptLayout{}
-	width := 280.0 + reply_action_w + reaction_action_w + 2 * bubble_pad_x
+	width := 280.0 + 2 * bubble_pad_x
 	height := layout.update(msgs, width, false, ChatItem{}, {})
 	rows := layout.rows
 	// 560 x 400 shrinks to the 280-point limit: 280 x 200.
@@ -233,9 +233,10 @@ fn test_layout_aligns_outgoing_text_and_images_until_left_alignment_is_enabled()
 	mut layout := TranscriptLayout{}
 	layout.update(msgs, width, false, ChatItem{}, {})
 	assert layout.rows.map(it.right_aligned) == [false, true, true, true]
-	assert layout.rows[0].body_w < width - reply_action_w - reaction_action_w
-	assert layout.rows[1].body_w <= width - reply_action_w - reaction_action_w
-	assert layout.rows[2].body_w == layout.rows[2].image_w + 2 * bubble_pad_x
+	assert layout.rows[0].body_w < width
+	assert layout.rows[1].body_w <= width
+	assert layout.rows[2].body_w == width
+	assert layout.rows[2].image_w == width - 2 * bubble_pad_x
 	assert math.abs((layout.rows[2].end - layout.rows[2].y) -
 		(layout.rows[2].image_h + 2 * bubble_pad_y + image_status_h)) < 0.001
 	assert layout.rows[3].body_w < width

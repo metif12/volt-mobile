@@ -306,7 +306,8 @@ final class VoltViews {
 	private static boolean isModal(String id) {
 		return id.equals("image_viewer") || id.equals("reaction_picker") || id.equals("send_image_dialog")
 			|| id.equals("voice_call") || id.equals("media_gallery") || id.equals("voice_message_dialog")
-			|| id.equals("history_search") || id.equals("voice_transcript_dialog");
+			|| id.equals("history_search") || id.equals("voice_transcript_dialog")
+			|| id.equals("message_actions_dialog");
 	}
 
 	private View create(String kind, JSONObject node) throws JSONException {
@@ -413,14 +414,19 @@ final class VoltViews {
 		} else if (isModal(node.getString("id"))) {
 			view.setClickable(true);
 		}
-		if (node.getBoolean("long_press") && !action.isEmpty()) {
+		final String longAction = node.getString("long_action");
+		if (!longAction.isEmpty()) {
 			view.setOnLongClickListener(new View.OnLongClickListener() {
 				@Override public boolean onLongClick(View v) {
-					event("long:" + action);
+					event("long:" + longAction);
 					return true;
 				}
 			});
+		} else if (item.hadLongAction) {
+			view.setOnLongClickListener(null);
+			view.setLongClickable(false);
 		}
+		item.hadLongAction = !longAction.isEmpty();
 
 	}
 
@@ -554,6 +560,7 @@ final class VoltViews {
 		final String key;
 		final View view;
 		int generation;
+		boolean hadLongAction;
 		String signature = "";
 
 		Mounted(String key, View view) {

@@ -81,7 +81,7 @@ struct AndroidNode {
 	path        string
 	enabled     bool
 	press       bool
-	long_press  bool
+	long_action string
 	secure      bool
 	autocorrect bool
 	padding     f64
@@ -90,13 +90,17 @@ struct AndroidNode {
 	slider      ?AndroidSlider
 }
 
-fn append_android_node(mut nodes []AndroidNode, el ui2.Element, parent int, index int) {
+fn append_android_node(mut nodes []AndroidNode, el ui2.Element, parent int, index int, parent_long_action string) {
 	if el.hidden {
 		return
 	}
 	node := nodes.len
 	b := el.box
 	t := el.text_style
+	action := if el.action_id != '' { el.action_id } else { el.id }
+	press := el.clickable || el.button_behavior
+	// A nested button receives its own touch while sharing the bubble's long press.
+	long_action := if el.long_press { action } else { parent_long_action }
 	nodes << AndroidNode{
 		parent:      parent
 		kind:        el.kind.str()
@@ -108,7 +112,7 @@ fn append_android_node(mut nodes []AndroidNode, el ui2.Element, parent int, inde
 		} else {
 			index.str()
 		}
-		action:      if el.action_id != '' { el.action_id } else { el.id }
+		action:      action
 		submit:      el.submit_id
 		name:        el.accessibility_label
 		x:           el.frame.x
@@ -134,8 +138,8 @@ fn append_android_node(mut nodes []AndroidNode, el ui2.Element, parent int, inde
 		hint:        el.placeholder
 		path:        el.image_path
 		enabled:     el.enabled
-		press:       el.clickable || el.button_behavior
-		long_press:  el.long_press
+		press:       press
+		long_action: if el.long_press || press || el.kind == .button { long_action } else { '' }
 		secure:      el.secure
 		autocorrect: el.autocorrect
 		padding:     el.padding_left
@@ -156,7 +160,7 @@ fn append_android_node(mut nodes []AndroidNode, el ui2.Element, parent int, inde
 		}
 	}
 	for i, child in el.children {
-		append_android_node(mut nodes, child, node, i)
+		append_android_node(mut nodes, child, node, i, long_action)
 	}
 }
 
@@ -185,7 +189,7 @@ fn android_ui_render(width f64, height f64) {
 	}
 	android_bounds = ui2.rect(0, 0, width, height)
 	mut nodes := []AndroidNode{cap: 128}
-	append_android_node(mut nodes, build(), -1, 0)
+	append_android_node(mut nodes, build(), -1, 0, '')
 	tree := json2.encode(nodes)
 	C.volt_ui_tree(tree.str, tree.len)
 	// The destination's composer exists only after its first view tree mounts.

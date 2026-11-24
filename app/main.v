@@ -26,7 +26,7 @@ fn build() ui2.Element {
 	if platform_take_paste() && a.screen == .chat && a.image_viewer.path == ''
 		&& !a.media.open && !a.history_search.open && !a.rename_contact.open && !a.thread_browser.open
 		&& thread_can_send(a) && a.voice_draft.id == 0 && a.message_edit.message.id == 0
-		&& a.message_delete.message.id == 0
+		&& a.message_delete.message.id == 0 && a.message_actions_target == 0
 		&& a.voice_transcript.id == 0 && a.reaction_target == 0 && a.call.phase == .idle && a.call_notice == '' {
 		paste_image(mut a)
 	}
@@ -88,6 +88,14 @@ fn build() ui2.Element {
 	if a.rename_contact.open {
 		children << contact_rename_dialog(a, b)
 	}
+	if a.message_actions_target > 0 {
+		actions := active_message_actions(a)
+		if actions.len > 0 {
+			children << message_actions_dialog(actions, b, top, a.bottom_inset)
+		} else {
+			a.message_actions_target = 0
+		}
+	}
 	if a.message_edit.message.id > 0 {
 		children << message_edit_dialog(a, b)
 	}
@@ -137,6 +145,10 @@ fn go_back(mut a App) {
 	}
 	if a.pending_image.bytes.len > 0 {
 		discard_pending_image(mut a)
+		return
+	}
+	if a.message_actions_target > 0 {
+		a.message_actions_target = 0
 		return
 	}
 	if a.reaction_target > 0 {
@@ -215,7 +227,7 @@ fn on_key_event(event ui2.KeyEvent) {
 		mut a := app()
 		if a.media.open || a.history_search.open || a.rename_contact.open || a.thread_browser.open || a.reaction_target > 0
 			|| a.pending_image.bytes.len > 0 || a.voice_draft.id != 0 || a.message_edit.message.id > 0
-			|| a.message_delete.message.id > 0 {
+			|| a.message_delete.message.id > 0 || a.message_actions_target > 0 {
 			if event.code == .escape {
 				go_back(mut a)
 				ui2.consume_key()
@@ -332,6 +344,10 @@ fn on_event(id string) {
 			'cancel_message_delete', 'cancel_message_delete_backdrop', 'back' { go_back(mut a) }
 			else {}
 		}
+		volt_refresh()
+		return
+	}
+	if a.message_actions_target > 0 && !accept_message_action(mut a, id) {
 		volt_refresh()
 		return
 	}
@@ -553,6 +569,15 @@ fn on_event(id string) {
 				}
 			} else if id.starts_with('resend:') {
 				resend(mut a, id.all_after(':'))
+			} else if id.starts_with('long:message_actions:') || id.starts_with('message_actions:') {
+				if a.screen == .chat {
+					a.message_actions_target = id.all_after_last(':').int()
+					if active_message_actions(a).len > 0 {
+						volt_dismiss_keyboard()
+					} else {
+						a.message_actions_target = 0
+					}
+				}
 			} else if id.starts_with('thread:') {
 				open_thread(mut a, id.all_after(':').int())
 			} else if id.starts_with('reply:') {

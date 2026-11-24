@@ -71,21 +71,6 @@ fn restore_parent_chat_draft(mut a App, draft string) {
 	}
 }
 
-fn thread_action_width(msg MsgItem) f64 {
-	return if msg.thread_reply_count > 0 { 36.0 } else { 0.0 }
-}
-
-fn thread_message_action(msg MsgItem, x f64, y f64) ui2.Element {
-	count := msg.thread_reply_count.str()
-	name := tr('Thread replies: {count}').replace('{count}', count)
-	return ui2.Element{
-		...ui2.button('thread:${msg.id}', if msg.thread_reply_count > 99 { '99+' } else { count },
-			ui2.rect(x, y, thread_action_width(msg), 36), ui2.BoxStyle{ transparent: true, radius: 8 },
-			centered(c_accent, 13, true))
-		accessibility_label: name
-	}
-}
-
 struct ThreadBrowser {
 mut:
 	draft   string

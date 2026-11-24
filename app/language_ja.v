@@ -16,6 +16,7 @@ const japanese_text = {
 	'Accept': '応答'
 	'active just now': 'たった今オンライン'
 	'active {time} ago': '{time}前にオンライン'
+	'Message actions': 'メッセージの操作'
 	'Add reaction': 'リアクションを追加'
 	'All servers': 'すべてのサーバー'
 	'Allow speech recognition in Settings to transcribe voice messages.': '音声メッセージを文字起こしするには、設定で音声認識を許可してください。'

@@ -687,8 +687,7 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 		if i > 0 {
 			y += if starts_group { 10.0 } else { 3.0 }
 		}
-		action_space := message_action_width(chat, m)
-		inner_limit := math.max(1.0, width - action_space - 2 * bubble_pad_x)
+		inner_limit := math.max(1.0, width - 2 * bubble_pad_x)
 		own := m.state != .received
 		right_aligned := own && !messages_left
 		inline_status := own && !starts_group
@@ -1011,6 +1010,13 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 			accessibility_label: tr('Retry sending {message}').replace('{message}', m.text)
 		}
 	}
+	if m.id > 0 && (!m.is_deleted || has_thread_action(a, m)) {
+		return ui2.Element{
+			...ui2.view_with_long_press('bubble:${key}', frame, bg, content)
+			action_id:       'message_actions:${m.id}'
+			button_behavior: $if !android && !ios && !ui2_custom_rendering ? { true } $else { false }
+		}
+	}
 	return ui2.view('bubble:${key}', frame, bg, content)
 }
 
@@ -1165,40 +1171,6 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		}
 		key := if m.id > 0 { m.id.str() } else { m.client_id }
 		children << message_bubble(mut a, m, row, key, x, y, show_image)
-		if m.id > 0 {
-			mut actions_x := if row.right_aligned {
-				avatar_left
-			} else {
-				b.width - avatar_left - message_action_width(a.chat, m)
-			}
-			if !m.is_deleted {
-				children << reaction_action(m.id, actions_x, y)
-				children << reply_action(m.id, actions_x + reaction_action_w, y)
-				actions_x += reaction_action_w + reply_action_w
-			}
-			if m.thread_reply_count > 0 {
-				children << thread_message_action(m, actions_x, y)
-				actions_x += thread_action_width(m)
-			}
-			if m.can_edit() && can_send {
-				children << icon_button('edit:${m.id}', tr('Edit message'), 'edit', '✎',
-					ui2.rect(actions_x, y, edit_action_w, 36), ui2.BoxStyle{ transparent: true, radius: 8 },
-					c_dim, 16, true)
-				actions_x += edit_action_w
-			}
-			if a.chat.can_pin_message(m) {
-				text := if m.pinned_at > 0 { tr('Unpin message') } else { tr('Pin message') }
-				children << icon_button('pin:${m.id}', text, 'pin', '📌',
-					ui2.rect(actions_x, y, pin_action_w, 36), ui2.BoxStyle{ transparent: true, radius: 8 },
-					if m.pinned_at > 0 { c_accent } else { c_dim }, 15, !a.pin_pending[m.id])
-				actions_x += pin_action_w
-			}
-			if a.chat.can_delete_message(m) {
-				children << icon_button('delete:${m.id}', tr('Delete message'), 'delete', '🗑',
-					ui2.rect(actions_x, y, delete_action_w, 36), ui2.BoxStyle{ transparent: true, radius: 8 },
-					c_dim, 16, true)
-			}
-		}
 	}
 	if a.msgs.len == 0 {
 		children << empty_note(if a.loading_older {

@@ -19,6 +19,7 @@ const russian_text = {
 	'Accept': 'Принять'
 	'active just now': 'В сети только что'
 	'active {time} ago': 'В сети {time} назад'
+	'Message actions': 'Действия с сообщением'
 	'Add reaction': 'Добавить реакцию'
 	'All servers': 'Все серверы'
 	'Allow speech recognition in Settings to transcribe voice messages.': 'Разрешите распознавание речи в настройках, чтобы расшифровывать голосовые сообщения.'

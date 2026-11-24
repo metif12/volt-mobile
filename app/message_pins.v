@@ -2,8 +2,6 @@ module main
 
 import json2
 
-const pin_action_w = 32.0
-
 fn (chat ChatItem) can_pin_message(msg MsgItem) bool {
 	return chat.can_pin && msg.id > 0 && msg.thread_id == 0 && !msg.is_deleted
 }

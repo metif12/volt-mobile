@@ -3,7 +3,6 @@ module main
 import math
 import ui2
 
-const edit_action_w = 32.0
 const edited_message_h = 16.0
 
 struct MessageEdit {

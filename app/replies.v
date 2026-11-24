@@ -6,12 +6,6 @@ import ui2
 const reply_quote_h = 44.0
 const reply_quote_max_w = 286.0
 const reply_gap = 4.0
-const reply_action_w = 32.0
-
-fn reply_action(id int, x f64, y f64) ui2.Element {
-	return icon_button('reply:${id}', tr('Reply'), 'reply', '↩', ui2.rect(x, y, reply_action_w, 36),
-		ui2.BoxStyle{ transparent: true, radius: 8 }, c_dim, 16, true)
-}
 
 fn begin_reply(mut a App, id int) {
 	i := message_index(a.msgs, id)

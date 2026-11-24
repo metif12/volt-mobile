@@ -8,7 +8,6 @@ const quick_reactions = ['👍', '❤️', '🔥', '👏', '😁', '🎉', '👎
 const quick_reaction_names = ['Thumbs up', 'Heart', 'Fire', 'Clapping hands', 'Grinning face',
 	'Party popper', 'Thumbs down', 'Smiling face with hearts', 'Thinking face', 'Crying face',
 	'Face screaming in fear', 'Clown face']
-const reaction_action_w = 32.0
 const reaction_chip_h = 28.0
 const reaction_gap = 4.0
 const reaction_error = 'Could not update the reaction.'
@@ -55,12 +54,6 @@ fn toggle_reaction(mut a App, id int, emoji string) {
 			apply_message_change(mut a, msg)
 		})
 	}()
-}
-
-fn reaction_action(id int, x f64, y f64) ui2.Element {
-	return icon_button('reaction_picker:${id}', tr('Add reaction'), 'reaction', '☺',
-		ui2.rect(x, y, reaction_action_w, 36), ui2.BoxStyle{ transparent: true, radius: 8 },
-		c_dim, 17, true)
 }
 
 fn reaction_picker(b ui2.Rect, bottom f64) ui2.Element {

@@ -3,8 +3,6 @@ module main
 import math
 import ui2
 
-const delete_action_w = 32.0
-
 struct MessageDelete {
 mut:
 	message MsgItem
@@ -14,14 +12,6 @@ mut:
 
 fn (chat ChatItem) can_delete_message(msg MsgItem) bool {
 	return msg.id > 0 && !msg.is_deleted && (chat.is_dm || msg.state == .sent)
-}
-
-fn message_action_width(chat ChatItem, msg MsgItem) f64 {
-	base := if msg.id > 0 && !msg.is_deleted { reaction_action_w + reply_action_w } else { 0.0 }
-	edit := if msg.can_edit() { edit_action_w } else { 0.0 }
-	delete := if chat.can_delete_message(msg) { delete_action_w } else { 0.0 }
-	pin := if chat.can_pin_message(msg) { pin_action_w } else { 0.0 }
-	return base + edit + delete + pin + thread_action_width(msg)
 }
 
 fn message_change_label(msg MsgItem) string {

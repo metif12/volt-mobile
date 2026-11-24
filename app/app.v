@@ -235,6 +235,7 @@ mut:
 	reply_to_id       int
 	reply_sources     map[int]MsgItem
 	reply_scope       int
+	message_actions_target int
 	reaction_target   int
 	pending_reactions map[string]bool
 	has_more          bool
@@ -633,6 +634,7 @@ fn logout(mut a App, reason string) {
 	a.reply_to_id = 0
 	a.reply_sources.clear()
 	a.reaction_target = 0
+	a.message_actions_target = 0
 	a.pending_reactions.clear()
 	a.transcript_layout = TranscriptLayout{}
 	a.sending = 0
@@ -736,6 +738,7 @@ fn open_chat_scope(mut a App, chat ChatItem) {
 	a.reply_to_id = 0
 	a.reply_sources.clear()
 	a.reaction_target = 0
+	a.message_actions_target = 0
 	a.reply_scope++
 	// Messages still being sent stay at the end of the transcript.
 	a.msgs = a.outbox.filter(it.chat.id == chat.id && it.chat.thread_id == chat.thread_id).map(it.item)
