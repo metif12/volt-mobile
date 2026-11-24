@@ -59,6 +59,36 @@ fn test_parse_live_message_skips_other_frames() {
 	assert parse_live_message('{"from_user_id":3,"to_user_id":4}') == none
 }
 
+fn test_only_own_confirmed_text_messages_are_editable() {
+	own := MsgItem{ id: 7, user_id: 3, text: 'first\nsecond', state: .sent }
+	assert own.can_edit()
+	assert !MsgItem{ ...own, state: .received }.can_edit()
+	assert !MsgItem{ ...own, id: 0, state: .pending }.can_edit()
+	assert !MsgItem{ ...own, is_deleted: true }.can_edit()
+	assert !MsgItem{ ...own, decrypt_failed: true }.can_edit()
+	assert !MsgItem{ ...own, file: FileInfo{ id: 1 } }.can_edit()
+	assert !editable_message_text('volt:forward:v1:{}')
+	assert !editable_message_text('volt:file:v1:{}')
+	assert !editable_message_text(' \n ')
+}
+
+fn test_newer_edit_replaces_message_and_keeps_edited_timestamp() {
+	original := MsgItem{ id: 7, user: 'alice', user_id: 3, chat_id: 42, thread_id: 1, text: 'old' }
+	mut a := App{
+		screen: .chat
+		chat:   ChatItem{ id: 42, thread_id: 1 }
+		msgs:   [original]
+	}
+	change := parse_message_change('{"event":"message_updated","chat_id":42,"message":{"id":7,"user":"alice","user_id":3,"chat_id":42,"thread_id":1,"text":"new","revision":2,"edited_at":1700000000}}') or {
+		panic('expected a message update')
+	}
+	apply_message_change(mut a, msg_item(change.message, change.message.text))
+	apply_message_change(mut a, MsgItem{ ...original, text: 'stale', revision: 1 })
+	assert a.msgs[0].text == 'new'
+	assert a.msgs[0].edited_at == 1700000000
+	assert reply_source(a, 7).text == 'new'
+}
+
 fn test_transcript_renders_premium_author_badges() {
 	raw := parse_live_message('{"id":7,"user":"alice","user_id":3,"time":1700000000,"chat_id":42,"text":"hello","author_is_premium":true}') or {
 		panic('expected a chat message')

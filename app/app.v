@@ -105,6 +105,7 @@ struct MsgItem {
 	thread_id      int
 	thread_reply_count int
 	revision       int
+	edited_at      i64
 	is_deleted     bool
 	decrypt_failed bool
 	reactions      []ApiReaction
@@ -210,6 +211,7 @@ mut:
 	channels          []ChatItem
 	chat              ChatItem
 	rename_contact    ContactRename
+	message_edit      MessageEdit
 	msgs              []MsgItem
 	thread_root       MsgItem
 	thread_browser    ThreadBrowser
@@ -597,6 +599,7 @@ fn logout(mut a App, reason string) {
 	a.channels = []
 	a.chat = ChatItem{}
 	a.rename_contact = ContactRename{}
+	close_message_edit(mut a)
 	reset_history_search(mut a)
 	reset_chat_media(mut a)
 	a.image_viewer = ImageViewer{}
@@ -687,6 +690,7 @@ fn open_chat(mut a App, chat ChatItem) {
 }
 
 fn open_chat_scope(mut a App, chat ChatItem) {
+	close_message_edit(mut a)
 	stop_composer_typing(mut a)
 	clear_chat_typing(mut a)
 	close_thread_browser(mut a)
@@ -1072,6 +1076,7 @@ fn try_pending_open(mut a App) {
 				if server.id == req.server_id {
 					a.tab = .servers
 					if a.screen == .chat {
+						close_message_edit(mut a)
 						a.screen = .home
 					}
 					open_server(mut a, server)
@@ -1338,6 +1343,7 @@ fn msg_item(m ApiMsg, text string) MsgItem {
 		thread_id: m.thread_id
 		thread_reply_count: m.thread_reply_count
 		revision:    m.revision
+		edited_at:   m.edited_at
 		is_deleted:  m.is_deleted
 		reactions:   m.reactions
 
@@ -1438,8 +1444,15 @@ fn (mut c Crypto) send(chat ChatItem, text string, client_id string, reply_to_id
 // DMs encrypt before posting and retry on key changes. Bridged attachments
 // can carry a display label for the external service.
 fn (mut c Crypto) send_with_bridge_text(chat ChatItem, text string, bridge_text string, client_id string, reply_to_id int) !MsgItem {
+	api := c.api
+	return c.write_message(chat, text, fn [api, chat, bridge_text, client_id, reply_to_id] (body string) !ApiMsg {
+		return post_chat_message(api, chat, body, bridge_text, client_id, reply_to_id)
+	})
+}
+
+fn (mut c Crypto) write_message(chat ChatItem, text string, write fn (string) !ApiMsg) !MsgItem {
 	if !chat.is_dm {
-		msg := post_chat_message(c.api, chat, text, bridge_text, client_id, reply_to_id)!
+		msg := write(text)!
 		return MsgItem{
 			...msg_item(msg, text)
 			state: .sent
@@ -1448,8 +1461,7 @@ fn (mut c Crypto) send_with_bridge_text(chat ChatItem, text string, bridge_text 
 	for attempt := 0; true; attempt++ {
 		key, epoch := c.current_key(chat)!
 		body := encrypt_message(text, key, epoch)!
-		resp := post_chat_message(c.api, chat, body, bridge_text, client_id, reply_to_id)
-		msg := resp or {
+		msg := write(body) or {
 			if err.code() == 409 {
 				c.keys.forget_send_epoch(chat.id, epoch)
 				if attempt < 2 {

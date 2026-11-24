@@ -25,7 +25,7 @@ fn build() ui2.Element {
 	voice_media_events(mut a)
 	if platform_take_paste() && a.screen == .chat && a.image_viewer.path == ''
 		&& !a.media.open && !a.history_search.open && !a.rename_contact.open && !a.thread_browser.open
-		&& thread_can_send(a) && a.voice_draft.id == 0
+		&& thread_can_send(a) && a.voice_draft.id == 0 && a.message_edit.message.id == 0
 		&& a.voice_transcript.id == 0 && a.reaction_target == 0 && a.call.phase == .idle && a.call_notice == '' {
 		paste_image(mut a)
 	}
@@ -58,7 +58,7 @@ fn build() ui2.Element {
 	// The keyboard coming up shrinks the transcript from below; keep the
 	// newest messages in view.
 	inset := bottom_inset()
-	if inset > a.bottom_inset && a.screen == .chat {
+	if inset > a.bottom_inset && a.screen == .chat && a.message_edit.message.id == 0 {
 		a.scroll_bottom = 2
 	}
 	a.bottom_inset = inset
@@ -86,6 +86,9 @@ fn build() ui2.Element {
 	}
 	if a.rename_contact.open {
 		children << contact_rename_dialog(a, b)
+	}
+	if a.message_edit.message.id > 0 {
+		children << message_edit_dialog(a, b)
 	}
 	if a.reaction_target > 0 {
 		children << reaction_picker(b, a.bottom_inset)
@@ -148,6 +151,12 @@ fn go_back(mut a App) {
 		close_contact_rename(mut a)
 		return
 	}
+	if a.message_edit.message.id > 0 {
+		if !a.message_edit.saving {
+			close_message_edit(mut a)
+		}
+		return
+	}
 	if a.thread_browser.open {
 		return_from_thread_browser(mut a)
 		return
@@ -195,7 +204,7 @@ fn on_key_event(event ui2.KeyEvent) {
 	$if !ios && !android {
 		mut a := app()
 		if a.media.open || a.history_search.open || a.rename_contact.open || a.thread_browser.open || a.reaction_target > 0
-			|| a.pending_image.bytes.len > 0 || a.voice_draft.id != 0 {
+			|| a.pending_image.bytes.len > 0 || a.voice_draft.id != 0 || a.message_edit.message.id > 0 {
 			if event.code == .escape {
 				go_back(mut a)
 				ui2.consume_key()
@@ -292,6 +301,15 @@ fn on_event(id string) {
 			'cancel_contact_rename', 'cancel_contact_rename_backdrop', 'back' {
 				close_contact_rename(mut a)
 			}
+			else {}
+		}
+		volt_refresh()
+		return
+	}
+	if a.message_edit.message.id > 0 {
+		match id {
+			'save_message_edit' { save_message_edit(mut a) }
+			'cancel_message_edit', 'cancel_message_edit_backdrop', 'back' { go_back(mut a) }
 			else {}
 		}
 		volt_refresh()
@@ -501,6 +519,8 @@ fn on_event(id string) {
 				open_thread(mut a, id.all_after(':').int())
 			} else if id.starts_with('reply:') {
 				begin_reply(mut a, id.all_after(':').int())
+			} else if id.starts_with('edit:') {
+				begin_message_edit(mut a, id.all_after(':').int())
 			} else if id.starts_with('reply_jump:') {
 				jump_to_chat_message(mut a, id.all_after(':').int())
 			} else if id.starts_with('reaction_picker:') {

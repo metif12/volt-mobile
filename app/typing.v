@@ -77,6 +77,7 @@ fn stop_composer_typing(mut a App) {
 
 fn composer_typing_available(a &App) bool {
 	return a.screen == .chat && a.chat.id > 0 && !a.chat.is_saved && !a.thread_browser.open
+		&& a.message_edit.message.id == 0
 		&& thread_can_send(a) && platform_foreground()
 }
 

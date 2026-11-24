@@ -96,6 +96,9 @@ fn apply_message_change(mut a App, msg MsgItem) {
 	}
 	if msg.is_deleted {
 		a.reply_sources[msg.id] = msg
+		if a.message_edit.message.id == msg.id {
+			close_message_edit(mut a)
+		}
 		if a.reply_to_id == msg.id {
 			a.reply_to_id = 0
 		}

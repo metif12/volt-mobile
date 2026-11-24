@@ -36,6 +36,9 @@ fn (mut c Crypto) fetch_transcript(chat ChatItem, before int) !TranscriptPage {
 
 fn update_thread_root(mut a App, root MsgItem) {
 	if root.id > 0 && root.id == a.chat.thread_id && root.revision >= a.thread_root.revision {
+		if root.is_deleted {
+			close_message_edit(mut a)
+		}
 		a.thread_root = root
 		a.reply_sources[root.id] = root
 	}
@@ -184,6 +187,9 @@ fn apply_thread_clear(mut a App, boundary ApiThreadClearBoundary) {
 	}
 	if a.thread_browser.open {
 		return_from_thread_browser(mut a)
+	}
+	if a.message_edit.message.id > 0 && a.message_edit.message.id <= boundary.cleared_id {
+		close_message_edit(mut a)
 	}
 	if a.chat.thread_id > 0 && a.chat.thread_id <= boundary.cleared_id {
 		leave_thread(mut a)

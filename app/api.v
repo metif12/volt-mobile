@@ -96,6 +96,7 @@ struct ApiMsg {
 	thread_id int
 	thread_reply_count int
 	revision    int
+	edited_at   i64
 	is_deleted  bool
 	reactions   []ApiReaction
 
@@ -370,6 +371,12 @@ fn (api Api) send_message(chat_id int, req NewMessageRequest) !ApiMsg {
 
 fn (api Api) send_bridged_message(chat_id int, req BridgedMessageRequest) !ApiMsg {
 	return api.post[ApiMsg]('/chats/${chat_id}/messages', json2.encode(req))
+}
+
+fn (api Api) edit_message(chat_id int, message_id int, text string) !ApiMsg {
+	body := json2.encode({'text': text})
+	return json2.decode[ApiMsg](api.request('PATCH', '/chats/${chat_id}/messages/${message_id}',
+		body)!)!
 }
 
 // ── Files ─────────────────────────────────────────────────────────

@@ -50,3 +50,25 @@ fn test_encrypt_round_trip() {
 	assert message_epoch(text) == 7
 	assert decrypt_message(text, chat_key)! == 'hello\n"quoted"'
 }
+
+fn test_message_writes_encrypt_only_direct_messages() {
+	text := 'edited\nmessage'
+	key := random_bytes(32)
+	mut c := Crypto{ user_id: 3, keys: &KeyCache{} }
+	c.keys.set('42:7', key)
+	c.keys.remember_send_epoch(42, 7)
+	direct := c.write_message(ChatItem{ id: 42, is_dm: true }, text, fn [key, text] (body string) !ApiMsg {
+		assert message_epoch(body) == 7
+		assert decrypt_message(body, key)! == text
+		return ApiMsg{ id: 9, user_id: 3, revision: 2 }
+	})!
+	assert direct.text == text
+	assert direct.state == .sent
+	assert direct.revision == 2
+	channel := c.write_message(ChatItem{ id: 43 }, text, fn [text] (body string) !ApiMsg {
+		assert body == text
+		return ApiMsg{ id: 10, user_id: 3, revision: 2 }
+	})!
+	assert channel.text == text
+	assert channel.revision == 2
+}

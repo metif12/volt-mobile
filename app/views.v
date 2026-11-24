@@ -662,7 +662,8 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 		if i > 0 {
 			y += if starts_group { 10.0 } else { 3.0 }
 		}
-		action_space := if m.id > 0 { reply_action_w + reaction_action_w + thread_action_width(m) } else { 0.0 }
+		base_actions := if m.id > 0 { reply_action_w + reaction_action_w + thread_action_width(m) } else { 0.0 }
+		action_space := base_actions + if m.can_edit() { edit_action_w } else { 0.0 }
 		inner_limit := math.max(1.0, width - action_space - 2 * bubble_pad_x)
 		own := m.state != .received
 		right_aligned := own && !messages_left
@@ -713,7 +714,11 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 			inner_w = math.max(inner_w, math.ceil(line_width) + status_space + 2)
 			body_h = math.max(line_h, body_h)
 		}
-		end := y + 2 * bubble_pad_y + meta_space + quote_space + body_h + reaction_space
+		edited_space := if m.edited_at > 0 { edited_message_h } else { 0.0 }
+		if edited_space > 0 {
+			inner_w = math.max(inner_w, volt_measure_text_width(tr('Edited'), style(c_dim, 10, false)) + 2)
+		}
+		end := y + 2 * bubble_pad_y + meta_space + quote_space + body_h + edited_space + reaction_space
 		layout.rows << MsgRow{
 			y:             y
 			end:           end
@@ -958,6 +963,11 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 			content << send_status(a, m, ui2.rect(status_x, ty - line_h, status_w, line_h))
 		}
 	}
+	if m.edited_at > 0 {
+		content << label(tr('Edited'), ui2.rect(bubble_pad_x, ty, w, edited_message_h),
+			style(c_dim, 10, false))
+		ty += edited_message_h
+	}
 	for i, frame in row.reactions {
 		content << reaction_chip(m, m.reactions[i], a.user_id,
 			ui2.rect(bubble_pad_x + frame.x, ty + frame.y, frame.width, frame.height))
@@ -1122,15 +1132,22 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		key := if m.id > 0 { m.id.str() } else { m.client_id }
 		children << message_bubble(mut a, m, row, key, x, y, show_image)
 		if m.id > 0 {
+			edit_width := if m.can_edit() { edit_action_w } else { 0.0 }
 			actions_x := if row.right_aligned {
 				avatar_left
 			} else {
-				b.width - avatar_left - reply_action_w - reaction_action_w - thread_action_width(m)
+				b.width - avatar_left - reply_action_w - reaction_action_w - thread_action_width(m) - edit_width
 			}
 			children << reaction_action(m.id, actions_x, y)
 			children << reply_action(m.id, actions_x + reaction_action_w, y)
 			if m.thread_reply_count > 0 {
 				children << thread_message_action(m, actions_x + reaction_action_w + reply_action_w, y)
+			}
+			if edit_width > 0 && can_send {
+				edit_x := actions_x + reaction_action_w + reply_action_w + thread_action_width(m)
+				children << icon_button('edit:${m.id}', tr('Edit message'), 'edit', '✎',
+					ui2.rect(edit_x, y, edit_width, 36), ui2.BoxStyle{ transparent: true, radius: 8 },
+					c_dim, 16, true)
 			}
 		}
 	}
