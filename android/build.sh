@@ -65,13 +65,17 @@ esac
 
 archs="${VOLT_ARCHS:-arm64-v8a,x86_64}"
 output="$out_dir/volt.apk"
+vab_command=("$vab")
 extra=()
 case "$mode" in
 	debug | run) ;;
 	release)
 		archs="${VOLT_ARCHS:-arm64-v8a,armeabi-v7a,x86_64}"
 		output="$out_dir/volt-release.apk"
-		extra+=(-prod)
+		# vab has no linker flag option and its cache does not track Clang's environment.
+		strip_flags='+--start-no-unused-arguments +-Wl,--strip-all +--end-no-unused-arguments'
+		vab_command=(env "CCC_OVERRIDE_OPTIONS=${CCC_OVERRIDE_OPTIONS:-#} $strip_flags" "$vab")
+		extra+=(-prod --nocache)
 		;;
 	*)
 		echo "usage: $0 [debug|release|run]" >&2
@@ -93,7 +97,7 @@ cp "$script_dir"/../../static/img/emotes/*.webp "$emote_assets/emotes/"
 sed '/^#/d' "$app_dir/isrg_roots.pem" > "$java_overrides/res/raw/volt_isrg_root.pem"
 "$script_dir/../../scripts/prepare-video-codec.sh" "$video_assets" --android
 "$script_dir/transcription/build.sh" "$transcription" "$archs"
-"$vab" \
+"${vab_command[@]}" \
 	--name "Volt" \
 	--package-id im.volt.android \
 	--activity-name VActivity \

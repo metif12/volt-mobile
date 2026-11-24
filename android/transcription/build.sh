@@ -5,6 +5,16 @@ set -euo pipefail
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 output="${1:?Missing package input directory}"
 IFS=, read -ra archs <<< "${2:?Missing Android ABIs}"
+transcription_archs=()
+for abi in "${archs[@]}"; do
+	# VoiceModelDownload only offers transcription in 64-bit processes.
+	case "$abi" in
+		arm64-v8a | x86_64) transcription_archs+=("$abi") ;;
+	esac
+done
+mkdir -p "$output/assets" "$output/libs"
+if (( ${#transcription_archs[@]} == 0 )); then exit 0; fi
+
 cache="${VOLT_TRANSCRIPTION_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/volt-transcription}"
 version=1.8.2
 archive="$cache/whisper.cpp-$version.tar.gz"
@@ -33,7 +43,7 @@ cp "$source_dir/LICENSE" "$output/assets/transcription/whisper.cpp-LICENSE.txt"
 cp "$model_license" "$output/assets/transcription/whisper-model-LICENSE.txt"
 cp "$script_dir/NOTICE.txt" "$output/assets/transcription/NOTICE.txt"
 
-for abi in "${archs[@]}"; do
+for abi in "${transcription_archs[@]}"; do
 	build_dir="$output/$abi"
 	cmake -S "$script_dir" -B "$build_dir" \
 		-DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" \
