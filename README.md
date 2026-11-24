@@ -101,13 +101,17 @@ Volt checks for updates when opened. If a newer APK is available, tap
 **Update** to download it and follow Android's prompts. Android 8 and later
 may ask you to allow installs from Volt the first time.
 
-For a public release, increase `android:versionCode` and update
-`android:versionName` in `android/java/AndroidManifest.xml`, then build from
-the integrated `master`. Run `mobile/android/publish.sh` with an authenticated
-GitHub CLI to publish the signed APK and its version code together.
-`https://app.volt.im/apk` and `https://app.volt.im/apk-version` follow the
-latest release. The version response contains the APK's integer version code
-as plain text after redirects.
+From the repository root, sign in to GitHub CLI and run `./deployapk.sh` for
+a public release. It builds from integrated `master`, increasing the version
+code and patch version in the build checkout if needed, and updates the shared
+APK at `mobile/android/build/volt-release.apk`. To publish an already built
+release APK, run `./deployapk.sh --apk mobile/android/build/volt-release.apk`.
+Either command accepts release notes as its final argument.
+
+Publishing requires the same signing certificate as the previous release. The
+script publishes the APK and version code together and verifies them through
+`https://app.volt.im/apk` and `https://app.volt.im/apk-version`, the endpoints
+used by the app when it checks for updates.
 
 Android uses the system editor, input method, scrolling and accessibility tree.
 The activity renders the visible view tree when state changes or the user

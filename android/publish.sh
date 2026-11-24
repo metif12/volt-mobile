@@ -50,3 +50,18 @@ printf '%s\n' "$version" > "$release_dir/apk-version.txt"
 gh release create "android-$version" --repo "$repo" --latest \
 	--title "Volt for Android · $(date -u +%F)" --notes "$notes" \
 	"$release_dir/volt-release.apk" "$release_dir/apk-version.txt"
+
+# Confirm the installed app can see the new version and download this exact APK.
+origin=https://app.volt.im
+for attempt in {1..6}; do
+	if offered=$(curl -fsSL --max-time 15 -H 'Cache-Control: no-cache' "$origin/apk-version") &&
+		[[ "$offered" == "$version" ]] &&
+		curl -fsSL --max-time 90 -H 'Cache-Control: no-cache' "$origin/apk" -o "$release_dir/live.apk" &&
+		cmp -s "$release_dir/volt-release.apk" "$release_dir/live.apk"; then
+		echo "Android update $version is live at $origin/apk"
+		exit 0
+	fi
+	if [[ "$attempt" -lt 6 ]]; then sleep 5; fi
+done
+echo "Published Android $version on GitHub, but the live update endpoints could not be verified" >&2
+exit 1
