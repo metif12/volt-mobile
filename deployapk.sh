@@ -2,9 +2,11 @@
 set -euo pipefail
 
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+source "$repo/mobile/android/release-size.sh"
 
 usage() {
 	echo 'Usage: ./deployapk.sh [--apk FILE] [release notes]'
+	echo 'Build and publish a Volt release APK, or publish an existing APK within the release size limit.'
 }
 
 apk=
@@ -21,6 +23,7 @@ esac
 notes="${1:-Volt for Android update.}"
 
 if [[ -n "$apk" ]]; then
+	check_release_apk_size "$apk"
 	exec "$repo/mobile/android/publish.sh" "$apk" "$notes"
 fi
 
@@ -62,6 +65,7 @@ fi
 
 (cd "$source_dir" && unset VOLT_DEV VOLT_ARCHS && mobile/android/build.sh release)
 apk="$source_dir/mobile/android/build/volt-release.apk"
+check_release_apk_size "$apk"
 mkdir -p "$(dirname -- "$shared_apk")"
 staged_apk=$(mktemp "$shared_apk.XXXXXX")
 cp -p "$apk" "$staged_apk"

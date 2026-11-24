@@ -83,7 +83,7 @@ password, so the app reopens without the slow derivation.
 
 Needs V, [vab](https://github.com/vlang/vab) (`v install vab && v ~/.vmodules/vab`),
 CMake, JDK 17 and the Android SDK with an NDK (Android Studio's SDK is found
-automatically).
+automatically). Release builds also need `cwebp` from libwebp.
 
 Android transcribes English and Russian voice messages on-device and
 automatically selects the spoken language. On supported 64-bit devices, tapping
@@ -98,7 +98,8 @@ mobile/android/build.sh run        # install and launch on a connected device
 ```
 
 The APK is signed with vab's debug key. Android 7.0 (API 24) or newer.
-Release builds use `-prod`, optimize native code for size, and enforce a 7 MB APK
+Release builds use `-prod`, optimize native code for size, and package smaller
+copies of the chat emotes. Both release builds and publishing enforce a 6 MB APK
 limit.
 
 Volt checks for updates when opened. If a newer APK is available, tap

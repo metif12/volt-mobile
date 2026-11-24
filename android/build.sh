@@ -11,13 +11,14 @@
 #
 # Needs V, vab (`v install vab && v ~/.vmodules/vab`), CMake, a JDK 17, and the
 # Android SDK with an NDK, build-tools and a platform (Android Studio's SDK at
-# ~/Library/Android/sdk is found automatically).
+# ~/Library/Android/sdk is found automatically). Release builds also need cwebp.
 set -euo pipefail
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 app_dir="$(cd -- "$script_dir/../app" && pwd)"
 out_dir="$script_dir/build"
 mode="${1:-debug}"
+source "$script_dir/release-size.sh"
 
 find_vab() {
 	if command -v vab >/dev/null 2>&1; then
@@ -67,10 +68,10 @@ archs="${VOLT_ARCHS:-arm64-v8a,x86_64}"
 output="$out_dir/volt.apk"
 vab_command=("$vab")
 extra=()
-release_max_bytes=7000000
 case "$mode" in
 	debug | run) ;;
 	release)
+		command -v cwebp >/dev/null || { echo 'Install cwebp from libwebp to build Android releases' >&2; exit 1; }
 		archs="${VOLT_ARCHS:-arm64-v8a,armeabi-v7a,x86_64}"
 		output="$out_dir/volt-release.apk"
 		# vab consumes -prod to select native optimization; V needs it as well.
@@ -101,7 +102,15 @@ emote_assets="$package_inputs/emote-assets"
 transcription="$package_inputs/transcription"
 cp -R "$script_dir/java" "$java_overrides"
 mkdir -p "$java_overrides/res/raw" "$video_assets" "$emote_assets/emotes"
-cp "$script_dir"/../../static/img/emotes/*.webp "$emote_assets/emotes/"
+for emote in "$script_dir"/../../static/img/emotes/*.webp; do
+	asset="$emote_assets/emotes/${emote##*/}"
+	# Standalone emotes render at up to 100 dp. Keep about 3x that resolution.
+	if [[ "$mode" = release ]] && cwebp -quiet -q 85 -resize 320 0 "$emote" -o "$asset" &&
+		[[ $(wc -c < "$asset") -lt $(wc -c < "$emote") ]]; then
+		continue
+	fi
+	cp "$emote" "$asset"
+done
 sed '/^#/d' "$app_dir/isrg_roots.pem" > "$java_overrides/res/raw/volt_isrg_root.pem"
 "$script_dir/../../scripts/prepare-video-codec.sh" "$video_assets" --android
 "$script_dir/transcription/build.sh" "$transcription" "$archs"
@@ -125,11 +134,7 @@ sed '/^#/d' "$app_dir/isrg_roots.pem" > "$java_overrides/res/raw/volt_isrg_root.
 	"$app_dir"
 
 if [ "$mode" = release ]; then
-	size=$(wc -c < "$staged_apk")
-	if (( size > release_max_bytes )); then
-		echo "Release APK is $((size)) bytes and exceeds the 7 MB limit ($release_max_bytes bytes)" >&2
-		exit 1
-	fi
+	check_release_apk_size "$staged_apk"
 fi
 mv -f "$staged_apk" "$output"
 echo "Built $output"

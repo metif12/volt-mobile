@@ -5,6 +5,12 @@ script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 apk="${1:-$script_dir/build/volt-release.apk}"
 notes="${2:-Volt for Android update.}"
 repo=vlang/volt-android-releases
+source "$script_dir/release-size.sh"
+
+release_dir=$(mktemp -d "${TMPDIR:-/tmp}/volt-apk-publish.XXXXXX")
+trap 'rm -rf "$release_dir"' EXIT
+cp "$apk" "$release_dir/volt-release.apk"
+check_release_apk_size "$release_dir/volt-release.apk"
 
 sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Library/Android/sdk}}"
 if [[ ! -d "$sdk" && -z "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}" ]]; then
@@ -32,9 +38,6 @@ signer_digests() {
 	printf '%s\n' "$digests"
 }
 
-release_dir=$(mktemp -d "${TMPDIR:-/tmp}/volt-apk-publish.XXXXXX")
-trap 'rm -rf "$release_dir"' EXIT
-cp "$apk" "$release_dir/volt-release.apk"
 version=$(version_code "$release_dir/volt-release.apk")
 signers=$(signer_digests "$release_dir/volt-release.apk")
 
