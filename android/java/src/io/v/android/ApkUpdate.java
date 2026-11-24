@@ -13,7 +13,11 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.text.format.Formatter;
 import android.util.Log;
+import android.view.View;
+import android.widget.ProgressBar;
+import android.widget.TextView;
 import android.widget.Toast;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -32,6 +36,7 @@ final class ApkUpdate {
 	private static final int ALLOW_INSTALL = 301;
 	private static final int INSTALL_APK = 302;
 	private static final long CHECK_INTERVAL = TimeUnit.MINUTES.toMillis(30);
+	private static final long PROGRESS_INTERVAL_MS = 200;
 	private static final long MAX_APK_BYTES = 256L * 1024 * 1024;
 	private static final String STATE_APK = "update_apk";
 	private static final String STATE_REQUEST = "update_request";
@@ -39,6 +44,7 @@ final class ApkUpdate {
 
 	private final VActivity activity;
 	private AlertDialog prompt;
+	private AlertDialog downloadDialog;
 	private boolean resumed;
 	private boolean closed;
 	private long nextCheck;
@@ -47,6 +53,10 @@ final class ApkUpdate {
 	private Thread download;
 	private File apk;
 	private int externalRequest;
+
+	private interface DownloadProgress {
+		void update(long downloaded, long length);
+	}
 
 	ApkUpdate(VActivity activity) {
 		this.activity = activity;
@@ -102,6 +112,7 @@ final class ApkUpdate {
 	void close() {
 		closed = true;
 		if (prompt != null) prompt.dismiss();
+		dismissDownloadProgress();
 		if (download != null) download.interrupt();
 		// Keep a prepared APK across recreation and while the installer may be reading it.
 		if (activity.isFinishing() && externalRequest != INSTALL_APK) discardApk();
@@ -129,13 +140,12 @@ final class ApkUpdate {
 	}
 
 	private void startDownload(final int version) {
-		Toast.makeText(activity, VoltLanguage.resources(activity).getText(R.string.apk_update_downloading),
-			Toast.LENGTH_SHORT).show();
+		final DownloadProgress progress = showDownloadProgress();
 		download = new Thread(new Runnable() {
 			@Override public void run() {
 				File result = null;
 				try {
-					result = downloadApk(version);
+					result = downloadApk(version, progress);
 				} catch (IOException | PackageManager.NameNotFoundException e) {
 					Log.w("VoltUpdate", "APK download failed", e);
 				}
@@ -150,8 +160,48 @@ final class ApkUpdate {
 		download.start();
 	}
 
+	private DownloadProgress showDownloadProgress() {
+		final Context strings = VoltLanguage.resources(activity);
+		View content = activity.getLayoutInflater().inflate(R.layout.apk_update_progress, null);
+		final ProgressBar bar = content.findViewById(R.id.apk_update_progress_bar);
+		final TextView size = content.findViewById(R.id.apk_update_progress_size);
+		downloadDialog = new AlertDialog.Builder(activity)
+			.setTitle(strings.getText(R.string.apk_update_downloading))
+			.setView(content)
+			.setCancelable(false)
+			.show();
+		DownloadProgress progress = new DownloadProgress() {
+			@Override public void update(final long downloaded, final long length) {
+				activity.runOnUiThread(new Runnable() {
+					@Override public void run() {
+						if (downloadDialog == null) return;
+						bar.setIndeterminate(length <= 0);
+						String amount = Formatter.formatFileSize(strings, downloaded);
+						if (length > 0) {
+							bar.setMax((int) length);
+							bar.setProgress((int) downloaded);
+							size.setText(strings.getString(R.string.apk_update_progress_known_size, amount,
+								Formatter.formatFileSize(strings, length)));
+						} else {
+							size.setText(strings.getString(R.string.apk_update_progress_unknown_size, amount));
+						}
+					}
+				});
+			}
+		};
+		progress.update(0, -1);
+		return progress;
+	}
+
+	private void dismissDownloadProgress() {
+		if (downloadDialog == null) return;
+		downloadDialog.dismiss();
+		downloadDialog = null;
+	}
+
 	private void downloadFinished(File downloaded) {
 		download = null;
+		dismissDownloadProgress();
 		if (closed || activity.isFinishing()) {
 			if (downloaded != null) downloaded.delete();
 			return;
@@ -243,7 +293,7 @@ final class ApkUpdate {
 		}
 	}
 
-	private File downloadApk(int version) throws IOException, PackageManager.NameNotFoundException {
+	private File downloadApk(int version, DownloadProgress progress) throws IOException, PackageManager.NameNotFoundException {
 		File directory = ApkUpdateProvider.directory(activity);
 		if (!directory.mkdirs() && !directory.isDirectory()) throw new IOException("Cannot create APK cache");
 		File file = File.createTempFile("volt-" + version + "-", ".apk", directory);
@@ -253,6 +303,8 @@ final class ApkUpdate {
 			try (InputStream in = connection.getInputStream(); FileOutputStream out = new FileOutputStream(file)) {
 				long length = connection.getContentLengthLong();
 				if (length > MAX_APK_BYTES) throw new IOException("APK is too large");
+				progress.update(0, length);
+				long nextProgress = SystemClock.elapsedRealtime() + PROGRESS_INTERVAL_MS;
 				byte[] buffer = new byte[64 * 1024];
 				long total = 0;
 				int count;
@@ -261,8 +313,14 @@ final class ApkUpdate {
 					if (total > MAX_APK_BYTES) throw new IOException("APK is too large");
 					if (Thread.currentThread().isInterrupted()) throw new IOException("APK download interrupted");
 					out.write(buffer, 0, count);
+					long now = SystemClock.elapsedRealtime();
+					if (now >= nextProgress) {
+						progress.update(total, length);
+						nextProgress = now + PROGRESS_INTERVAL_MS;
+					}
 				}
 				if (length >= 0 && total != length) throw new IOException("Incomplete APK download");
+				progress.update(total, total);
 			} finally {
 				connection.disconnect();
 			}

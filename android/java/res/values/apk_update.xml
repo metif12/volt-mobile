@@ -5,5 +5,7 @@
 	<string name="apk_update_install">Update</string>
 	<string name="apk_update_later">Later</string>
 	<string name="apk_update_downloading">Downloading Volt update…</string>
+	<string name="apk_update_progress_known_size">%1$s of %2$s downloaded</string>
+	<string name="apk_update_progress_unknown_size">%1$s downloaded</string>
 	<string name="apk_update_failed">Couldn’t prepare the Volt update. Try again later.</string>
 </resources>

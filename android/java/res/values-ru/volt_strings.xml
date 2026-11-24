@@ -15,5 +15,7 @@
 	<string name="apk_update_install">Обновить</string>
 	<string name="apk_update_later">Позже</string>
 	<string name="apk_update_downloading">Загрузка обновления Volt…</string>
+	<string name="apk_update_progress_known_size">Загружено %1$s из %2$s</string>
+	<string name="apk_update_progress_unknown_size">Загружено %1$s</string>
 	<string name="apk_update_failed">Не удалось подготовить обновление Volt. Повторите попытку позже.</string>
 </resources>

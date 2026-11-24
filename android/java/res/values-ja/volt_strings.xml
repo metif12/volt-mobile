@@ -15,5 +15,7 @@
 	<string name="apk_update_install">アップデート</string>
 	<string name="apk_update_later">後で</string>
 	<string name="apk_update_downloading">Volt のアップデートをダウンロード中…</string>
+	<string name="apk_update_progress_known_size">%2$s 中 %1$s をダウンロード済み</string>
+	<string name="apk_update_progress_unknown_size">%1$s をダウンロード済み</string>
 	<string name="apk_update_failed">Volt のアップデートを準備できませんでした。後でもう一度お試しください。</string>
 </resources>
