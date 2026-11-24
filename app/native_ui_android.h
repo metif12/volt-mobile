@@ -3,7 +3,7 @@
 
 #include "platform_android.h"
 
-extern void volt_ui_start(char *dir, char *version);
+extern void volt_ui_start(char *dir, char *version, char *emote_files);
 extern void volt_ui_render(double width, double height);
 extern void volt_ui_drain_inbox(void);
 extern void volt_ui_event(unsigned char *data, int len);
@@ -25,7 +25,7 @@ static struct {
 } volt_ui_methods;
 
 JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeStartUi(JNIEnv *env, jclass cls,
-		jstring dir, jstring version_name) {
+		jstring dir, jstring version_name, jstring emote_files) {
 	pthread_once(&volt_runtime, _vinit);
 	volt_ui_methods.tree = (*env)->GetStaticMethodID(env, cls, "renderVoltTree", "([B)V");
 	volt_ui_methods.text = (*env)->GetStaticMethodID(env, cls, "voltText", "(Ljava/lang/String;)[B");
@@ -40,14 +40,14 @@ JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeStartUi(JNIEnv *env,
 		"(Ljava/lang/String;DLjava/lang/String;I)D");
 	volt_ui_methods.timer = (*env)->GetStaticMethodID(env, cls, "scheduleVoltTimer", "(JJ)V");
 	const char *path = (*env)->GetStringUTFChars(env, dir, NULL);
-	if (path != NULL) {
-		const char *version = (*env)->GetStringUTFChars(env, version_name, NULL);
-		if (version != NULL) {
-			volt_ui_start((char *)path, (char *)version);
-			(*env)->ReleaseStringUTFChars(env, version_name, version);
-		}
-		(*env)->ReleaseStringUTFChars(env, dir, path);
+	const char *version = (*env)->GetStringUTFChars(env, version_name, NULL);
+	const char *emotes = (*env)->GetStringUTFChars(env, emote_files, NULL);
+	if (path != NULL && version != NULL && emotes != NULL) {
+		volt_ui_start((char *)path, (char *)version, (char *)emotes);
 	}
+	if (emotes != NULL) (*env)->ReleaseStringUTFChars(env, emote_files, emotes);
+	if (version != NULL) (*env)->ReleaseStringUTFChars(env, version_name, version);
+	if (path != NULL) (*env)->ReleaseStringUTFChars(env, dir, path);
 }
 
 JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeRenderUi(JNIEnv *env, jclass cls,

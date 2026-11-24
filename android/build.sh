@@ -84,9 +84,11 @@ package_inputs=$(mktemp -d "$out_dir/package-inputs.XXXXXX")
 trap 'rm -rf "$package_inputs"' EXIT
 java_overrides="$package_inputs/java"
 video_assets="$package_inputs/video-assets"
+emote_assets="$package_inputs/emote-assets"
 transcription="$package_inputs/transcription"
 cp -R "$script_dir/java" "$java_overrides"
-mkdir -p "$java_overrides/res/raw" "$video_assets"
+mkdir -p "$java_overrides/res/raw" "$video_assets" "$emote_assets/emotes"
+cp "$script_dir"/../../static/img/emotes/*.webp "$emote_assets/emotes/"
 sed '/^#/d' "$app_dir/isrg_roots.pem" > "$java_overrides/res/raw/volt_isrg_root.pem"
 "$script_dir/../../scripts/prepare-video-codec.sh" "$video_assets" --android
 "$script_dir/transcription/build.sh" "$transcription" "$archs"
@@ -102,6 +104,7 @@ sed '/^#/d' "$app_dir/isrg_roots.pem" > "$java_overrides/res/raw/volt_isrg_root.
 	--assets "$transcription/assets" \
 	--libs "$transcription/libs" \
 	--assets "$video_assets" \
+	--assets "$emote_assets" \
 	--archs "$archs" \
 	"${v_flags[@]}" \
 	${extra[@]+"${extra[@]}"} \

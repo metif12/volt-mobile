@@ -161,10 +161,15 @@ fn append_android_node(mut nodes []AndroidNode, el ui2.Element, parent int, inde
 }
 
 @[export: 'volt_ui_start']
-fn android_ui_start(dir &char, version &char) {
+fn android_ui_start(dir &char, version &char, emote_files &char) {
 	android_files_dir = unsafe { cstring_to_vstring(dir) }
 	android_version = unsafe { cstring_to_vstring(version) }
 	mut a := app()
+	for file in unsafe { cstring_to_vstring(emote_files) }.split_into_lines() {
+		if file.ends_with('.webp') {
+			a.emotes[file.trim_string_right('.webp')] = true
+		}
+	}
 	if a.started && a.language == .automatic {
 		a.use_russian = interface_uses_russian(a.language)
 		a.transcript_layout.invalidate_from(0)

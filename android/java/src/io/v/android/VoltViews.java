@@ -39,6 +39,8 @@ import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
+import java.io.IOException;
+import java.io.InputStream;
 import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -512,7 +514,9 @@ final class VoltViews {
 				}
 				options.inJustDecodeBounds = false;
 			}
-			final Bitmap bitmap = BitmapFactory.decodeFile(path, options);
+			final Bitmap bitmap = path.startsWith("asset:")
+				? decodeAsset(path.substring("asset:".length()))
+				: BitmapFactory.decodeFile(path, options);
 			if (bitmap == null || Thread.currentThread().isInterrupted()) return;
 			images.put(path, bitmap);
 			main.post(new Runnable() {
@@ -523,6 +527,14 @@ final class VoltViews {
 					}
 				}
 			});
+		}
+	}
+
+	private Bitmap decodeAsset(String path) {
+		try (InputStream input = activity.getAssets().open(path)) {
+			return BitmapFactory.decodeStream(input);
+		} catch (IOException e) {
+			return null;
 		}
 	}
 

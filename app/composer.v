@@ -28,6 +28,31 @@ struct ComposerRow {
 // Match the custom renderer's text-area wrapping so the grow limit and the
 // caret use the same rows as the editor. Row positions count Unicode runes.
 fn composer_rows(text []rune, width f64, text_style ui2.TextStyle) []ComposerRow {
+	return wrapped_text_rows(TextWidths{ text: text, style: text_style }, width)
+}
+
+struct TextWidths {
+	text   []rune
+	style  ui2.TextStyle
+	inline map[int]f64
+}
+
+fn (t TextWidths) measure(from int, to int) f64 {
+	if t.inline.len == 0 {
+		return volt_measure_text_width(t.text[from..to].string(), t.style)
+	}
+	mut segment_start := from
+	mut width := 0.0
+	for index in from .. to {
+		inline_width := t.inline[index] or { continue }
+		width += volt_measure_text_width(t.text[segment_start..index].string(), t.style) + inline_width
+		segment_start = index + 1
+	}
+	return width + volt_measure_text_width(t.text[segment_start..to].string(), t.style)
+}
+
+fn wrapped_text_rows(widths TextWidths, width f64) []ComposerRow {
+	text := widths.text
 	mut rows := []ComposerRow{}
 	mut paragraph_start := 0
 	for i, r in text {
@@ -36,21 +61,22 @@ fn composer_rows(text []rune, width f64, text_style ui2.TextStyle) []ComposerRow
 				paragraph_start = i + 1
 				continue
 			}
-			wrap_composer_paragraph(mut rows, text, paragraph_start, i, width, text_style)
+			wrap_composer_paragraph(mut rows, widths, paragraph_start, i, width)
 			paragraph_start = i + 1
 		}
 	}
-	wrap_composer_paragraph(mut rows, text, paragraph_start, text.len, width, text_style)
+	wrap_composer_paragraph(mut rows, widths, paragraph_start, text.len, width)
 	return rows
 }
 
-fn wrap_composer_paragraph(mut rows []ComposerRow, text []rune, from int, to int, width f64, text_style ui2.TextStyle) {
+fn wrap_composer_paragraph(mut rows []ComposerRow, widths TextWidths, from int, to int, width f64) {
+	text := widths.text
 	mut row_start := from
 	for {
 		// Find the edge of this row without measuring the rest of a long paragraph.
 		mut probe := math.min(row_start + 32, to)
 		mut fitted := row_start
-		for volt_measure_text_width(text[row_start..probe].string(), text_style) <= width {
+		for widths.measure(row_start, probe) <= width {
 			if probe == to {
 				rows << ComposerRow{row_start, to}
 				return
@@ -62,7 +88,7 @@ fn wrap_composer_paragraph(mut rows []ComposerRow, text []rune, from int, to int
 		mut high := probe - 1
 		for low < high {
 			mid := (low + high + 1) / 2
-			if volt_measure_text_width(text[row_start..mid].string(), text_style) <= width {
+			if widths.measure(row_start, mid) <= width {
 				low = mid
 			} else {
 				high = mid - 1

@@ -636,7 +636,7 @@ fn (mut layout TranscriptLayout) invalidate_from(index int) {
 	}
 }
 
-fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left bool, chat ChatItem) f64 {
+fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left bool, chat ChatItem, emotes map[string]bool) f64 {
 	exact := volt_text_measurement_exact()
 	if width != layout.width || exact != layout.exact || messages_left != layout.messages_left {
 		layout.rows.clear()
@@ -690,14 +690,16 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 		} else {
 			status_space := if inline_status { status_w } else { 0.0 }
 			text_style := style(c_text, text_size, false)
+			catalog := if m.file.id == 0 && !m.decrypt_failed { emotes } else { map[string]bool{} }
 			lines = wrap_message_text(display_message_text(m, app().use_russian), text_style, math.max(1.0, inner_limit -
-				status_space - 2), m.id > 0 && m.file.id == 0)
+				status_space - 2), m.id > 0 && m.file.id == 0, catalog)
 			mut line_width := 0.0
 			for line in lines {
-				line_width = math.max(line_width, volt_measure_text_width(line.text, text_style))
+				line_width = math.max(line_width, line.width)
+				body_h += line.height
 			}
 			inner_w = math.max(inner_w, math.ceil(line_width) + status_space + 2)
-			body_h = line_h * math.max(1.0, f64(lines.len))
+			body_h = math.max(line_h, body_h)
 		}
 		end := y + 2 * bubble_pad_y + meta_space + quote_space + body_h + reaction_space
 		layout.rows << MsgRow{
@@ -904,10 +906,13 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 		for i, line in row.lines {
 			if line.text != '' {
 				content << message_line_elements(line, '${key}:${i}', ui2.rect(bubble_pad_x,
-					ty + line_h * i, text_w, line_h), style(text_color, text_size, false))
+					ty, text_w, line.height), style(text_color, text_size, false))
 			}
+			ty += line.height
 		}
-		ty += line_h * math.max(1.0, f64(row.lines.len))
+		if row.lines.len == 0 {
+			ty += line_h
+		}
 		if inline_status {
 			content << send_status(a, m, ui2.rect(status_x, ty - line_h, status_w, line_h))
 		}
@@ -986,7 +991,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	list_h := math.max(0.0, available_h - composer_h)
 	a.media.viewport_h = list_h
 	width := transcript_width()
-	content_h := a.transcript_layout.update(a.msgs, width, a.mobile_messages_left, a.chat)
+	content_h := a.transcript_layout.update(a.msgs, width, a.mobile_messages_left, a.chat, a.emotes)
 	offset := if a.has_more { older_h } else { 0.0 }
 	transcript_id := 'transcript_${a.chat.id}_${a.transcript_gen}'
 	old_scroll := volt_scroll_offset(transcript_id)

@@ -11,9 +11,25 @@ struct MessageLink {
 	url   string
 }
 
+struct MessageSpan {
+	start int
+	end   int
+	url   string
+	emote string
+	size  f64
+}
+
+struct MessageLineSpan {
+	MessageSpan
+	x     f64
+	end_x f64
+}
+
 struct MessageLine {
-	text  string
-	links []MessageLink
+	text   string
+	spans  []MessageLineSpan
+	width  f64
+	height f64 = line_h
 }
 
 const https_prefix = 'https://'
@@ -69,37 +85,69 @@ fn trim_message_link(url string) string {
 	return url[..end]
 }
 
-fn wrap_message_text(text string, text_style ui2.TextStyle, width f64, allow_links bool) []MessageLine {
-	if allow_links && text.contains('://') {
-		runes := text.runes()
-		links := message_links(runes)
-		if links.len > 0 {
-			mut lines := []MessageLine{}
-			mut next_link := 0
-			for row in composer_rows(runes, width, text_style) {
-				mut fragments := []MessageLink{}
-				for next_link < links.len && links[next_link].start < row.end {
-					link := links[next_link]
-					fragments << MessageLink{
-						start: math.max(row.start, link.start) - row.start
-						end:   math.min(row.end, link.end) - row.start
-						url:   link.url
-					}
-					if link.end > row.end {
-						break
-					}
-					next_link++
-				}
-				lines << MessageLine{runes[row.start..row.end].string(), fragments}
-			}
-			return lines
+fn wrap_message_text(text string, text_style ui2.TextStyle, width f64, allow_links bool, emotes map[string]bool) []MessageLine {
+	if (allow_links && text.contains('://')) || (emotes.len > 0 && text.contains(':')) {
+		runes, spans := message_spans(text.runes(), allow_links, emotes, width)
+		if spans.len > 0 {
+			return wrap_message_spans(runes, spans, text_style, width)
 		}
 	}
-	return volt_wrap_text_to_width(text, text_style, width).map(MessageLine{ text: it })
+	return volt_wrap_text_to_width(text, text_style, width).map(MessageLine{
+		text:  it
+		width: volt_measure_text_width(it, text_style)
+	})
+}
+
+fn wrap_message_spans(runes []rune, spans []MessageSpan, text_style ui2.TextStyle, width f64) []MessageLine {
+	mut inline := map[int]f64{}
+	for span in spans {
+		if span.emote != '' {
+			inline[span.start] = span.size
+		}
+	}
+	widths := TextWidths{
+		text:   runes
+		style:  text_style
+		inline: inline
+	}
+	mut lines := []MessageLine{}
+	mut next_span := 0
+	for row in wrapped_text_rows(widths, width) {
+		mut fragments := []MessageLineSpan{}
+		mut height := line_h
+		for next_span < spans.len && spans[next_span].start < row.end {
+			span := spans[next_span]
+			fragment_start := math.max(row.start, span.start)
+			fragment_end := math.min(row.end, span.end)
+			if fragment_start < fragment_end {
+				fragments << MessageLineSpan{
+					MessageSpan: MessageSpan{
+						...span
+						start: fragment_start - row.start
+						end:   fragment_end - row.start
+					}
+					x:           widths.measure(row.start, fragment_start)
+					end_x:       widths.measure(row.start, fragment_end)
+				}
+				height = math.max(height, span.size)
+			}
+			if span.end > row.end {
+				break
+			}
+			next_span++
+		}
+		lines << MessageLine{
+			text:   runes[row.start..row.end].string()
+			spans:  fragments
+			width:  widths.measure(row.start, row.end)
+			height: height
+		}
+	}
+	return lines
 }
 
 fn message_line_elements(line MessageLine, key string, frame ui2.Rect, text_style ui2.TextStyle) []ui2.Element {
-	if line.links.len == 0 {
+	if line.spans.len == 0 {
 		return [label(line.text, frame, text_style)]
 	}
 	link_style := ui2.TextStyle{
@@ -111,25 +159,33 @@ fn message_line_elements(line MessageLine, key string, frame ui2.Rect, text_styl
 	mut elements := []ui2.Element{}
 	mut offset := 0
 	mut x := 0.0
-	for i, link in line.links {
-		prefix_w := volt_measure_text_width(runes[..link.start].string(), text_style)
-		if link.start > offset {
-			elements << label(runes[offset..link.start].string(), ui2.rect(frame.x + x, frame.y,
-				math.ceil(prefix_w - x) + 1, frame.height), text_style)
+	for i, span in line.spans {
+		if span.start > offset {
+			elements << label(runes[offset..span.start].string(), ui2.rect(frame.x + x, frame.y,
+				math.ceil(span.x - x) + 1, frame.height), text_style)
 		}
-		x = volt_measure_text_width(runes[..link.end].string(), text_style)
-		link_w := math.min(frame.width - prefix_w, math.ceil(x - prefix_w) + 1)
-		link_text := runes[link.start..link.end].string()
-		elements << ui2.Element{
-			...ui2.button_view('message_link:${key}:${i}', ui2.rect(frame.x + prefix_w,
-				frame.y, link_w, frame.height), ui2.BoxStyle{ transparent: true }, [
-				label(link_text, ui2.rect(0, 0, link_w, frame.height), link_style),
-			])
-			action_id:           'open_message_link:${link.url}'
-			accessibility_role:  'link'
-			accessibility_label: link.url
+		span_x := frame.x + span.x
+		if span.emote != '' {
+			elements << ui2.Element{
+				...ui2.image('', 'asset:emotes/${span.emote}.webp', ui2.rect(span_x,
+					frame.y + (frame.height - span.size) / 2, span.size, span.size))
+				accessibility_label: ':${span.emote}:'
+			}
+		} else {
+			link_w := math.min(frame.width - span.x, math.ceil(span.end_x - span.x) + 1)
+			link_text := runes[span.start..span.end].string()
+			elements << ui2.Element{
+				...ui2.button_view('message_link:${key}:${i}', ui2.rect(span_x,
+					frame.y, link_w, frame.height), ui2.BoxStyle{ transparent: true }, [
+					label(link_text, ui2.rect(0, 0, link_w, frame.height), link_style),
+				])
+				action_id:           'open_message_link:${span.url}'
+				accessibility_role:  'link'
+				accessibility_label: span.url
+			}
 		}
-		offset = link.end
+		x = span.end_x
+		offset = span.end
 	}
 	if offset < runes.len {
 		elements << label(runes[offset..].string(), ui2.rect(frame.x + x, frame.y,

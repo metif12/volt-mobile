@@ -108,7 +108,7 @@ fn test_layout_transcript_reserves_image_height() {
 	]
 	mut layout := TranscriptLayout{}
 	width := 280.0 + reply_action_w + reaction_action_w + 2 * bubble_pad_x
-	height := layout.update(msgs, width, false, ChatItem{})
+	height := layout.update(msgs, width, false, ChatItem{}, {})
 	rows := layout.rows
 	// 560 x 400 shrinks to the 280-point limit: 280 x 200.
 	assert rows[0].image_w == 280 && rows[0].image_h == 200
@@ -134,7 +134,7 @@ fn test_layout_aligns_outgoing_text_and_images_until_left_alignment_is_enabled()
 	]
 	width := 240.0
 	mut layout := TranscriptLayout{}
-	layout.update(msgs, width, false, ChatItem{})
+	layout.update(msgs, width, false, ChatItem{}, {})
 	assert layout.rows.map(it.right_aligned) == [false, true, true, true]
 	assert layout.rows[0].body_w < width - reply_action_w - reaction_action_w
 	assert layout.rows[1].body_w <= width - reply_action_w - reaction_action_w
@@ -143,10 +143,10 @@ fn test_layout_aligns_outgoing_text_and_images_until_left_alignment_is_enabled()
 		image_status_h
 	assert layout.rows[3].body_w < width
 	right_widths := layout.rows.map(it.body_w)
-	layout.update(msgs, width, true, ChatItem{})
+	layout.update(msgs, width, true, ChatItem{}, {})
 	assert layout.rows.all(!it.right_aligned)
 	assert layout.rows.map(it.body_w) == right_widths
-	layout.update(msgs, width, false, ChatItem{})
+	layout.update(msgs, width, false, ChatItem{}, {})
 	assert layout.rows[1].right_aligned
 }
 
@@ -193,7 +193,7 @@ fn test_live_message_reconciles_pending_send_and_ignores_duplicate_confirmation(
 			MsgItem{ user_id: 29, client_id: 'next', text: 'next', state: .pending },
 		]
 	}
-	a.transcript_layout.update(a.msgs, 280, false, a.chat)
+	a.transcript_layout.update(a.msgs, 280, false, a.chat, a.emotes)
 	msg := MsgItem{
 		id:        9
 		chat_id:   42
@@ -206,7 +206,7 @@ fn test_live_message_reconciles_pending_send_and_ignores_duplicate_confirmation(
 	assert a.msgs.map(it.id) == [3, 9, 11, 0]
 	assert a.msgs.last().client_id == 'next'
 	assert a.transcript_layout.rows.len == 1
-	a.transcript_layout.update(a.msgs, 280, false, a.chat)
+	a.transcript_layout.update(a.msgs, 280, false, a.chat, a.emotes)
 	a.scroll_bottom = 0
 	add_live_message(mut a, msg)
 	assert a.msgs.map(it.id) == [3, 9, 11, 0]
@@ -217,9 +217,9 @@ fn test_live_message_reconciles_pending_send_and_ignores_duplicate_confirmation(
 fn test_transcript_range_keeps_group_headers_and_limits_rows_for_long_history() {
 	msgs := []MsgItem{len: 1000, init: MsgItem{ user_id: index % 2 + 1, text: 'Message' }}
 	mut layout := TranscriptLayout{}
-	height := layout.update(msgs, 280, false, ChatItem{})
+	height := layout.update(msgs, 280, false, ChatItem{}, {})
 	assert height > 50_000
-	assert layout.update(msgs, 280, false, ChatItem{}) == height
+	assert layout.update(msgs, 280, false, ChatItem{}, {}) == height
 	i := 500
 	// Keep the whole bubble mounted when its metadata enters the overscan window.
 	offset := layout.rows[i].y + 10 - 600

@@ -18,7 +18,7 @@ fn test_message_links_keep_query_and_balanced_punctuation() {
 fn test_each_wrapped_part_opens_the_full_message_link() {
 	url := 'https://example.com/very/long/path/that/continues/after/wrapping?query=1#end'
 	text_style := style(c_text, text_size, false)
-	lines := wrap_message_text('See ${url}, please.', text_style, 145, true)
+	lines := wrap_message_text('See ${url}, please.', text_style, 145, true, {})
 	mut fragments := []string{}
 	for i, line in lines {
 		for element in message_line_elements(line, '42:${i}', ui2.rect(0, i * line_h, 147, line_h),
@@ -37,7 +37,7 @@ fn test_transcript_links_only_in_confirmed_text_messages() {
 	url := 'https://example.com'
 	mut a := App{}
 	msgs := [MsgItem{ id: 42, text: url }, MsgItem{ client_id: 'pending', text: url, state: .failed }]
-	a.transcript_layout.update(msgs, 350, false, a.chat)
+	a.transcript_layout.update(msgs, 350, false, a.chat, a.emotes)
 	for i, msg in msgs {
 		bubble := message_bubble(mut a, msg, a.transcript_layout.rows[i], i.str(), 0, 0, false)
 		links := bubble.children.filter(it.accessibility_role == 'link')

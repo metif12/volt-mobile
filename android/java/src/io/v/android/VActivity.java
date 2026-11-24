@@ -32,6 +32,7 @@ import android.os.Process;
 import android.os.ext.SdkExtensions;
 import android.provider.MediaStore;
 import android.provider.Settings;
+import android.text.TextUtils;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 import android.widget.Toast;
@@ -57,7 +58,7 @@ public class VActivity extends Activity {
 	static final int PHOTO_PICKER_FAILED = 1;
 	static final int PHOTO_READ_FAILED = 2;
 
-	static native void nativeStartUi(String filesDir, String versionName);
+	static native void nativeStartUi(String filesDir, String versionName, String emoteFiles);
 	static native void nativeRenderUi(double width, double height);
 	static native void nativeDrainInbox();
 	static native void nativeUiEvent(byte[] action);
@@ -123,8 +124,17 @@ public class VActivity extends Activity {
 		voltViews = new VoltViews(this);
 		activeActivity = this;
 		setContentView(voltViews.root);
-		nativeStartUi(getFilesDir().getAbsolutePath(), installedVersionName());
+		nativeStartUi(getFilesDir().getAbsolutePath(), installedVersionName(), bundledEmotes());
 		if (savedInstanceState == null) receiveShare(getIntent());
+	}
+
+	private String bundledEmotes() {
+		try {
+			String[] files = getAssets().list("emotes");
+			return files == null ? "" : TextUtils.join("\n", files);
+		} catch (IOException e) {
+			return "";
+		}
 	}
 
 	private String installedVersionName() {

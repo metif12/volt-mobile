@@ -234,6 +234,7 @@ mut:
 	transcript_gen    int
 	transcript_new    bool
 	transcript_layout TranscriptLayout
+	emotes            map[string]bool
 	image_viewer      ImageViewer
 	media             ChatMedia
 	// The Android draft's layout and Send tap are processed on the UI thread.
@@ -769,11 +770,11 @@ fn load_older(mut a App) {
 				return
 			}
 			width := transcript_width()
-			before_h := a.transcript_layout.update(a.msgs, width, a.mobile_messages_left, a.chat)
+			before_h := a.transcript_layout.update(a.msgs, width, a.mobile_messages_left, a.chat, a.emotes)
 			update_thread_root(mut a, page.root)
 			merge_history(mut a, page.messages)
 			a.has_more = page.has_more
-			a.keep_offset = a.transcript_layout.update(a.msgs, width, a.mobile_messages_left, a.chat) - before_h
+			a.keep_offset = a.transcript_layout.update(a.msgs, width, a.mobile_messages_left, a.chat, a.emotes) - before_h
 			if !a.has_more {
 				a.keep_offset -= older_h
 			}
