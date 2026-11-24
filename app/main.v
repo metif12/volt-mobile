@@ -117,6 +117,9 @@ fn build() ui2.Element {
 	if a.call.phase != .idle || a.call_notice != '' {
 		children << voice_call_view(a.call, a.call_notice, b)
 	}
+	if a.screen == .chat && a.bot_callback.chat_id == a.chat.id && a.bot_callback.notice != '' {
+		children << bot_callback_feedback(a.bot_callback, b, top)
+	}
 	return ui2.screen(if a.screen == .chat {
 		chat_panel_color(a.appearance.saved.color)
 	} else {
@@ -314,6 +317,14 @@ fn on_event(id string) {
 					jump_from_media(mut a, id.all_after(':').int())
 				}
 			}
+		}
+		volt_refresh()
+		return
+	}
+	if a.screen == .chat && a.bot_callback.chat_id == a.chat.id && a.bot_callback.alert {
+		if id in ['dismiss_bot_callback', 'back'] {
+			a.bot_callback.notice = ''
+			a.bot_callback.alert = false
 		}
 		volt_refresh()
 		return
@@ -538,7 +549,9 @@ fn on_event(id string) {
 			platform_open_battery_settings()
 		}
 		else {
-			if id.starts_with('slider:${transparency_slider}:') {
+			if id.starts_with('bot_callback:') {
+				press_bot_button(mut a, id)
+			} else if id.starts_with('slider:${transparency_slider}:') {
 				update_transparency_draft(mut a, id.all_after_last(':').f64())
 			} else if id.starts_with('chat:') {
 				chat_id := id.all_after(':').int()

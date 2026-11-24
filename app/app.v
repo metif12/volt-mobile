@@ -104,6 +104,7 @@ enum SendState {
 }
 
 struct MsgItem {
+	bot_keyboard [][]BotKeyboardButton
 	id             int
 	user           string
 	user_id        int
@@ -194,6 +195,7 @@ mut:
 @[heap]
 struct App {
 mut:
+	bot_callback BotCallbackState
 	started              bool
 	screen               Screen = .login
 	tab                  HomeTab
@@ -634,6 +636,7 @@ fn logout(mut a App, reason string) {
 	a.image_viewer = ImageViewer{}
 	discard_pending_image(mut a)
 	a.revealed_images.clear()
+	a.bot_callback = BotCallbackState{ serial: a.bot_callback.serial + 1 }
 	a.msgs = []
 	a.reply_to_id = 0
 	a.reply_sources.clear()
@@ -745,6 +748,7 @@ fn open_chat_scope(mut a App, chat ChatItem) {
 	a.message_actions_target = 0
 	a.reply_scope++
 	// Messages still being sent stay at the end of the transcript.
+	a.bot_callback = BotCallbackState{ serial: a.bot_callback.serial + 1 }
 	a.msgs = a.outbox.filter(it.chat.id == chat.id && it.chat.thread_id == chat.thread_id).map(it.item)
 	a.transcript_layout.invalidate_from(0)
 	a.transcript_gen++
@@ -1370,6 +1374,7 @@ fn (mut c Crypto) read_up_to(chat ChatItem) int {
 fn msg_item(m ApiMsg, text string) MsgItem {
 	file := parse_file_message(text) or { forwarded_image_file(text) }
 	return MsgItem{
+		bot_keyboard: message_bot_keyboard(m)
 		id:          m.id
 		user:        m.user
 		user_id:     m.user_id

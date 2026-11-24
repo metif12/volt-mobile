@@ -93,6 +93,7 @@ struct ApiServer {
 }
 
 struct ApiMsg {
+	bot_keyboard string
 	id          int
 	user        string
 	user_id     int

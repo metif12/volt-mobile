@@ -744,7 +744,11 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 		if change_space > 0 {
 			inner_w = math.max(inner_w, volt_measure_text_width(status, style(c_dim, 10, false)) + 2)
 		}
-		end := y + 2 * bubble_pad_y + meta_space + quote_space + body_h + change_space + reaction_space
+		if m.bot_keyboard.len > 0 {
+			inner_w = math.max(inner_w, 285)
+		}
+		end := y + 2 * bubble_pad_y + meta_space + quote_space + body_h + change_space + reaction_space +
+			bot_keyboard_height(m)
 		layout.rows << MsgRow{
 			y:             y
 			end:           end
@@ -999,6 +1003,8 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 		content << reaction_chip(m, m.reactions[i], a.user_id,
 			ui2.rect(bubble_pad_x + frame.x, ty + frame.y, frame.width, frame.height))
 	}
+	if row.reactions.len > 0 { ty += row.reactions.last().y + reaction_chip_h }
+	content << bot_keyboard_buttons(a, m, bubble_pad_x, ty, w)
 	frame := ui2.rect(x, y, row.body_w, row.end - row.y)
 	bg := if m.is_deleted {
 		deleted_message_box()

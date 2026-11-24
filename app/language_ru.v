@@ -138,6 +138,8 @@ const russian_text = {
 	'No threads yet': 'Пока нет веток'
 	'Thread closed': 'Ветка закрыта'
 	'Could not load threads': 'Не удалось загрузить ветки'
+	'The bot didn’t respond.': 'Бот не ответил.'
+	'Could not press this button. It may have changed.': 'Не удалось нажать кнопку. Возможно, она изменилась.'
 	'Messages are shared with this bot': 'Сообщения передаются этому боту'
 	'End-to-end encrypted': 'Сквозное шифрование'
 	'Enter a color like #5865f2': 'Введите цвет в формате #5865f2'

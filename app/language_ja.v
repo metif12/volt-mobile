@@ -135,6 +135,8 @@ const japanese_text = {
 	'No threads yet': 'スレッドはまだありません'
 	'Thread closed': 'スレッドは閉じられています'
 	'Could not load threads': 'スレッドを読み込めませんでした'
+	'The bot didn’t respond.': 'ボットから応答がありません。'
+	'Could not press this button. It may have changed.': 'ボタンを押せませんでした。ボタンが変更された可能性があります。'
 	'Messages are shared with this bot': 'メッセージはこのボットと共有されます'
 	'End-to-end encrypted': 'エンドツーエンド暗号化'
 	'Enter a color like #5865f2': '#5865f2 のような形式で色を入力'
