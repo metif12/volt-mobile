@@ -1,0 +1,10 @@
+/* The app loads libvolt through JNI. Keep the NativeActivity entry point used
+ * by vab's native activity support. Everything else is internal to libvolt. */
+{
+	global:
+		ANativeActivity_onCreate;
+		JNI_On*;
+		Java_im_volt_android_*;
+	local:
+		*;
+};

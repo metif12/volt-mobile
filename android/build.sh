@@ -76,8 +76,6 @@ case "$mode" in
 		output="$out_dir/volt-release.apk"
 		# vab consumes -prod to select native optimization; V needs it as well.
 		# vab has no linker flag option and its cache does not track Clang's environment.
-		# Packed Android relocations work from API 23. Volt requires API 24.
-		native_size_flags='+-Oz +--start-no-unused-arguments +-Wl,--strip-all,--gc-sections,--pack-dyn-relocs=android +--end-no-unused-arguments'
 		extra+=(-prod --nocache)
 		;;
 	*)
@@ -88,10 +86,18 @@ esac
 
 mkdir -p "$out_dir"
 package_inputs=$(mktemp -d "$out_dir/package-inputs.XXXXXX")
-trap 'rm -rf "$package_inputs"' EXIT
+link_inputs=
+trap 'rm -rf "$package_inputs" ${link_inputs:+"$link_inputs"}' EXIT
 if [ "$mode" = release ]; then
 	release_sdk="$package_inputs/sdk"
 	bash "$script_dir/release-sdk.sh" "${ANDROID_SDK_ROOT:?Set ANDROID_SDK_ROOT to your Android SDK}" "$release_sdk"
+	# Clang splits these edits on spaces, so stage the map at a space-free path.
+	link_inputs=$(mktemp -d /tmp/volt-android-link.XXXXXX)
+	cp "$script_dir/libvolt.map" "$link_inputs/libvolt.map"
+	# Packed Android relocations work from API 23. Volt requires API 24.
+	native_size_flags='+-Oz +-flto=thin +--start-no-unused-arguments'
+	native_size_flags+=" +-Wl,--strip-all,--gc-sections,--pack-dyn-relocs=android,--version-script=$link_inputs/libvolt.map"
+	native_size_flags+=' +--end-no-unused-arguments'
 	vab_command=(env "ANDROID_SDK_ROOT=$release_sdk" "ANDROID_HOME=$release_sdk"
 		"VFLAGS=-prod${VFLAGS:+ $VFLAGS}" "CCC_OVERRIDE_OPTIONS=${CCC_OVERRIDE_OPTIONS:-#} $native_size_flags" "$vab")
 fi
