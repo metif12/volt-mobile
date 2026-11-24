@@ -107,6 +107,9 @@ struct MsgItem {
 	is_deleted     bool
 	decrypt_failed bool
 	reactions      []ApiReaction
+
+	author_is_premium    bool
+	author_premium_emoji string
 }
 
 // Outgoing is a message typed here that the server has not confirmed.
@@ -1316,6 +1319,9 @@ fn msg_item(m ApiMsg, text string) MsgItem {
 		revision:    m.revision
 		is_deleted:  m.is_deleted
 		reactions:   m.reactions
+
+		author_is_premium:    m.author_is_premium
+		author_premium_emoji: m.author_premium_emoji
 	}
 }
 

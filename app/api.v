@@ -98,6 +98,9 @@ struct ApiMsg {
 	revision    int
 	is_deleted  bool
 	reactions   []ApiReaction
+
+	author_is_premium    bool
+	author_premium_emoji string
 }
 
 struct ApiChatHistory {

@@ -617,6 +617,8 @@ const status_w = 20.0
 const bubble_pad_x = 12.0
 const bubble_pad_y = 7.0
 const message_meta_h = 20.0
+const premium_badge_size = 18.0
+const premium_badge_gap = 4.0
 const image_status_h = 16.0
 const voice_message_h = 36.0
 
@@ -627,6 +629,12 @@ fn transcript_width() f64 {
 fn same_group(prev MsgItem, m MsgItem) bool {
 	return prev.user_id == m.user_id && prev.user == m.user && m.time >= prev.time
 		&& m.time - prev.time < 600
+		&& (m.id == 0 || (prev.author_is_premium == m.author_is_premium
+		&& prev.author_premium_emoji == m.author_premium_emoji))
+}
+
+fn premium_badge_space(m MsgItem) f64 {
+	return if m.author_is_premium { premium_badge_size + premium_badge_gap } else { 0.0 }
 }
 
 // Keep the unchanged prefix when messages are appended or confirmed.
@@ -659,7 +667,8 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 		meta_space := if starts_group { message_meta_h } else { 0.0 }
 		quote_space := if m.reply_to_id > 0 { reply_quote_h + reply_gap } else { 0.0 }
 		mut inner_w := if starts_group {
-			message_name_width(chat.message_name(m)) + message_time_width(m) + 8 + if own { status_w } else { 0.0 }
+			message_name_width(chat.message_name(m)) + premium_badge_space(m) +
+				message_time_width(m) + 8 + if own { status_w } else { 0.0 }
 		} else {
 			0.0
 		}
@@ -853,6 +862,29 @@ fn message_time_width(m MsgItem) f64 {
 	return math.ceil(volt_measure_text_width(clock_time(m.time), style(c_dim, 10, false)))
 }
 
+fn premium_badge(emoji string, emotes map[string]bool, frame ui2.Rect) ui2.Element {
+	mut glyph := emoji
+	if emoji.starts_with(':') && emoji.ends_with(':') && emoji.len > 2 {
+		name := emoji[1..emoji.len - 1]
+		if emotes[name] {
+			return ui2.Element{
+				...ui2.image('', 'asset:emotes/${name}.webp', frame)
+				accessibility_label: tr('Premium')
+			}
+		}
+		glyph = ''
+	}
+	return ui2.Element{
+		...label(if glyph == '' { '★' } else { glyph }, frame, ui2.TextStyle{
+			color: 0xffcf52
+			size:  13
+			align: .center
+			lines: 1
+		})
+		accessibility_label: tr('Premium')
+	}
+}
+
 fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, show_image bool) ui2.Element {
 	own := m.state != .received
 	w := row.body_w - 2 * bubble_pad_x
@@ -861,13 +893,19 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 	mut content := []ui2.Element{}
 	if row.starts_group {
 		name := a.chat.message_name(m)
-		time_w := math.min(message_time_width(m) + 2, w / 2)
+		badge_space := premium_badge_space(m)
+		time_w := math.min(message_time_width(m) + 2, math.max(0.0, (w - badge_space) / 2))
 		name_w := math.max(0.0, math.min(message_name_width(name) + 2,
-			w - time_w - 8 - if own { status_w } else { 0.0 }))
+			w - badge_space - time_w - 8 - if own { status_w } else { 0.0 }))
 		content << label(name, ui2.rect(bubble_pad_x, ty, name_w, 18),
 			style(avatar_foregrounds[avatar_tone(m.user)], 13, true))
-		content << label(clock_time(m.time), ui2.rect(bubble_pad_x + name_w + 6, ty, time_w, 18),
-			style(c_dim, 10, false))
+		if m.author_is_premium {
+			content << premium_badge(m.author_premium_emoji, a.emotes,
+				ui2.rect(bubble_pad_x + name_w + premium_badge_gap, ty, premium_badge_size,
+					premium_badge_size))
+		}
+		content << label(clock_time(m.time), ui2.rect(bubble_pad_x + name_w + badge_space + 6,
+			ty, time_w, 18), style(c_dim, 10, false))
 		if own {
 			content << send_status(a, m, ui2.rect(status_x, ty, status_w, 18))
 		}

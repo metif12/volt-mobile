@@ -50,12 +50,44 @@ fn test_parse_live_message_accepts_chat_messages() {
 	assert msg.id == 7
 	assert msg.chat_id == 42
 	assert msg.user == 'alice'
+	assert !msg.author_is_premium
 }
 
 fn test_parse_live_message_skips_other_frames() {
 	assert parse_live_message('pong') == none
 	assert parse_live_message('{"call_type":"ring","chat_id":42,"from_username":"bob"}') == none
 	assert parse_live_message('{"from_user_id":3,"to_user_id":4}') == none
+}
+
+fn test_transcript_renders_premium_author_badges() {
+	raw := parse_live_message('{"id":7,"user":"alice","user_id":3,"time":1700000000,"chat_id":42,"text":"hello","author_is_premium":true}') or {
+		panic('expected a chat message')
+	}
+	msg := msg_item(raw, raw.text)
+	mut a := App{
+		emotes: {'party': true}
+	}
+	mut layout := TranscriptLayout{}
+	regular := MsgItem{ ...msg, author_is_premium: false }
+	layout.update([regular], 300, false, a.chat, a.emotes)
+	regular_width := layout.rows[0].body_w
+	layout.invalidate_from(0)
+	layout.update([msg], 300, false, a.chat, a.emotes)
+	assert layout.rows[0].body_w == regular_width + premium_badge_space(msg)
+	bubble := message_bubble(mut a, msg, layout.rows[0], '7', 0, 0, false)
+	assert bubble.children[1].text == '★'
+	assert bubble.children[1].frame.x + bubble.children[1].frame.width <= bubble.children[2].frame.x
+
+	custom_raw := parse_live_message('{"id":8,"user":"alice","user_id":3,"time":1700000000,"chat_id":42,"text":"hello","author_is_premium":true,"author_premium_emoji":":party:"}') or {
+		panic('expected a chat message')
+	}
+	custom := msg_item(custom_raw, custom_raw.text)
+	layout.update([msg, custom], 300, false, a.chat, a.emotes)
+	assert layout.rows[1].starts_group
+	custom_bubble := message_bubble(mut a, custom, layout.rows[1], '8', 0, 0, false)
+	assert custom_bubble.children[1].image_path == 'asset:emotes/party.webp'
+	assert premium_badge(':missing:', a.emotes, custom_bubble.children[1].frame).text == '★'
+	assert premium_badge('🎉', a.emotes, custom_bubble.children[1].frame).text == '🎉'
 }
 
 fn test_merge_messages_dedupes_and_orders() {

@@ -180,6 +180,7 @@ const russian_text = {
 	'Play preview': 'Прослушать запись'
 	'Play video': 'Смотреть видео'
 	'Play voice message · {duration}': 'Прослушать голосовое сообщение · {duration}'
+	'Premium': 'Премиум'
 	'Preparing attachment…': 'Подготовка вложения…'
 	'Preparing image…': 'Подготовка изображения…'
 	'Preview unavailable': 'Предпросмотр недоступен'
