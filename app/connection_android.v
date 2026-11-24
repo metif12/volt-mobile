@@ -114,8 +114,8 @@ fn android_message_notifications(s Session, api Api, dir string, generation int,
 		if alive() {
 			if note := notifier.notification(raw, msg, true) {
 				text := if msg.file.id > 0 || msg.decrypt_failed {
-					russian := interface_uses_russian(load_interface_language(dir))
-					notification_text(display_message_text(msg, russian))
+					language := effective_interface_language(load_interface_language(dir))
+					notification_text(display_message_text(msg, language))
 				} else {
 					note.text
 				}

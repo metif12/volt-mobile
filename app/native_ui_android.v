@@ -171,7 +171,7 @@ fn android_ui_start(dir &char, version &char, emote_files &char) {
 		}
 	}
 	if a.started && a.language == .automatic {
-		a.use_russian = interface_uses_russian(a.language)
+		a.active_language = effective_interface_language(a.language)
 		a.transcript_layout.invalidate_from(0)
 	}
 	C.volt_android_set_back_enabled(if a.back_enabled { 1 } else { 0 })

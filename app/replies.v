@@ -129,7 +129,7 @@ fn reply_preview(chat ChatItem, source MsgItem) (string, string) {
 	if source.text.starts_with('volt:forward:v1:') {
 		return author, tr('Forwarded message')
 	}
-	return author, display_message_text(source, app().use_russian).fields().join(' ')
+	return author, display_message_text(source, app().active_language).fields().join(' ')
 }
 
 fn reply_quote(id string, target int, chat ChatItem, source MsgItem, x f64, y f64, width f64) ui2.Element {

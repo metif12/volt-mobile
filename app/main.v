@@ -333,7 +333,7 @@ fn on_event(id string) {
 		'rename_contact' {
 			open_contact_rename(mut a)
 		}
-		'language:auto', 'language:en', 'language:ru' {
+		'language:auto', 'language:en', 'language:ru', 'language:ja' {
 			if a.screen in [.login, .settings] {
 				set_interface_language(mut a, interface_language_from_code(id.all_after(':')))
 			}

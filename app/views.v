@@ -138,7 +138,10 @@ fn clock_time(unix i64) string {
 	if t.year == now.year && t.month == now.month && t.day == now.day {
 		return t.hhmm()
 	}
-	if app().use_russian {
+	if app().active_language == .japanese {
+		return '${int(t.month)}月${t.day}日 ${t.hhmm()}'
+	}
+	if app().active_language == .russian {
 		return '${t.day} ${russian_months[int(t.month) - 1]} ${t.hhmm()}'
 	}
 	return '${t.custom_format('MMM D')} ${t.hhmm()}'
@@ -700,7 +703,7 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 			status_space := if inline_status { status_w } else { 0.0 }
 			text_style := style(c_text, text_size, false)
 			catalog := if m.file.id == 0 && !m.decrypt_failed { emotes } else { map[string]bool{} }
-			lines = wrap_message_text(display_message_text(m, app().use_russian), text_style, math.max(1.0, inner_limit -
+			lines = wrap_message_text(display_message_text(m, app().active_language), text_style, math.max(1.0, inner_limit -
 				status_space - 2), m.id > 0 && m.file.id == 0, catalog)
 			mut line_width := 0.0
 			for line in lines {

@@ -313,8 +313,8 @@ public class VActivity extends Activity {
 		}
 	}
 
-	static boolean systemUsesRussian() {
-		return VoltLanguage.systemUsesRussian();
+	static String systemLanguage() {
+		return VoltLanguage.systemLanguage();
 	}
 
 	static void refreshVoltLanguage() {

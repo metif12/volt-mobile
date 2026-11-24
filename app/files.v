@@ -104,21 +104,21 @@ fn (f FileInfo) declared_mime() string {
 // file_row_text is what a file message shows as text: a placeholder for an
 // image, the file's name otherwise.
 fn file_row_text(f FileInfo) string {
-	return attachment_text(f, false)
+	return attachment_text(f, .english)
 }
 
-fn attachment_text(f FileInfo, russian bool) string {
+fn attachment_text(f FileInfo, language InterfaceLanguage) string {
 	if f.is_video_message() {
-		return translated('[Video]', russian)
+		return translated('[Video]', language)
 	}
 	if f.is_voice_message() {
-		return translated('Voice message', russian)
+		return translated('Voice message', language)
 	}
 	if f.shows_inline() {
-		return translated(if f.blurred { '[Blurred image]' } else { '[Image]' }, russian)
+		return translated(if f.blurred { '[Blurred image]' } else { '[Image]' }, language)
 	}
-	name := if f.name.trim_space() != '' { f.name } else { translated('file', russian) }
-	return translated('[File: {name}]', russian).replace('{name}', name)
+	name := if f.name.trim_space() != '' { f.name } else { translated('file', language) }
+	return translated('[File: {name}]', language).replace('{name}', name)
 }
 
 // sniff_image_mime names an image type from its first bytes. The bytes, not

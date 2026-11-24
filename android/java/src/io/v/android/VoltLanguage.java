@@ -7,34 +7,38 @@ import android.os.LocaleList;
 
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
 final class VoltLanguage {
 	private VoltLanguage() {}
 
-	static boolean systemUsesRussian() {
+	static String systemLanguage() {
 		LocaleList locales = Resources.getSystem().getConfiguration().getLocales();
 		for (int i = 0; i < locales.size(); i++) {
 			String language = locales.get(i).getLanguage();
-			if ("ru".equals(language)) return true;
-			if ("en".equals(language)) return false;
+			if (supported(language)) return language;
 		}
-		return false;
+		return "en";
+	}
+
+	private static boolean supported(String language) {
+		return "en".equals(language) || "ru".equals(language) || "ja".equals(language);
 	}
 
 	static Context resources(Context context) {
-		boolean russian = systemUsesRussian();
+		String language = systemLanguage();
 		// Shared with the native UI and read directly by the connection process.
 		try (FileInputStream file = context.openFileInput("interface-language")) {
 			int first = file.read();
 			int second = file.read();
 			if (file.read() == -1) {
-				if (first == 'r' && second == 'u') russian = true;
-				if (first == 'e' && second == 'n') russian = false;
+				String saved = new String(new byte[] {(byte) first, (byte) second}, StandardCharsets.US_ASCII);
+				if (supported(saved)) language = saved;
 			}
 		} catch (IOException ignored) {}
 		Configuration configuration = new Configuration();
-		configuration.setLocale(russian ? new Locale("ru") : Locale.ENGLISH);
+		configuration.setLocale(Locale.forLanguageTag(language));
 		return context.createConfigurationContext(configuration);
 	}
 }

@@ -25,14 +25,24 @@ static void volt_wake(void) {
 	volt_static_call("requestVoltFrame", "()V", 0);
 }
 
-static bool volt_android_system_uses_russian(void) {
+static const char *volt_android_system_language(void) {
 	int attached = 0;
 	JNIEnv *env = volt_static_env(&attached);
-	if (env == NULL) return false;
-	jmethodID method = (*env)->GetStaticMethodID(env, volt_activity_class, "systemUsesRussian", "()Z");
-	jboolean russian = (*env)->CallStaticBooleanMethod(env, volt_activity_class, method);
+	if (env == NULL) return "en";
+	jmethodID method = (*env)->GetStaticMethodID(env, volt_activity_class, "systemLanguage", "()Ljava/lang/String;");
+	jstring language = (*env)->CallStaticObjectMethod(env, volt_activity_class, method);
+	const char *code = "en";
+	if (language != NULL) {
+		const char *chars = (*env)->GetStringUTFChars(env, language, NULL);
+		if (chars != NULL) {
+			if (strcmp(chars, "ja") == 0) code = "ja";
+			if (strcmp(chars, "ru") == 0) code = "ru";
+			(*env)->ReleaseStringUTFChars(env, language, chars);
+		}
+		(*env)->DeleteLocalRef(env, language);
+	}
 	volt_static_release(env, attached);
-	return russian == JNI_TRUE;
+	return code;
 }
 
 static void volt_android_language_changed(void) {

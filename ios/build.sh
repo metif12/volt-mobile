@@ -151,7 +151,7 @@ fi
 	-o "$exe_dir/$app_name"
 
 cp "$script_dir/Info.plist" "$plist"
-cp -R "$script_dir/ru.lproj" "$res_dir/"
+cp -R "$script_dir/ru.lproj" "$script_dir/ja.lproj" "$res_dir/"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $bundle_id" "$plist"
 case "${VOLT_DEV:-}" in
 	1 | true | yes | on)

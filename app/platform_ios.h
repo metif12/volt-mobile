@@ -16,13 +16,14 @@ void WrappedNSLog(const char *message, ...);
 
 static double volt_ios_keyboard_h = 0;
 
-static bool volt_ios_system_uses_russian(void) {
+static const char *volt_ios_system_language(void) {
 	for (NSString *locale in [NSLocale preferredLanguages]) {
 		NSString *language = [[NSLocale localeWithLocaleIdentifier:locale] languageCode];
-		if ([language isEqualToString:@"ru"]) return true;
-		if ([language isEqualToString:@"en"]) return false;
+		if ([language isEqualToString:@"ja"]) return "ja";
+		if ([language isEqualToString:@"ru"]) return "ru";
+		if ([language isEqualToString:@"en"]) return "en";
 	}
-	return false;
+	return "en";
 }
 
 // volt_ios_observe_keyboard tracks how much of the screen the keyboard covers

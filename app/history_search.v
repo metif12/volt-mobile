@@ -138,14 +138,14 @@ fn valid_search_page(page ApiChatHistory, chat_id int, before int) bool {
 	return page.next_before == 0 || (page.messages.len > 0 && page.next_before == previous)
 }
 
-fn search_result_text(message MsgItem, russian bool) string {
-	return media_message_body(display_message_text(message, russian)).fields().join(' ')
+fn search_result_text(message MsgItem, language InterfaceLanguage) string {
+	return media_message_body(display_message_text(message, language)).fields().join(' ')
 }
 
 fn search_matches_message(chat ChatItem, message MsgItem, query string) bool {
 	return !message.is_deleted && (chat.message_name(message).to_lower().contains(query)
 		|| message.user.to_lower().contains(query)
-		|| search_result_text(message, false).to_lower().contains(query))
+		|| search_result_text(message, .english).to_lower().contains(query))
 }
 
 fn apply_history_search_batch(mut a App, batch HistorySearchBatch) {
@@ -199,7 +199,7 @@ fn history_search_status(search &HistorySearch) string {
 	if search.query == '' {
 		return ''
 	}
-	return search_match_count(search.results.len, app().use_russian)
+	return search_match_count(search.results.len, app().active_language)
 }
 
 fn history_search_view(a &App, b ui2.Rect, top f64) ui2.Element {
@@ -237,7 +237,7 @@ fn history_search_view(a &App, b ui2.Rect, top f64) ui2.Element {
 			search_row_h - 6), box(c_panel, 9), [
 			label('${a.chat.message_name(message)} · ${clock_time(message.time)}', ui2.rect(12, 7,
 				w - 24, 20), style(c_accent_text, 12, true)),
-			label(search_result_text(message, a.use_russian), ui2.rect(12, 28, w - 24, 24),
+			label(search_result_text(message, a.active_language), ui2.rect(12, 28, w - 24, 24),
 				style(c_text, 14, false)),
 		])
 	}

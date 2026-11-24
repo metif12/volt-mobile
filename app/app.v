@@ -183,7 +183,7 @@ mut:
 	busy                 bool
 	status               string
 	language             InterfaceLanguage
-	use_russian          bool
+	active_language      InterfaceLanguage = .english
 	language_save_failed bool
 	// Bumped on logout so results of the old session's workers are dropped.
 	session_gen int
@@ -339,7 +339,7 @@ fn start(mut a App) {
 	platform_init()
 	dir := platform_data_dir()
 	a.language = load_interface_language(dir)
-	a.use_russian = interface_uses_russian(a.language)
+	a.active_language = effective_interface_language(a.language)
 	os.rmdir_all(avatars_dir()) or {}
 	s := load_session() or { return }
 	wrap := s.wrap_key_bytes()
