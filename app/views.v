@@ -1035,10 +1035,15 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	status_h := if status != '' { 28.0 } else { 0.0 }
 	reply_h := if a.reply_to_id > 0 { reply_quote_h + 2 * reply_gap } else { 0.0 }
 	root_h := if in_thread { reply_quote_h + 2 * reply_gap } else { 0.0 }
-	list_y := top + header_h + root_h
+	pins_h := if in_thread { 0.0 } else { 40.0 }
+	list_y := top + header_h + root_h + pins_h
 	if in_thread {
 		out << reply_quote('thread_root', 0, a.chat, a.thread_root, pad, top + header_h + reply_gap,
 			b.width - 2 * pad, show_deleted: a.is_admin)
+	}
+	if !in_thread {
+		out << secondary_button('open_pinned_messages', tr('Pinned messages'),
+			ui2.rect(pad, top + header_h + 4, b.width - 2 * pad, 32), true)
 	}
 	can_send := thread_can_send(a)
 	bar_w := b.width - 2 * pad
@@ -1166,6 +1171,13 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 					ui2.rect(actions_x, y, edit_action_w, 36), ui2.BoxStyle{ transparent: true, radius: 8 },
 					c_dim, 16, true)
 				actions_x += edit_action_w
+			}
+			if a.chat.can_pin_message(m) {
+				text := if m.pinned_at > 0 { tr('Unpin message') } else { tr('Pin message') }
+				children << icon_button('pin:${m.id}', text, 'pin', '📌',
+					ui2.rect(actions_x, y, pin_action_w, 36), ui2.BoxStyle{ transparent: true, radius: 8 },
+					if m.pinned_at > 0 { c_accent } else { c_dim }, 15, !a.pin_pending[m.id])
+				actions_x += pin_action_w
 			}
 			if a.chat.can_delete_message(m) {
 				children << icon_button('delete:${m.id}', tr('Delete message'), 'delete', '🗑',

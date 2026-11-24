@@ -295,5 +295,12 @@ const russian_text = {
 	'Your account uses a separate encryption key. Enter it to read and send messages.': 'В вашем аккаунте используется отдельный ключ шифрования. Введите его, чтобы читать и отправлять сообщения.'
 	'Your encryption key changed. Please sign in again.': 'Ключ шифрования изменился. Войдите снова.'
 	'Your session expired. Please sign in again.': 'Срок действия сеанса истёк. Войдите снова.'
+	'Pinned messages': 'Закреплённые сообщения'
+	'Pinned': 'Закреплено'
+	'Pin message': 'Закрепить сообщение'
+	'Unpin message': 'Открепить сообщение'
+	'No pinned messages': 'Нет закреплённых сообщений'
+	'Could not load pinned messages': 'Не удалось загрузить закреплённые сообщения'
+	'Could not change pin': 'Не удалось изменить закрепление сообщения'
 }
 // vfmt on

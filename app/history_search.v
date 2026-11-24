@@ -9,6 +9,8 @@ const search_row_h = 68.0
 struct HistorySearch {
 mut:
 	open       bool
+	pins       bool
+	pins_changed bool
 	scope      int
 	query      string
 	before     int
@@ -168,7 +170,17 @@ fn apply_history_search_batch(mut a App, batch HistorySearchBatch) {
 }
 
 fn update_search_message(mut a App, message MsgItem) {
-	if !a.history_search.open || a.history_search.query == '' {
+	if !a.history_search.open {
+		return
+	}
+	if a.history_search.pins {
+		if message.pinned_at > 0 || a.history_search.loading
+			|| a.history_search.results.any(it.id == message.id) {
+			load_pinned_messages(mut a)
+		}
+		return
+	}
+	if a.history_search.query == '' {
 		return
 	}
 	previous := a.history_search.updates[message.id]
@@ -191,10 +203,13 @@ fn update_search_message(mut a App, message MsgItem) {
 
 fn history_search_status(search &HistorySearch) string {
 	if search.loading {
-		return tr('Searching…')
+		return if search.pins { tr('Loading…') } else { tr('Searching…') }
 	}
 	if search.error != '' {
 		return error_text(search.error)
+	}
+	if search.pins {
+		return if search.results.len == 0 { tr('No pinned messages') } else { '' }
 	}
 	if search.query == '' {
 		return ''
@@ -204,10 +219,10 @@ fn history_search_status(search &HistorySearch) string {
 
 fn history_search_view(a &App, b ui2.Rect, top f64) ui2.Element {
 	field_y := top + header_h + 4
-	list_y := field_y + 54
+	search := a.history_search
+	list_y := field_y + if search.pins { 0.0 } else { 54.0 }
 	w := b.width - 2 * pad
 	list_h := math.max(0.0, b.height - list_y - a.bottom_inset)
-	search := a.history_search
 	scroll_id := 'search_results_${search.scope}'
 	status := history_search_status(&search)
 	status_h := if status != '' { 28.0 } else { 0.0 }
@@ -241,17 +256,25 @@ fn history_search_view(a &App, b ui2.Rect, top f64) ui2.Element {
 				style(c_text, 14, false)),
 		])
 	}
+	if search.pins && search.error != '' {
+		results << secondary_button('retry_pins', tr('Retry'), ui2.rect(pad, end_y + 4,
+			w, 44), true)
+	}
 	if search.before > 0 && !search.loading && search.error == '' {
 		results << secondary_button('search_older', tr('Search earlier'), ui2.rect(pad, end_y + 4,
 			w, 44), true)
 	}
-	return ui2.view('history_search', b, box(c_bg, 0), [
-		page_header(b.width, top, tr('Search messages'), '', true, false, false, false, false),
-		ui2.text_field_with_submit(search_field, 'search_submit', tr('Search this conversation'), search.query,
-			ui2.rect(pad, field_y, w - 82, 44), field_box(), style(c_text, 15, false),
-			ui2.keyboard_default),
-		primary_button('search_submit', tr('Search'), ui2.rect(b.width - pad - 74, field_y, 74, 44),
-			true),
+	title := if search.pins { tr('Pinned messages') } else { tr('Search messages') }
+	mut children := [
+		page_header(b.width, top, title, '', true, false, false, false, false),
 		ui2.scroll(scroll_id, ui2.rect(0, list_y, b.width, list_h), c_bg, results),
-	])
+	]
+	if !search.pins {
+		children << ui2.text_field_with_submit(search_field, 'search_submit', tr('Search this conversation'), search.query,
+			ui2.rect(pad, field_y, w - 82, 44), field_box(), style(c_text, 15, false),
+			ui2.keyboard_default)
+		children << primary_button('search_submit', tr('Search'), ui2.rect(b.width - pad - 74, field_y, 74, 44),
+			true)
+	}
+	return ui2.view('history_search', b, box(c_bg, 0), children)
 }

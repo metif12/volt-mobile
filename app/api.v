@@ -82,6 +82,7 @@ struct ApiChat {
 }
 
 struct ApiServer {
+	creator_id   int
 	id           int
 	name         string
 	long_name    string
@@ -104,6 +105,7 @@ struct ApiMsg {
 	thread_reply_count int
 	revision    int
 	edited_at   i64
+	pinned_at   i64
 	is_deleted  bool
 	reactions   []ApiReaction
 

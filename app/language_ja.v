@@ -292,5 +292,12 @@ const japanese_text = {
 	'Your account uses a separate encryption key. Enter it to read and send messages.': 'このアカウントでは別の暗号鍵が使われています。メッセージを読んだり送信したりするには、その暗号鍵を入力してください。'
 	'Your encryption key changed. Please sign in again.': '暗号鍵が変わりました。もう一度ログインしてください。'
 	'Your session expired. Please sign in again.': 'セッションの有効期限が切れました。もう一度ログインしてください。'
+	'Pinned messages': 'ピン留めしたメッセージ'
+	'Pinned': 'ピン留め済み'
+	'Pin message': 'メッセージをピン留め'
+	'Unpin message': 'メッセージのピン留めを解除'
+	'No pinned messages': 'ピン留めしたメッセージはありません'
+	'Could not load pinned messages': 'ピン留めしたメッセージを読み込めませんでした'
+	'Could not change pin': 'ピン留めを変更できませんでした'
 }
 // vfmt on

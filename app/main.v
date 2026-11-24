@@ -339,6 +339,7 @@ fn on_event(id string) {
 		match id {
 			'back' { close_history_search(mut a) }
 			'search_submit' { start_history_search(mut a) }
+			'retry_pins' { load_pinned_messages(mut a) }
 			'search_older' {
 				if a.history_search.before > 0 {
 					load_history_search(mut a)
@@ -384,6 +385,9 @@ fn on_event(id string) {
 		}
 		'open_media' {
 			open_chat_media(mut a)
+		}
+		'open_pinned_messages' {
+			open_pinned_messages(mut a)
 		}
 		'open_history_search' {
 			open_history_search(mut a)
@@ -555,6 +559,8 @@ fn on_event(id string) {
 				begin_reply(mut a, id.all_after(':').int())
 			} else if id.starts_with('edit:') {
 				begin_message_edit(mut a, id.all_after(':').int())
+			} else if id.starts_with('pin:') {
+				toggle_message_pin(mut a, id.all_after(':').int())
 			} else if id.starts_with('delete:') {
 				begin_message_delete(mut a, id.all_after(':').int())
 			} else if id.starts_with('reply_jump:') {

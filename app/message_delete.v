@@ -20,12 +20,17 @@ fn message_action_width(chat ChatItem, msg MsgItem) f64 {
 	base := if msg.id > 0 && !msg.is_deleted { reaction_action_w + reply_action_w } else { 0.0 }
 	edit := if msg.can_edit() { edit_action_w } else { 0.0 }
 	delete := if chat.can_delete_message(msg) { delete_action_w } else { 0.0 }
-	return base + edit + delete + thread_action_width(msg)
+	pin := if chat.can_pin_message(msg) { pin_action_w } else { 0.0 }
+	return base + edit + delete + pin + thread_action_width(msg)
 }
 
 fn message_change_label(msg MsgItem) string {
 	return if msg.is_deleted {
 		tr('Message deleted')
+	} else if msg.pinned_at > 0 && msg.edited_at > 0 {
+		tr('Pinned') + ' · ' + tr('Edited')
+	} else if msg.pinned_at > 0 {
+		tr('Pinned')
 	} else if msg.edited_at > 0 {
 		tr('Edited')
 	} else {

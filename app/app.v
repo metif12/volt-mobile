@@ -33,6 +33,7 @@ struct ChatItem {
 	is_dm             bool
 	is_saved          bool
 	can_call          bool
+	can_pin           bool
 	// DMs and group chats, where pasted images disappear from the server once
 	// every member has a copy. Community channels have no fixed audience.
 	private         bool
@@ -69,6 +70,7 @@ fn chat_item(c ApiChat, private bool) ChatItem {
 		bridged:           c.discord_bridge_id != '' || c.tg_bridge_id != ''
 		is_dm:             c.user1_id != 0 || c.user2_id != 0
 		is_saved:          is_saved
+		can_pin:           private
 		can_call:          c.user1_id > 0 && c.user2_id > 0 && c.user1_id != c.user2_id
 		private:           private
 		contact_user_id:   c.contact_user_id
@@ -79,6 +81,7 @@ fn chat_item(c ApiChat, private bool) ChatItem {
 }
 
 struct ServerItem {
+	creator_id   int
 	id           int
 	name         string
 	long_name    string
@@ -111,6 +114,7 @@ struct MsgItem {
 	thread_reply_count int
 	revision       int
 	edited_at      i64
+	pinned_at      i64
 	is_deleted     bool
 	decrypt_failed bool
 	reactions      []ApiReaction
@@ -212,6 +216,7 @@ mut:
 	alignment_error      string
 	appearance           AppearanceSettings
 	history_search       HistorySearch
+	pin_pending          map[int]bool
 	wallpaper            WallpaperSettings
 	// Data
 	dms               []ChatItem
@@ -620,6 +625,7 @@ fn logout(mut a App, reason string) {
 	close_message_edit(mut a)
 	a.message_delete = MessageDelete{}
 	reset_history_search(mut a)
+	a.pin_pending.clear()
 	reset_chat_media(mut a)
 	a.image_viewer = ImageViewer{}
 	discard_pending_image(mut a)
@@ -665,6 +671,7 @@ fn load_home(mut a App) {
 			a.dms = items
 			a.servers = servers.filter(it.id > 0).map(ServerItem{
 				id:           it.id
+				creator_id:   it.creator_id
 				name:         it.name
 				long_name:    it.long_name
 				nr_unread:    it.nr_unread
@@ -694,7 +701,8 @@ fn open_server(mut a App, server ServerItem) {
 		}
 		post(gen, fn [chats, server] (mut a App) {
 			if a.server.id == server.id {
-				a.channels = chats.map(chat_item(it, !server.is_community))
+				can_pin := !server.is_community || a.is_admin || a.user_id == server.creator_id
+				a.channels = chats.map(ChatItem{ ...chat_item(it, !server.is_community), can_pin: can_pin })
 				try_pending_open(mut a)
 			}
 		})
@@ -718,6 +726,7 @@ fn open_chat_scope(mut a App, chat ChatItem) {
 	close_voice_transcript(mut a)
 	close_contact_rename(mut a)
 	reset_history_search(mut a)
+	a.pin_pending.clear()
 	reset_chat_media(mut a)
 	clear_voice_draft(mut a)
 	stop_voice_playback(mut a)
@@ -780,6 +789,7 @@ fn open_chat_scope(mut a App, chat ChatItem) {
 			a.transcript_new = true
 			a.scroll_bottom = 2
 			refresh_read_receipts(mut a)
+			load_pinned_messages(mut a)
 		})
 	}()
 }
@@ -1125,6 +1135,7 @@ fn start_socket(mut a App) {
 		post(gen, fn (mut a App) {
 			clear_avatar_cache(mut a)
 			refresh_read_receipts(mut a)
+			load_pinned_messages(mut a)
 		})
 	}
 	on_frame := fn [gen, c] (frame string) {
@@ -1366,6 +1377,7 @@ fn msg_item(m ApiMsg, text string) MsgItem {
 		thread_reply_count: m.thread_reply_count
 		revision:    m.revision
 		edited_at:   m.edited_at
+		pinned_at:   m.pinned_at
 		is_deleted:  m.is_deleted
 		reactions:   m.reactions
 

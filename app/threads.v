@@ -196,6 +196,9 @@ fn apply_thread_clear(mut a App, boundary ApiThreadClearBoundary) {
 	if a.thread_browser.open {
 		return_from_thread_browser(mut a)
 	}
+	if a.history_search.pins {
+		close_history_search(mut a)
+	}
 	if a.message_edit.message.id > 0 && a.message_edit.message.id <= boundary.cleared_id {
 		close_message_edit(mut a)
 	}
