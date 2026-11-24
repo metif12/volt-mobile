@@ -32,8 +32,8 @@ fi
 notes="${1:-Volt for Android update.}"
 
 if [[ -n "$apk" ]]; then
-	check_release_apk_size "$apk"
-	check_release_apk_size "$universal"
+	check_release_apk_size "$apk" arm
+	check_release_apk_size "$universal" universal
 	exec "$repo/mobile/android/publish.sh" "$apk" "$notes" "$universal"
 fi
 
@@ -81,8 +81,8 @@ fi
 (cd "$source_dir" && unset VOLT_DEV VOLT_ARCHS && mobile/android/build.sh release && mobile/android/build.sh release-universal)
 apk="$source_dir/mobile/android/build/volt-release.apk"
 universal="$source_dir/mobile/android/build/volt-release-universal.apk"
-check_release_apk_size "$apk"
-check_release_apk_size "$universal"
+check_release_apk_size "$apk" arm
+check_release_apk_size "$universal" universal
 mkdir -p "$(dirname -- "$shared_apk")"
 staged_apk=$(mktemp "$shared_apk.XXXXXX")
 staged_universal=$(mktemp "$shared_universal.XXXXXX")

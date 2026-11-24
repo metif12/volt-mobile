@@ -4,6 +4,7 @@ set -euo pipefail
 
 sdk=$(cd -- "${1:?Missing Android SDK directory}" && pwd -P)
 staging="${2:?Missing staging directory}"
+variant="${3:-universal}"
 mkdir -p "$staging/build-tools"
 for entry in "$sdk"/*; do
 	[ "${entry##*/}" = build-tools ] || ln -s "$entry" "$staging/"
@@ -14,8 +15,24 @@ for tools in "$sdk"/build-tools/*; do
 	staged_tools="$staging/build-tools/${tools##*/}"
 	mkdir "$staged_tools"
 	for tool in "$tools"/*; do
-		[ "${tool##*/}" = aapt ] || ln -s "$tool" "$staged_tools/"
+		case "${tool##*/}" in
+			aapt) continue ;;
+			zipalign) [[ "$variant" != arm ]] || continue ;;
+		esac
+		ln -s "$tool" "$staged_tools/"
 	done
+	if [[ "$variant" == arm && -x "$tools/zipalign" ]]; then
+		ln -s "$tools/zipalign" "$staged_tools/zipalign-original"
+		cat > "$staged_tools/zipalign" <<'EOF'
+#!/usr/bin/env bash
+# vab aligns the unsigned package with zipalign -v -f before signing it.
+if [[ "${1:-}" == -v && "${2:-}" == -f ]]; then
+	set -- -z "$@"
+fi
+exec "$(dirname -- "$0")/zipalign-original" "$@"
+EOF
+		chmod +x "$staged_tools/zipalign"
+	fi
 	[ -x "$tools/aapt" ] || continue
 	ln -s "$tools/aapt" "$staged_tools/aapt-original"
 	cat > "$staged_tools/aapt" <<'EOF'

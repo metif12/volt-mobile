@@ -74,9 +74,13 @@ case "$mode" in
 	release | release-universal)
 		command -v cwebp >/dev/null || { echo 'Install cwebp from libwebp to build Android releases' >&2; exit 1; }
 		archs=arm64-v8a,armeabi-v7a
+		variant=arm
+		emote_width=224
 		output="$out_dir/volt-release.apk"
 		if [[ "$mode" == release-universal ]]; then
 			archs+=,x86_64
+			variant=universal
+			emote_width=320
 			output="$out_dir/volt-release-universal.apk"
 		fi
 		archs="${VOLT_ARCHS:-$archs}"
@@ -96,7 +100,7 @@ link_inputs=
 trap 'rm -rf "$package_inputs" ${link_inputs:+"$link_inputs"}' EXIT
 if [[ "$mode" == release* ]]; then
 	release_sdk="$package_inputs/sdk"
-	bash "$script_dir/release-sdk.sh" "${ANDROID_SDK_ROOT:?Set ANDROID_SDK_ROOT to your Android SDK}" "$release_sdk"
+	bash "$script_dir/release-sdk.sh" "${ANDROID_SDK_ROOT:?Set ANDROID_SDK_ROOT to your Android SDK}" "$release_sdk" "$variant"
 	# Clang splits these edits on spaces, so stage the map at a space-free path.
 	link_inputs=$(mktemp -d /tmp/volt-android-link.XXXXXX)
 	cp "$script_dir/libvolt.map" "$link_inputs/libvolt.map"
@@ -116,8 +120,8 @@ cp -R "$script_dir/java" "$java_overrides"
 mkdir -p "$java_overrides/res/raw" "$video_assets" "$emote_assets/emotes"
 for emote in "$script_dir"/../../static/img/emotes/*.webp; do
 	asset="$emote_assets/emotes/${emote##*/}"
-	# Standalone emotes render at up to 100 dp. Keep about 3x that resolution.
-	if [[ "$mode" == release* ]] && cwebp -quiet -q 85 -resize 320 0 "$emote" -o "$asset" &&
+	# Standalone emotes render at up to 100 dp. Select resolution by APK variant.
+	if [[ "$mode" == release* ]] && cwebp -quiet -q 85 -resize "$emote_width" 0 "$emote" -o "$asset" &&
 		[[ $(wc -c < "$asset") -lt $(wc -c < "$emote") ]]; then
 		continue
 	fi
@@ -146,7 +150,7 @@ sed '/^#/d' "$app_dir/isrg_roots.pem" > "$java_overrides/res/raw/volt_isrg_root.
 	"$app_dir"
 
 if [[ "$mode" == release* ]]; then
-	check_release_apk_size "$staged_apk"
+	check_release_apk_size "$staged_apk" "$variant"
 fi
 mv -f "$staged_apk" "$output"
 echo "Built $output"

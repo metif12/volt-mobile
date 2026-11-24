@@ -18,8 +18,8 @@ arm="$release_dir/volt-release-arm.apk"
 all_arches="$release_dir/volt-release.apk"
 cp "$apk" "$arm"
 cp "$universal" "$all_arches"
-check_release_apk_size "$arm"
-check_release_apk_size "$all_arches"
+check_release_apk_size "$arm" arm
+check_release_apk_size "$all_arches" universal
 
 sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Library/Android/sdk}}"
 if [[ ! -d "$sdk" && -z "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}" ]]; then

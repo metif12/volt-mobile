@@ -100,8 +100,9 @@ mobile/android/build.sh run        # install and launch on a connected device
 
 The APK is signed with vab's debug key. Android 7.0 (API 24) or newer.
 Release builds use `-prod`, optimize native code for size, and package smaller
-copies of the chat emotes. Both release builds and publishing enforce a 5 MB APK
-limit.
+copies of the chat emotes. The ARM APK uses 224-pixel-wide emotes and
+recompresses the archive before signing. The universal APK uses 320-pixel-wide
+emotes. Builds and publishing enforce a 3 MB limit for ARM and 5 MB for universal.
 
 Volt checks for updates when opened. If a newer APK is available, tap
 **Update** to download it and follow Android's prompts. Android 8 and later
