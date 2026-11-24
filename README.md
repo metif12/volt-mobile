@@ -98,7 +98,7 @@ mobile/android/build.sh run        # install and launch on a connected device
 ```
 
 The APK is signed with vab's debug key. Android 7.0 (API 24) or newer.
-Release builds use `-prod`, strip native libraries and enforce a 15 MB APK limit.
+Release builds use `-prod`, strip native libraries and enforce an 8 MB APK limit.
 
 Volt checks for updates when opened. If a newer APK is available, tap
 **Update** to download it and follow Android's prompts. Android 8 and later

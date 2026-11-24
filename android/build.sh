@@ -31,7 +31,7 @@ find_vab() {
 }
 
 if [ -z "${ANDROID_SDK_ROOT:-}" ]; then
-	for candidate in "${ANDROID_HOME:-}" "$HOME/Library/Android/sdk" "$HOME/Android/Sdk"; do
+	for candidate in "${ANDROID_HOME:-}" "$HOME/Library/Android/sdk" "$HOME/Android/Sdk" /usr/local/lib/android/sdk; do
 		if [ -n "$candidate" ] && [ -d "$candidate" ]; then
 			export ANDROID_SDK_ROOT="$candidate"
 			break
@@ -67,6 +67,7 @@ archs="${VOLT_ARCHS:-arm64-v8a,x86_64}"
 output="$out_dir/volt.apk"
 vab_command=("$vab")
 extra=()
+release_max_bytes=8000000
 case "$mode" in
 	debug | run) ;;
 	release)
@@ -75,8 +76,6 @@ case "$mode" in
 		# vab consumes -prod to select native optimization; V needs it as well.
 		# vab has no linker flag option and its cache does not track Clang's environment.
 		strip_flags='+--start-no-unused-arguments +-Wl,--strip-all +--end-no-unused-arguments'
-		vab_command=(env "VFLAGS=-prod${VFLAGS:+ $VFLAGS}"
-			"CCC_OVERRIDE_OPTIONS=${CCC_OVERRIDE_OPTIONS:-#} $strip_flags" "$vab")
 		extra+=(-prod --nocache)
 		;;
 	*)
@@ -88,6 +87,12 @@ esac
 mkdir -p "$out_dir"
 package_inputs=$(mktemp -d "$out_dir/package-inputs.XXXXXX")
 trap 'rm -rf "$package_inputs"' EXIT
+if [ "$mode" = release ]; then
+	release_sdk="$package_inputs/sdk"
+	bash "$script_dir/release-sdk.sh" "${ANDROID_SDK_ROOT:?Set ANDROID_SDK_ROOT to your Android SDK}" "$release_sdk"
+	vab_command=(env "ANDROID_SDK_ROOT=$release_sdk" "ANDROID_HOME=$release_sdk"
+		"VFLAGS=-prod${VFLAGS:+ $VFLAGS}" "CCC_OVERRIDE_OPTIONS=${CCC_OVERRIDE_OPTIONS:-#} $strip_flags" "$vab")
+fi
 staged_apk="$package_inputs/$(basename -- "$output")"
 java_overrides="$package_inputs/java"
 video_assets="$package_inputs/video-assets"
@@ -120,8 +125,8 @@ sed '/^#/d' "$app_dir/isrg_roots.pem" > "$java_overrides/res/raw/volt_isrg_root.
 
 if [ "$mode" = release ]; then
 	size=$(wc -c < "$staged_apk")
-	if (( size > 15000000 )); then
-		echo "Release APK is $((size)) bytes and exceeds the 15 MB limit (15000000 bytes)" >&2
+	if (( size > release_max_bytes )); then
+		echo "Release APK is $((size)) bytes and exceeds the 8 MB limit ($release_max_bytes bytes)" >&2
 		exit 1
 	fi
 fi
