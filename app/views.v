@@ -651,7 +651,6 @@ mut:
 
 const msg_margin = 12.0
 const msg_avatar_size = 30.0
-const msg_x = msg_margin + msg_avatar_size + 8
 const status_w = 20.0
 const bubble_pad_x = 12.0
 const bubble_pad_y = 7.0
@@ -661,8 +660,16 @@ const premium_badge_gap = 4.0
 const image_status_h = 16.0
 const voice_message_h = 36.0
 
-fn transcript_width() f64 {
-	return math.min(560.0, volt_bounds().width - msg_x - msg_margin)
+fn (chat ChatItem) shows_message_avatars() bool {
+	return !chat.is_dm || chat.is_saved
+}
+
+fn (chat ChatItem) transcript_message_inset() f64 {
+	return msg_margin + if chat.shows_message_avatars() { msg_avatar_size + 8 } else { 0.0 }
+}
+
+fn (chat ChatItem) transcript_width(viewport_width f64) f64 {
+	return math.min(560.0, viewport_width - chat.transcript_message_inset() - msg_margin)
 }
 
 fn same_group(prev MsgItem, m MsgItem) bool {
@@ -1108,7 +1115,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	composer_h := if can_send { field_h + 2 * composer_pad } else { 0.0 }
 	list_h := math.max(0.0, available_h - composer_h)
 	a.media.viewport_h = list_h
-	width := transcript_width()
+	width := a.chat.transcript_width(b.width)
 	content_h := a.transcript_layout.update(a.msgs, width, a.mobile_messages_left, a.chat, a.emotes)
 	offset := if a.has_more { older_h } else { 0.0 }
 	transcript_id := 'transcript_${a.chat.id}_${a.transcript_gen}'
@@ -1174,17 +1181,19 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		}, ui2.rect(pad, 8, b.width - 2 * pad, 36), box(c_panel, 8), centered(c_accent,
 			14, false))
 	}
-	transcript_inset := (b.width - width - msg_x - msg_margin) / 2
-	left_edge := transcript_inset + msg_x
-	right_edge := b.width - transcript_inset - msg_x
+	message_inset := a.chat.transcript_message_inset()
+	transcript_inset := (b.width - width - message_inset - msg_margin) / 2
+	left_edge := transcript_inset + message_inset
+	right_edge := b.width - left_edge
 	avatar_left := transcript_inset + msg_margin
 	avatar_right := b.width - avatar_left - msg_avatar_size
+	show_avatars := a.chat.shows_message_avatars()
 	for i in first_row .. end {
 		m := a.msgs[i]
 		row := a.transcript_layout.rows[i]
 		y := row.y + offset
 		x := if row.right_aligned { right_edge - row.body_w } else { left_edge }
-		if row.starts_group {
+		if show_avatars && row.starts_group {
 			avatar_x := if row.right_aligned { avatar_right } else { avatar_left }
 			children << avatar(m.user, avatar_x, y, msg_avatar_size, false, avatar_path(mut a, m.user_id))
 		}

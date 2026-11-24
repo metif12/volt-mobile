@@ -1,6 +1,7 @@
 module main
 
 import math
+import ui2
 
 fn test_reply_quote_uses_the_latest_visible_original() {
 	mut a := App{
@@ -378,6 +379,32 @@ fn test_avatar_identity_uses_the_dm_peer_or_saved_messages_owner() {
 	assert chat_item(ApiChat{user1_id: 8, user2_id: 9, contact_user_id: 9}, true).avatar_user_id == 9
 	assert chat_item(ApiChat{user1_id: 8, user2_id: 8}, true).avatar_user_id == 8
 	assert chat_item(ApiChat{id: 9}, true).avatar_user_id == 0
+}
+
+fn test_transcript_hides_avatars_and_reclaims_their_space_in_direct_messages() {
+	bounds := ui2.rect(0, 0, 390, 800)
+	messages := [
+		MsgItem{ id: 1, user: 'Alice', user_id: 8, text: 'Hello' },
+		MsgItem{ id: 2, user: 'Bob', user_id: 9, text: 'Hi', state: .sent },
+	]
+	for chat in [
+		ApiChat{ id: 1, user1_id: 8, user2_id: 9 },
+		ApiChat{ id: 2, user1_id: 9, bot_id: 3 },
+		ApiChat{ id: 3, user1_id: 9, user2_id: 9 },
+		ApiChat{ id: 4, server_id: 2 },
+	] {
+		mut a := App{ chat: chat_item(chat, true), msgs: messages, api: Api{ token: 'test' } }
+		transcript := chat_screen(mut a, bounds, 0).filter(it.id == 'transcript_${chat.id}_0')[0]
+		incoming := transcript.children.filter(it.id == 'bubble:1')[0].frame
+		outgoing := transcript.children.filter(it.id == 'bubble:2')[0].frame
+		hide_avatars := chat.id in [1, 2]
+		inset := if hide_avatars { msg_margin } else { msg_margin + msg_avatar_size + 8 }
+		assert transcript.children.len == if hide_avatars { 2 } else { 4 }
+		assert a.avatar_queue.len == if hide_avatars { 0 } else { 2 }
+		assert incoming.x == inset
+		assert outgoing.x + outgoing.width == bounds.width - inset
+		assert a.transcript_layout.width == bounds.width - inset - msg_margin
+	}
 }
 
 fn test_contact_nickname_in_message_author_and_reply() {
