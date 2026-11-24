@@ -72,9 +72,11 @@ case "$mode" in
 	release)
 		archs="${VOLT_ARCHS:-arm64-v8a,armeabi-v7a,x86_64}"
 		output="$out_dir/volt-release.apk"
+		# vab consumes -prod to select native optimization; V needs it as well.
 		# vab has no linker flag option and its cache does not track Clang's environment.
 		strip_flags='+--start-no-unused-arguments +-Wl,--strip-all +--end-no-unused-arguments'
-		vab_command=(env "CCC_OVERRIDE_OPTIONS=${CCC_OVERRIDE_OPTIONS:-#} $strip_flags" "$vab")
+		vab_command=(env "VFLAGS=-prod${VFLAGS:+ $VFLAGS}"
+			"CCC_OVERRIDE_OPTIONS=${CCC_OVERRIDE_OPTIONS:-#} $strip_flags" "$vab")
 		extra+=(-prod --nocache)
 		;;
 	*)
