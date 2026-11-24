@@ -67,7 +67,7 @@ archs="${VOLT_ARCHS:-arm64-v8a,x86_64}"
 output="$out_dir/volt.apk"
 vab_command=("$vab")
 extra=()
-release_max_bytes=8000000
+release_max_bytes=7000000
 case "$mode" in
 	debug | run) ;;
 	release)
@@ -75,7 +75,8 @@ case "$mode" in
 		output="$out_dir/volt-release.apk"
 		# vab consumes -prod to select native optimization; V needs it as well.
 		# vab has no linker flag option and its cache does not track Clang's environment.
-		strip_flags='+--start-no-unused-arguments +-Wl,--strip-all +--end-no-unused-arguments'
+		# Packed Android relocations work from API 23. Volt requires API 24.
+		native_size_flags='+-Oz +--start-no-unused-arguments +-Wl,--strip-all,--gc-sections,--pack-dyn-relocs=android +--end-no-unused-arguments'
 		extra+=(-prod --nocache)
 		;;
 	*)
@@ -91,7 +92,7 @@ if [ "$mode" = release ]; then
 	release_sdk="$package_inputs/sdk"
 	bash "$script_dir/release-sdk.sh" "${ANDROID_SDK_ROOT:?Set ANDROID_SDK_ROOT to your Android SDK}" "$release_sdk"
 	vab_command=(env "ANDROID_SDK_ROOT=$release_sdk" "ANDROID_HOME=$release_sdk"
-		"VFLAGS=-prod${VFLAGS:+ $VFLAGS}" "CCC_OVERRIDE_OPTIONS=${CCC_OVERRIDE_OPTIONS:-#} $strip_flags" "$vab")
+		"VFLAGS=-prod${VFLAGS:+ $VFLAGS}" "CCC_OVERRIDE_OPTIONS=${CCC_OVERRIDE_OPTIONS:-#} $native_size_flags" "$vab")
 fi
 staged_apk="$package_inputs/$(basename -- "$output")"
 java_overrides="$package_inputs/java"
@@ -126,7 +127,7 @@ sed '/^#/d' "$app_dir/isrg_roots.pem" > "$java_overrides/res/raw/volt_isrg_root.
 if [ "$mode" = release ]; then
 	size=$(wc -c < "$staged_apk")
 	if (( size > release_max_bytes )); then
-		echo "Release APK is $((size)) bytes and exceeds the 8 MB limit ($release_max_bytes bytes)" >&2
+		echo "Release APK is $((size)) bytes and exceeds the 7 MB limit ($release_max_bytes bytes)" >&2
 		exit 1
 	fi
 fi
