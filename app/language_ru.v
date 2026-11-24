@@ -138,6 +138,7 @@ const russian_text = {
 	'No threads yet': 'Пока нет веток'
 	'Thread closed': 'Ветка закрыта'
 	'Could not load threads': 'Не удалось загрузить ветки'
+	'Messages are shared with this bot': 'Сообщения передаются этому боту'
 	'End-to-end encrypted': 'Сквозное шифрование'
 	'Enter a color like #5865f2': 'Введите цвет в формате #5865f2'
 	'Enter a single-line nickname of up to 64 characters.': 'Введите псевдоним длиной до 64 символов в одну строку.'

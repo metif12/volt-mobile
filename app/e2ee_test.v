@@ -51,7 +51,7 @@ fn test_encrypt_round_trip() {
 	assert decrypt_message(text, chat_key)! == 'hello\n"quoted"'
 }
 
-fn test_message_writes_encrypt_only_direct_messages() {
+fn test_message_writes_encrypt_only_human_direct_messages() {
 	text := 'edited\nmessage'
 	key := random_bytes(32)
 	mut c := Crypto{ user_id: 3, keys: &KeyCache{} }
@@ -71,4 +71,9 @@ fn test_message_writes_encrypt_only_direct_messages() {
 	})!
 	assert channel.text == text
 	assert channel.revision == 2
+	bot := c.write_message(ChatItem{ id: 44, is_dm: true, bot_id: 2 }, text, fn [text] (body string) !ApiMsg {
+		assert body == text
+		return ApiMsg{ id: 11, user_id: 3 }
+	})!
+	assert bot.text == text
 }

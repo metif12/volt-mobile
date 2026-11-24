@@ -1033,6 +1033,8 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		tr('Read-only channel')
 	} else if a.chat.bridged {
 		tr('Bridged chat')
+	} else if a.chat.bot_id > 0 {
+		tr('Messages are shared with this bot')
 	} else if a.chat.is_dm {
 		tr('End-to-end encrypted')
 	} else if a.chat.private {
@@ -1044,7 +1046,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	panel_bg := chat_panel_color(a.appearance.saved.color)
 	out << ui2.Element{
 		...page_header(b.width, top, title, subtitle, true, !in_thread, can_call,
-			!in_thread && a.chat.contact_user_id > 0, !in_thread && !a.chat.read_only)
+			!in_thread && a.chat.contact_user_id > 0, !in_thread && !a.chat.read_only && a.chat.bot_id == 0)
 		box: box(panel_bg, 0)
 	}
 	bottom := a.bottom_inset
@@ -1072,12 +1074,12 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	}
 	can_send := thread_can_send(a)
 	bar_w := b.width - 2 * pad
-	photo := platform_has_photo_picker()
+	photo := a.chat.bot_id == 0 && platform_has_photo_picker()
 	paste := clipboard_image(mut a)
 	action_w := composer_button_h
 	field_x := composer_pad + (if photo { action_w } else { 0.0 }) +
 		(if paste { action_w } else { 0.0 })
-	mic := voice_media_available()
+	mic := a.chat.bot_id == 0 && voice_media_available()
 	field_w := bar_w - field_x - action_w - composer_pad - if mic { action_w } else { 0.0 }
 	typing := typing_label(a)
 	typing_h := 20.0

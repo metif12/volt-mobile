@@ -66,6 +66,7 @@ struct ChatEncryptionInfo {
 }
 
 struct ApiChat {
+	bot_id            int
 	id                int
 	server_id         int
 	read_only         bool

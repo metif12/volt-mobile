@@ -22,6 +22,7 @@ enum HomeTab {
 }
 
 struct ChatItem {
+	bot_id            int
 	id                int
 	thread_id         int
 	server_id         int
@@ -62,6 +63,7 @@ fn chat_item(c ApiChat, private bool) ChatItem {
 	is_saved := c.user1_id > 0 && c.user1_id == c.user2_id
 	avatar_user_id := if is_saved { c.user1_id } else { c.contact_user_id }
 	return ChatItem{
+		bot_id:            c.bot_id
 		id:                c.id
 		server_id:         c.server_id
 		read_only:         c.read_only
@@ -1490,7 +1492,7 @@ fn (mut c Crypto) send_with_bridge_text(chat ChatItem, text string, bridge_text 
 }
 
 fn (mut c Crypto) write_message(chat ChatItem, text string, write fn (string) !ApiMsg) !MsgItem {
-	if !chat.is_dm {
+	if !chat.is_dm || chat.bot_id > 0 {
 		msg := write(text)!
 		return MsgItem{
 			...msg_item(msg, text)

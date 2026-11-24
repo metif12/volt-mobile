@@ -135,6 +135,7 @@ const japanese_text = {
 	'No threads yet': 'スレッドはまだありません'
 	'Thread closed': 'スレッドは閉じられています'
 	'Could not load threads': 'スレッドを読み込めませんでした'
+	'Messages are shared with this bot': 'メッセージはこのボットと共有されます'
 	'End-to-end encrypted': 'エンドツーエンド暗号化'
 	'Enter a color like #5865f2': '#5865f2 のような形式で色を入力'
 	'Enter a single-line nickname of up to 64 characters.': 'ニックネームを1行、64文字以内で入力してください。'
