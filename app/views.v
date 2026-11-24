@@ -1024,7 +1024,9 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		(if paste { action_w } else { 0.0 })
 	mic := voice_media_available()
 	field_w := bar_w - field_x - action_w - composer_pad - if mic { action_w } else { 0.0 }
-	available_h := b.height - list_y - bottom - status_h - reply_h - 20
+	typing := typing_label(a)
+	typing_h := if typing == '' { 0.0 } else { 20.0 }
+	available_h := b.height - list_y - bottom - status_h - reply_h - typing_h - 20
 	previous_field_h := a.composer_layout.height
 	field, field_h := chat_composer(mut a, if in_thread { tr('Write a thread reply') } else { tr('Message {name}').replace('{name}', title) }, field_x, field_w,
 		available_h - 2 * composer_pad)
@@ -1036,9 +1038,11 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	offset := if a.has_more { older_h } else { 0.0 }
 	transcript_id := 'transcript_${a.chat.id}_${a.transcript_gen}'
 	old_scroll := volt_scroll_offset(transcript_id)
-	if field_h > previous_field_h && previous_field_h > 0
-		&& old_scroll + list_h + field_h - previous_field_h >= content_h + offset - 2 * line_h {
-		// Keep the newest messages visible when the composer grows at the end.
+	added_height := field_h - previous_field_h + typing_h - a.typing_height
+	a.typing_height = typing_h
+	if added_height > 0 && previous_field_h > 0
+		&& old_scroll + list_h + added_height >= content_h + offset - 2 * line_h {
+		// Keep the newest messages visible when the area below the list grows.
 		a.scroll_bottom = 2
 	}
 	mut scroll := old_scroll
@@ -1160,6 +1164,11 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 			}, 13, false)),
 		])
 		y += status_h
+	}
+	if typing_h > 0 {
+		out << ui2.label('chat_typing', typing, ui2.rect(pad, y, bar_w, typing_h), style(c_dim,
+			12, false))
+		y += typing_h
 	}
 	if !can_send {
 		return out

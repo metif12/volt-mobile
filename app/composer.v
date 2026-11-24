@@ -141,8 +141,11 @@ fn chat_composer(mut a App, placeholder string, x f64, width f64, available_heig
 	} $else $if macos && ui2_custom_rendering ? {
 		return multiline_composer(mut a, placeholder, x, width, available_height, text_style)
 	} $else {
-		return ui2.text_field_with_submit('composer', 'send', placeholder, '', ui2.rect(x,
-			composer_pad, width, composer_button_h), background, text_style, ui2.keyboard_default), composer_button_h
+		return ui2.Element{
+			...ui2.text_field_with_change_and_submit('composer', 'send', placeholder, '', ui2.rect(x,
+				composer_pad, width, composer_button_h), background, text_style, ui2.keyboard_default)
+			action_id: 'composer_changed'
+		}, composer_button_h
 	}
 }
 
@@ -206,6 +209,8 @@ $if !android {
 					ui2.BoxStyle{ transparent: true }, text_style)
 				padding_left:        composer_text_inset
 				accessibility_label: placeholder
+				action_id:           'composer_changed'
+				emit_change:         true
 			},
 		]
 		if value == '' && !focused {

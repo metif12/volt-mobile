@@ -110,6 +110,8 @@ const russian_text = {
 	'Thread': 'Ветка'
 	'Start thread': 'Начать ветку'
 	'Thread replies: {count}': 'Ответов в ветке: {count}'
+	'{name} is typing…': '{name} печатает…'
+	'Several people are typing…': 'Несколько человек печатают…'
 	'Write a thread reply': 'Ответить в ветке'
 	'No thread replies yet': 'В ветке пока нет ответов'
 	'No threads yet': 'Пока нет веток'

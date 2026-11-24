@@ -5,6 +5,7 @@ import os
 import rand
 import sync
 import time
+import ui2
 import x.json2
 
 enum Screen {
@@ -242,6 +243,11 @@ mut:
 	media             ChatMedia
 	// The Android draft's layout and Send tap are processed on the UI thread.
 	composer_layout ComposerLayout
+	typing_outgoing TypingUpdate
+	typing_updates  chan TypingUpdate = chan TypingUpdate{cap: 8}
+	typing_timer    ui2.TimerId
+	typing_height   f64
+	chat_typers     map[int]ChatTyper
 	avatars         map[int]AvatarState
 	avatar_queue    []AvatarJob
 	avatar_workers  int
@@ -554,6 +560,10 @@ fn update_message_alignment(mut a App, choice ?bool) {
 }
 
 fn logout(mut a App, reason string) {
+	stop_composer_typing(mut a)
+	clear_chat_typing(mut a)
+	a.typing_updates.close()
+	a.typing_updates = chan TypingUpdate{cap: 8}
 	close_voice_transcript(mut a)
 	clear_voice_draft(mut a)
 	stop_voice_playback(mut a)
@@ -677,6 +687,8 @@ fn open_chat(mut a App, chat ChatItem) {
 }
 
 fn open_chat_scope(mut a App, chat ChatItem) {
+	stop_composer_typing(mut a)
+	clear_chat_typing(mut a)
 	close_thread_browser(mut a)
 	a.thread_root = MsgItem{}
 	close_voice_transcript(mut a)
@@ -865,6 +877,7 @@ fn send_current(mut a App) {
 	if text == '' || a.chat.id == 0 || !thread_can_send(a) {
 		return
 	}
+	stop_composer_typing(mut a)
 	volt_set_text('composer', '')
 	a.status = ''
 	item := MsgItem{
@@ -1074,6 +1087,7 @@ fn try_pending_open(mut a App) {
 // ── Live updates ──────────────────────────────────────────────────
 
 fn start_socket(mut a App) {
+	spawn send_typing_updates(a.api, a.typing_updates)
 	gen := a.session_gen
 	c := a.crypto()
 	token := a.api.token
@@ -1098,6 +1112,12 @@ fn start_socket(mut a App) {
 		if ev := parse_avatar_event(frame) {
 			post(gen, fn [ev] (mut a App) {
 				invalidate_avatar(mut a, ev.user_id)
+			})
+			return
+		}
+		if ev := parse_typing_event(frame) {
+			post(gen, fn [ev] (mut a App) {
+				apply_typing_event(mut a, ev)
 			})
 			return
 		}
@@ -1151,6 +1171,7 @@ fn add_live_message(mut a App, msg MsgItem) {
 		}
 	}
 	if a.screen == .chat && a.chat.id == msg.chat_id && a.chat.thread_id == msg.thread_id {
+		a.chat_typers.delete(msg.user_id)
 		if a.reply_sources[msg.id].is_deleted {
 			return
 		}

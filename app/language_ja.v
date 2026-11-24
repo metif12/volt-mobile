@@ -107,6 +107,8 @@ const japanese_text = {
 	'Thread': 'スレッド'
 	'Start thread': 'スレッドを開始'
 	'Thread replies: {count}': 'スレッドの返信：{count}件'
+	'{name} is typing…': '{name}が入力中…'
+	'Several people are typing…': '複数のユーザーが入力中…'
 	'Write a thread reply': 'スレッドに返信を入力'
 	'No thread replies yet': 'スレッドへの返信はまだありません'
 	'No threads yet': 'スレッドはまだありません'

@@ -76,6 +76,7 @@ final class VoltViews {
 	private final HashMap<String, Typeface> fonts = new HashMap<>();
 	private final HashMap<String, Mounted> mounted = new HashMap<>();
 	private final HashMap<String, EditText> fields = new HashMap<>();
+	private boolean settingText;
 	private final HashMap<String, NativeScroll> scrolls = new HashMap<>();
 	private final HashMap<String, Double> scrollTargets = new HashMap<>();
 	private String focusTarget;
@@ -162,8 +163,13 @@ final class VoltViews {
 	void setText(String id, String text) {
 		EditText field = fields.get(id);
 		if (field != null && !TextUtils.equals(field.getText(), text)) {
-			field.setText(text);
-			field.setSelection(field.length());
+			settingText = true;
+			try {
+				field.setText(text);
+				field.setSelection(field.length());
+			} finally {
+				settingText = false;
+			}
 		}
 	}
 
@@ -643,7 +649,10 @@ final class VoltViews {
 				addTextChangedListener(new TextWatcher() {
 					@Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
 					@Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-					@Override public void afterTextChanged(Editable text) { requestFrame(); }
+					@Override public void afterTextChanged(Editable text) {
+						if (settingText) requestFrame();
+						else event("composer_changed");
+					}
 				});
 			}
 		}

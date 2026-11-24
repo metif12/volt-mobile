@@ -46,6 +46,12 @@ fn build() ui2.Element {
 		platform_set_viewing(viewing)
 	}
 	send_read_receipt(mut a)
+	if !composer_typing_available(a) {
+		stop_composer_typing(mut a)
+	}
+	if a.screen != .chat || a.thread_browser.open {
+		clear_chat_typing(mut a)
+	}
 	platform_set_back_enabled(mut a, a.call.phase != .idle || a.call_notice != ''
 		|| a.screen in [.chat, .settings, .unlock]
 		|| (a.screen == .home && (a.server.id > 0 || a.incoming_share.payload != '')))
@@ -405,6 +411,9 @@ fn on_event(id string) {
 		}
 		'send' {
 			send_current(mut a)
+		}
+		'composer_changed' {
+			composer_typing_changed(mut a)
 		}
 		'cancel_reply' {
 			a.reply_to_id = 0
