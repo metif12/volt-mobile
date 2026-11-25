@@ -3,30 +3,37 @@
 
 #import <AVFoundation/AVFoundation.h>
 #import <AVKit/AVKit.h>
+#include "video_crop_ios.h"
 
 typedef const char *(*VoltVideoText)(const char *);
 typedef void (^VoltVideoResult)(NSData *, int);
-typedef void (^VoltVideoSelection)(CMTimeRange, NSInteger);
+typedef void (^VoltVideoSelection)(CMTimeRange, NSInteger, CGRect);
 
 static const double volt_ios_max_clip_seconds = 120;
-static const NSInteger volt_ios_video_sizes[] = {0, 720, 480, 320};
+static const NSInteger volt_ios_video_resolutions[] = {0, 720, 480, 320};
 
 static NSURL *volt_ios_video_temp(NSString *extension) {
 	NSString *name = [[[NSUUID UUID] UUIDString] stringByAppendingPathExtension:extension];
 	return [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
 }
 
-static AVVideoComposition *volt_ios_resize_video(AVURLAsset *asset, NSInteger maxSide) {
-	if (maxSide <= 0) return nil;
-	AVAssetTrack *track = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
-	CGRect bounds = CGRectApplyAffineTransform((CGRect){CGPointZero, track.naturalSize}, track.preferredTransform);
-	CGFloat longest = MAX(bounds.size.width, bounds.size.height);
-	if (longest <= maxSide || CGRectIsEmpty(bounds)) return nil;
+static CGRect volt_ios_video_bounds(AVAssetTrack *track) {
+	return CGRectApplyAffineTransform((CGRect){CGPointZero, track.naturalSize}, track.preferredTransform);
+}
 
-	CGFloat scale = maxSide / longest;
+static AVVideoComposition *volt_ios_video_composition(AVURLAsset *asset, AVAssetTrack *track,
+	NSInteger maxSide, CGRect crop) {
+	BOOL cropped = !CGRectEqualToRect(crop, volt_full_video_frame);
+	if (!cropped && maxSide <= 0) return nil;
+	CGRect bounds = volt_video_subrect(volt_ios_video_bounds(track), crop);
+	CGFloat longest = MAX(bounds.size.width, bounds.size.height);
+	if (CGRectIsEmpty(bounds) || (!cropped && longest <= maxSide)) return nil;
+
+	CGFloat scale = maxSide > 0 ? MIN(1, maxSide / longest) : 1;
 	CGSize size = CGSizeMake(MAX(2, floor(bounds.size.width * scale / 2) * 2),
 		MAX(2, floor(bounds.size.height * scale / 2) * 2));
-	scale = MIN(size.width / bounds.size.width, size.height / bounds.size.height);
+	CGFloat sx = size.width / bounds.size.width, sy = size.height / bounds.size.height;
+	scale = cropped ? MAX(sx, sy) : MIN(sx, sy);
 	CGAffineTransform transform = CGAffineTransformConcat(track.preferredTransform,
 		CGAffineTransformMakeTranslation(-CGRectGetMinX(bounds), -CGRectGetMinY(bounds)));
 	transform = CGAffineTransformConcat(transform, CGAffineTransformMakeScale(scale, scale));
@@ -94,13 +101,17 @@ static void volt_ios_export_video(AVURLAsset *asset, CMTimeRange range, AVVideoC
 @property(nonatomic, retain) UILabel *startLabel;
 @property(nonatomic, retain) UILabel *endLabel;
 @property(nonatomic, retain) UIButton *playButton;
-@property(nonatomic, retain) UISegmentedControl *sizeControl;
+@property(nonatomic, retain) UIButton *cropButton;
+@property(nonatomic, retain) UIStackView *cropControls;
+@property(nonatomic, retain) VoltVideoCropView *cropView;
+@property(nonatomic, retain) UISegmentedControl *resolutionControl;
 @property(nonatomic, copy) VoltVideoSelection selected;
 @property(nonatomic, assign) VoltVideoText translate;
 @property(nonatomic, assign) double duration;
 @property(nonatomic, assign) double start;
 @property(nonatomic, assign) double end;
 @property(nonatomic, assign) BOOL previewing;
+@property(nonatomic, assign) CGSize videoSize;
 @end
 
 @implementation VoltVideoEditor
@@ -145,10 +156,32 @@ static void volt_ios_export_video(AVURLAsset *asset, CMTimeRange range, AVVideoC
 	preview.backgroundColor = UIColor.blackColor;
 	((AVPlayerLayer *)preview.layer).player = self.player;
 	[preview.heightAnchor constraintEqualToConstant:200].active = YES;
+	self.cropView = [[[VoltVideoCropView alloc] initWithFrame:preview.bounds] autorelease];
+	self.cropView.videoSize = self.videoSize;
+	[preview addSubview:self.cropView];
+	[scroll.panGestureRecognizer requireGestureRecognizerToFail:self.cropView.pan];
+
 	self.playButton = [UIButton buttonWithType:UIButtonTypeSystem];
 	[self.playButton setTitle:[self text:"Play selection"] forState:UIControlStateNormal];
 	[self.playButton addTarget:self action:@selector(togglePreview) forControlEvents:UIControlEventTouchUpInside];
 	[self.playButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+	self.cropButton = [UIButton buttonWithType:UIButtonTypeSystem];
+	[self.cropButton setTitle:[self text:"Crop"] forState:UIControlStateNormal];
+	[self.cropButton addTarget:self action:@selector(toggleCrop) forControlEvents:UIControlEventTouchUpInside];
+	UIStackView *actions = [[[UIStackView alloc] initWithArrangedSubviews:@[self.playButton, self.cropButton]] autorelease];
+	actions.distribution = UIStackViewDistributionFillEqually;
+
+	UILabel *cropHint = [[[UILabel alloc] init] autorelease];
+	cropHint.text = [self text:"Drag the edges or corners to crop."];
+	cropHint.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+	cropHint.textColor = UIColor.secondaryLabelColor;
+	cropHint.numberOfLines = 0;
+	UIButton *resetCrop = [UIButton buttonWithType:UIButtonTypeSystem];
+	[resetCrop setTitle:[self text:"Reset crop"] forState:UIControlStateNormal];
+	[resetCrop addTarget:self.cropView action:@selector(resetCrop) forControlEvents:UIControlEventTouchUpInside];
+	self.cropControls = [[[UIStackView alloc] initWithArrangedSubviews:@[cropHint, resetCrop]] autorelease];
+	self.cropControls.axis = UILayoutConstraintAxisVertical;
+	self.cropControls.hidden = YES;
 
 	self.startLabel = [[[UILabel alloc] init] autorelease];
 	self.endLabel = [[[UILabel alloc] init] autorelease];
@@ -157,24 +190,24 @@ static void volt_ios_export_video(AVURLAsset *asset, CMTimeRange range, AVVideoC
 	self.end = MIN(self.duration, volt_ios_max_clip_seconds);
 	[self updateTrimLabels];
 
-	UILabel *sizeLabel = [[[UILabel alloc] init] autorelease];
-	sizeLabel.text = [self text:"Video size"];
-	NSMutableArray *sizes = [NSMutableArray arrayWithObject:[self text:"Auto"]];
-	for (NSUInteger index = 1; index < sizeof(volt_ios_video_sizes) / sizeof(volt_ios_video_sizes[0]); index++) {
-		[sizes addObject:[NSString stringWithFormat:[self text:"%ld px"], (long)volt_ios_video_sizes[index]]];
+	UILabel *resolutionLabel = [[[UILabel alloc] init] autorelease];
+	resolutionLabel.text = [self text:"Resolution"];
+	NSMutableArray *resolutions = [NSMutableArray arrayWithObject:[self text:"Auto"]];
+	for (NSUInteger index = 1; index < sizeof(volt_ios_video_resolutions) / sizeof(volt_ios_video_resolutions[0]); index++) {
+		[resolutions addObject:[NSString stringWithFormat:[self text:"%ld px"], (long)volt_ios_video_resolutions[index]]];
 	}
-	self.sizeControl = [[[UISegmentedControl alloc] initWithItems:sizes] autorelease];
-	self.sizeControl.selectedSegmentIndex = 0;
-	self.sizeControl.accessibilityLabel = sizeLabel.text;
+	self.resolutionControl = [[[UISegmentedControl alloc] initWithItems:resolutions] autorelease];
+	self.resolutionControl.selectedSegmentIndex = 0;
+	self.resolutionControl.accessibilityLabel = resolutionLabel.text;
 	NSMutableArray *controls = [NSMutableArray arrayWithArray:@[
-		preview, self.playButton, self.startLabel, self.startSlider, self.endLabel, self.endSlider,
-		sizeLabel, self.sizeControl
+		preview, actions, self.cropControls, self.startLabel, self.startSlider, self.endLabel, self.endSlider,
+		resolutionLabel, self.resolutionControl
 	]];
 	if (self.duration > volt_ios_max_clip_seconds) {
 		UILabel *limit = [[[UILabel alloc] init] autorelease];
 		limit.text = [self text:"Select up to 2 minutes."];
 		limit.numberOfLines = 0;
-		[controls insertObject:limit atIndex:2];
+		[controls insertObject:limit atIndex:3];
 	}
 	UIStackView *content = [[[UIStackView alloc] initWithArrangedSubviews:controls] autorelease];
 	content.axis = UILayoutConstraintAxisVertical;
@@ -248,12 +281,21 @@ static void volt_ios_export_video(AVURLAsset *asset, CMTimeRange range, AVVideoC
 	dispatch_async(dispatch_get_main_queue(), ^{ [self stopPreview]; });
 }
 
+- (void)toggleCrop {
+	BOOL editing = !self.cropView.userInteractionEnabled;
+	self.cropView.userInteractionEnabled = editing;
+	[self.cropView setNeedsDisplay];
+	self.cropControls.hidden = !editing;
+	[self.cropButton setTitle:[self text:(editing ? "Done" : "Crop")] forState:UIControlStateNormal];
+}
+
 - (void)completeEdit:(CMTimeRange)range {
 	if (self.selected == nil) return;
 	[self stopPreview];
-	NSInteger maxSide = volt_ios_video_sizes[self.sizeControl.selectedSegmentIndex];
+	NSInteger maxSide = volt_ios_video_resolutions[self.resolutionControl.selectedSegmentIndex];
+	CGRect crop = self.cropView.crop;
 	VoltVideoSelection selected = self.selected;
-	[self dismissViewControllerAnimated:YES completion:^{ selected(range, maxSide); }];
+	[self dismissViewControllerAnimated:YES completion:^{ selected(range, maxSide, crop); }];
 	self.selected = nil;
 }
 
@@ -280,7 +322,10 @@ static void volt_ios_export_video(AVURLAsset *asset, CMTimeRange range, AVVideoC
 	[_startLabel release];
 	[_endLabel release];
 	[_playButton release];
-	[_sizeControl release];
+	[_cropButton release];
+	[_cropControls release];
+	[_cropView release];
+	[_resolutionControl release];
 	[_selected release];
 	[super dealloc];
 }
@@ -307,8 +352,9 @@ static void volt_ios_prepare_video(NSURL *file, UIViewController *root, VoltVide
 	[asset loadValuesAsynchronouslyForKeys:@[@"duration", @"tracks"] completionHandler:^{
 		@autoreleasepool {
 			double duration = CMTimeGetSeconds(asset.duration);
-			if (!isfinite(duration) || duration <= 0 ||
-				[asset tracksWithMediaType:AVMediaTypeVideo].count == 0) {
+			AVAssetTrack *track = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
+			CGRect videoBounds = track == nil ? CGRectZero : volt_ios_video_bounds(track);
+			if (!isfinite(duration) || duration <= 0 || CGRectIsEmpty(videoBounds)) {
 				[[NSFileManager defaultManager] removeItemAtURL:source error:nil];
 				done(nil, 5);
 				return;
@@ -323,14 +369,15 @@ static void volt_ios_prepare_video(NSURL *file, UIViewController *root, VoltVide
 				editor.translate = translate;
 				editor.player = [AVPlayer playerWithPlayerItem:[AVPlayerItem playerItemWithAsset:asset]];
 				editor.duration = duration;
-				editor.selected = ^(CMTimeRange range, NSInteger maxSide) {
+				editor.videoSize = videoBounds.size;
+				editor.selected = ^(CMTimeRange range, NSInteger maxSide, CGRect crop) {
 					if (!CMTIMERANGE_IS_VALID(range)) {
 						[[NSFileManager defaultManager] removeItemAtURL:source error:nil];
 						done(nil, 0);
 						return;
 					}
 					dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-						AVVideoComposition *composition = volt_ios_resize_video(asset, maxSide);
+						AVVideoComposition *composition = volt_ios_video_composition(asset, track, maxSide, crop);
 						volt_ios_export_video(asset, range, composition, maxSide > 0 ? 2 : 1, ^(NSData *data, int status) {
 							[[NSFileManager defaultManager] removeItemAtURL:source error:nil];
 							done(data, status);

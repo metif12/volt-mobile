@@ -19,7 +19,11 @@
 	<string name="video_start">Start: %1$s</string>
 	<string name="video_end">End: %1$s</string>
 	<string name="video_clip_limit">Select up to 2 minutes.</string>
-	<string name="video_size">Video size</string>
-	<string name="video_size_auto">Auto</string>
-	<string name="video_size_limit">Up to %1$d px</string>
+	<string name="video_resolution">Resolution</string>
+	<string name="video_resolution_auto">Auto</string>
+	<string name="video_resolution_limit">Up to %1$d px</string>
+	<string name="video_crop">Crop</string>
+	<string name="video_crop_done">Done</string>
+	<string name="video_crop_reset">Reset crop</string>
+	<string name="video_crop_hint">Drag the edges or corners to crop.</string>
 </resources>

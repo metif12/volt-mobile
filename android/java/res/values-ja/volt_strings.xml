@@ -27,7 +27,11 @@
 	<string name="video_start">開始: %1$s</string>
 	<string name="video_end">終了: %1$s</string>
 	<string name="video_clip_limit">2分以内の範囲を選択してください。</string>
-	<string name="video_size">動画サイズ</string>
-	<string name="video_size_auto">自動</string>
-	<string name="video_size_limit">最大 %1$d px</string>
+	<string name="video_resolution">解像度</string>
+	<string name="video_resolution_auto">自動</string>
+	<string name="video_resolution_limit">最大 %1$d px</string>
+	<string name="video_crop">切り抜き</string>
+	<string name="video_crop_done">完了</string>
+	<string name="video_crop_reset">切り抜きをリセット</string>
+	<string name="video_crop_hint">枠の辺や角をドラッグしてください。</string>
 </resources>

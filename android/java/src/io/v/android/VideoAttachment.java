@@ -47,7 +47,7 @@ public final class VideoAttachment {
 		+ " const params = new URLSearchParams(location.search);"
 		+ " const result = await voltEncodeVideo(await res.blob(), undefined, {"
 		+ "   startMs: Number(params.get('start')), endMs: Number(params.get('end')),"
-		+ "   maxSide: Number(params.get('size'))});"
+		+ "   maxSide: Number(params.get('size')), crop: params.get('crop').split(',').map(Number)});"
 		+ " if (result.error) { VoltVideo.complete(result.error); return; }"
 		+ " for (let i=0; i<result.bytes.length; i+=16384)"
 		+ "   VoltVideo.append(btoa(String.fromCharCode(...result.bytes.subarray(i, i+16384))));"
@@ -224,7 +224,7 @@ public final class VideoAttachment {
 			});
 			MAIN.postDelayed(timeout, 400_000);
 			web.loadUrl(ORIGIN + "/?start=" + selection.startMs + "&end=" + selection.endMs
-				+ "&size=" + selection.maxSide);
+				+ "&size=" + selection.maxSide + "&crop=" + selection.crop);
 		} catch (RuntimeException e) {
 			finish(ENCODE_FAILED, null);
 		}

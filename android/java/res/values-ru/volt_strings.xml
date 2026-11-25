@@ -27,7 +27,11 @@
 	<string name="video_start">Начало: %1$s</string>
 	<string name="video_end">Конец: %1$s</string>
 	<string name="video_clip_limit">Выберите отрывок до 2 минут.</string>
-	<string name="video_size">Размер видео</string>
-	<string name="video_size_auto">Авто</string>
-	<string name="video_size_limit">До %1$d пикс.</string>
+	<string name="video_resolution">Разрешение</string>
+	<string name="video_resolution_auto">Авто</string>
+	<string name="video_resolution_limit">До %1$d пикс.</string>
+	<string name="video_crop">Кадрировать</string>
+	<string name="video_crop_done">Готово</string>
+	<string name="video_crop_reset">Сбросить кадрирование</string>
+	<string name="video_crop_hint">Перетащите края или углы рамки.</string>
 </resources>

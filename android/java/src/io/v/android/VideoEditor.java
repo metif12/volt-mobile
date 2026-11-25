@@ -24,17 +24,19 @@ import java.util.Locale;
 
 final class VideoEditor {
 	private static final int MAX_CLIP_MS = 120_000;
-	private static final int[] SIZES = {0, 720, 480, 320};
+	private static final int[] RESOLUTIONS = {0, 720, 480, 320};
 
 	static final class Selection {
 		final int startMs;
 		final int endMs;
 		final int maxSide;
+		final String crop;
 
-		Selection(int startMs, int endMs, int maxSide) {
+		Selection(int startMs, int endMs, int maxSide, String crop) {
 			this.startMs = startMs;
 			this.endMs = endMs;
 			this.maxSide = maxSide;
+			this.crop = crop;
 		}
 	}
 
@@ -46,6 +48,9 @@ final class VideoEditor {
 	private final AlertDialog dialog;
 	private final VideoView preview;
 	private final Button play;
+	private final VideoCropView cropView;
+	private final Button crop;
+	private final LinearLayout cropControls;
 	private final SeekBar startSlider;
 	private final SeekBar endSlider;
 	private final TextView startLabel;
@@ -55,6 +60,7 @@ final class VideoEditor {
 	private int startMs;
 	private int endMs;
 	private boolean previewing;
+	private boolean cropping;
 	private MediaPlayer player;
 	private Selection selection;
 
@@ -84,13 +90,40 @@ final class VideoEditor {
 		preview = new VideoView(activity);
 		picture.addView(preview, new FrameLayout.LayoutParams(
 			ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+		cropView = new VideoCropView(preview);
+		picture.addView(cropView, new FrameLayout.LayoutParams(
+			ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+		LinearLayout actions = new LinearLayout(activity);
 		play = new Button(activity);
 		play.setText(strings.getText(R.string.video_play_selection));
 		play.setEnabled(false);
 		play.setOnClickListener(new View.OnClickListener() {
 			@Override public void onClick(View view) { togglePreview(); }
 		});
-		content.addView(play);
+		actions.addView(play, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2));
+		crop = new Button(activity);
+		crop.setText(strings.getText(R.string.video_crop));
+		crop.setEnabled(false);
+		crop.setOnClickListener(new View.OnClickListener() {
+			@Override public void onClick(View view) { setCropping(!cropping); }
+		});
+		actions.addView(crop, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+		content.addView(actions);
+
+		cropControls = new LinearLayout(activity);
+		cropControls.setOrientation(LinearLayout.VERTICAL);
+		TextView cropHint = new TextView(activity);
+		cropHint.setText(strings.getText(R.string.video_crop_hint));
+		cropControls.addView(cropHint);
+		Button reset = new Button(activity);
+		reset.setText(strings.getText(R.string.video_crop_reset));
+		reset.setOnClickListener(new View.OnClickListener() {
+			@Override public void onClick(View view) { cropView.reset(); }
+		});
+		cropControls.addView(reset);
+		cropControls.setVisibility(View.GONE);
+		content.addView(cropControls);
 
 		startLabel = new TextView(activity);
 		startSlider = trimSlider(activity, true);
@@ -109,22 +142,22 @@ final class VideoEditor {
 			updateTrimLabels();
 		}
 
-		TextView sizeLabel = new TextView(activity);
-		sizeLabel.setText(strings.getText(R.string.video_size));
-		content.addView(sizeLabel);
-		final Spinner size = new Spinner(activity);
-		size.setId(View.generateViewId());
-		sizeLabel.setLabelFor(size.getId());
-		String[] sizes = new String[SIZES.length];
-		sizes[0] = strings.getString(R.string.video_size_auto);
-		for (int i = 1; i < SIZES.length; i++) {
-			sizes[i] = strings.getString(R.string.video_size_limit, SIZES[i]);
+		TextView resolutionLabel = new TextView(activity);
+		resolutionLabel.setText(strings.getText(R.string.video_resolution));
+		content.addView(resolutionLabel);
+		final Spinner resolution = new Spinner(activity);
+		resolution.setId(View.generateViewId());
+		resolutionLabel.setLabelFor(resolution.getId());
+		String[] resolutions = new String[RESOLUTIONS.length];
+		resolutions[0] = strings.getString(R.string.video_resolution_auto);
+		for (int i = 1; i < RESOLUTIONS.length; i++) {
+			resolutions[i] = strings.getString(R.string.video_resolution_limit, RESOLUTIONS[i]);
 		}
-		ArrayAdapter<String> options = new ArrayAdapter<>(activity, android.R.layout.simple_spinner_item, sizes);
+		ArrayAdapter<String> options = new ArrayAdapter<>(activity, android.R.layout.simple_spinner_item, resolutions);
 		options.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-		size.setAdapter(options);
-		size.setMinimumHeight(dp(48));
-		content.addView(size);
+		resolution.setAdapter(options);
+		resolution.setMinimumHeight(dp(48));
+		content.addView(resolution);
 
 		dialog = new AlertDialog.Builder(activity)
 			.setTitle(strings.getText(R.string.video_edit))
@@ -132,7 +165,8 @@ final class VideoEditor {
 			.setNegativeButton(strings.getText(R.string.video_cancel), null)
 			.setPositiveButton(strings.getText(R.string.video_continue), new DialogInterface.OnClickListener() {
 				@Override public void onClick(DialogInterface dialog, int which) {
-					selection = new Selection(startMs, endMs, SIZES[size.getSelectedItemPosition()]);
+					selection = new Selection(startMs, endMs, RESOLUTIONS[resolution.getSelectedItemPosition()],
+						cropView.edges());
 				}
 			})
 			.create();
@@ -150,6 +184,7 @@ final class VideoEditor {
 				stopPreview();
 				seekPreview(Math.max(1, startMs));
 				play.setEnabled(true);
+				crop.setEnabled(prepared.getVideoWidth() > 0 && prepared.getVideoHeight() > 0);
 			}
 		});
 		preview.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
@@ -161,6 +196,8 @@ final class VideoEditor {
 				player = null;
 				play.setText(strings.getText(R.string.video_preview_unavailable));
 				play.setEnabled(false);
+				setCropping(false);
+				crop.setEnabled(false);
 				return true;
 			}
 		});
@@ -173,6 +210,13 @@ final class VideoEditor {
 
 	void dismiss() {
 		dialog.dismiss();
+	}
+
+	private void setCropping(boolean editing) {
+		cropping = editing;
+		cropView.setEditing(editing);
+		crop.setText(strings.getText(editing ? R.string.video_crop_done : R.string.video_crop));
+		cropControls.setVisibility(editing ? View.VISIBLE : View.GONE);
 	}
 
 	private SeekBar trimSlider(Context context, final boolean start) {
