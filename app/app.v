@@ -833,7 +833,7 @@ fn load_older(mut a App) {
 			if a.transcript_gen != transcript_gen {
 				return
 			}
-			width := a.chat.transcript_width(volt_bounds().width)
+			width := transcript_width(volt_bounds().width)
 			before_h := a.transcript_layout.update(a.msgs, width, a.mobile_messages_left, a.chat, a.emotes)
 			update_thread_root(mut a, page.root)
 			merge_history(mut a, page.messages)

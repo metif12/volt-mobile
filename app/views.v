@@ -649,27 +649,18 @@ mut:
 	rows           []MsgRow
 }
 
-const msg_margin = 12.0
-const msg_avatar_size = 30.0
+const msg_margin = 6.0
 const status_w = 20.0
-const bubble_pad_x = 12.0
-const bubble_pad_y = 7.0
+const status_gap = 4.0
+const bubble_pad_x = 10.0
+const bubble_pad_y = 5.0
 const message_meta_h = 20.0
 const premium_badge_size = 18.0
 const premium_badge_gap = 4.0
-const image_status_h = 16.0
 const voice_message_h = 36.0
 
-fn (chat ChatItem) shows_message_avatars() bool {
-	return !chat.is_dm || chat.is_saved
-}
-
-fn (chat ChatItem) transcript_message_inset() f64 {
-	return msg_margin + if chat.shows_message_avatars() { msg_avatar_size + 8 } else { 0.0 }
-}
-
-fn (chat ChatItem) transcript_width(viewport_width f64) f64 {
-	return math.min(560.0, viewport_width - chat.transcript_message_inset() - msg_margin)
+fn transcript_width(viewport_width f64) f64 {
+	return math.min(560.0, viewport_width - 2 * msg_margin)
 }
 
 fn same_group(prev MsgItem, m MsgItem) bool {
@@ -701,22 +692,22 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 		layout.messages_left = messages_left
 		layout.interface_font = font
 	}
-	mut y := if layout.rows.len == 0 { 10.0 } else { layout.rows.last().end }
+	mut y := if layout.rows.len == 0 { msg_margin } else { layout.rows.last().end }
 	for i in layout.rows.len .. msgs.len {
 		m := msgs[i]
 		starts_group := i == 0 || !same_group(msgs[i - 1], m)
 		if i > 0 {
-			y += if starts_group { 10.0 } else { 3.0 }
+			y += if starts_group { 6.0 } else { 3.0 }
 		}
-		inner_limit := math.max(1.0, width - 2 * bubble_pad_x)
 		own := m.state != .received
+		status_space := if own { status_gap + status_w } else { 0.0 }
+		inner_limit := math.max(1.0, width - 2 * bubble_pad_x - status_space)
 		right_aligned := own && !messages_left
-		inline_status := own && !starts_group
 		meta_space := if starts_group { message_meta_h } else { 0.0 }
 		quote_space := if m.reply_to_id > 0 { reply_quote_h + reply_gap } else { 0.0 }
 		mut inner_w := if starts_group {
 			message_name_width(chat.message_name(m)) + premium_badge_space(m) +
-				message_time_width(m) + 8 + if own { status_w } else { 0.0 }
+				message_time_width(m) + 8
 		} else {
 			0.0
 		}
@@ -740,22 +731,21 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 			}
 			image_w = math.min(image_w, inner_limit)
 			inner_w = math.max(inner_w, image_w)
-			body_h = image_h + if inline_status { image_status_h } else { 0.0 }
+			body_h = image_h
 		} else if m.file.is_voice_message() || m.file.is_video_message() {
 			inner_w = math.max(inner_w, 208.0)
-			body_h = voice_message_h + if inline_status { image_status_h } else { 0.0 }
+			body_h = voice_message_h
 		} else {
-			status_space := if inline_status { status_w } else { 0.0 }
 			text_style := style(c_text, text_size, false)
 			catalog := if m.file.id == 0 && !m.decrypt_failed { emotes } else { map[string]bool{} }
-			lines = wrap_message_text(display_message_text(m, app().active_language), text_style, math.max(1.0, inner_limit -
-				status_space - 2), m.id > 0 && m.file.id == 0 && !m.is_deleted, catalog)
+			lines = wrap_message_text(display_message_text(m, app().active_language), text_style,
+				math.max(1.0, inner_limit - 2), m.id > 0 && m.file.id == 0 && !m.is_deleted, catalog)
 			mut line_width := 0.0
 			for line in lines {
 				line_width = math.max(line_width, line.width)
 				body_h += line.height
 			}
-			inner_w = math.max(inner_w, math.ceil(line_width) + status_space + 2)
+			inner_w = math.max(inner_w, math.ceil(line_width) + 2)
 			body_h = math.max(line_h, body_h)
 		}
 		status := message_change_label(m)
@@ -781,7 +771,7 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 		}
 		y = end
 	}
-	return y + 12
+	return y + msg_margin
 }
 
 // Include part of the next screen above and below so small scroll updates
@@ -888,18 +878,20 @@ fn read_status(frame ui2.Rect) ui2.Element {
 
 // send_status marks the delivery or read state of an outgoing message.
 fn send_status(a &App, m MsgItem, frame ui2.Rect) ui2.Element {
-	text, color, name := match m.state {
-		.pending { '◷', c_dim, tr('Sending') }
-		.failed { '!', c_danger, tr('Send failed') }
-		else {
-			if m.id > 0 && m.id <= a.read_up_to {
-				return read_status(frame)
-			}
-			'✓', c_dim, tr('Sent')
+	if m.state == .failed {
+		return ui2.Element{
+			...ui2.button('retry_status:${m.client_id}', '!', frame, ui2.BoxStyle{ transparent: true },
+				ui2.TextStyle{ color: c_danger, size: 11, align: .right })
+			action_id:           'resend:${m.client_id}'
+			accessibility_label: tr('Send failed')
 		}
 	}
+	if m.state == .sent && m.id > 0 && m.id <= a.read_up_to {
+		return read_status(frame)
+	}
+	text, name := if m.state == .pending { '◷', tr('Sending') } else { '✓', tr('Sent') }
 	return ui2.Element{
-		...label(text, frame, ui2.TextStyle{ color: color, size: 11, align: .right })
+		...label(text, frame, ui2.TextStyle{ color: c_dim, size: 11, align: .right })
 		accessibility_label: name
 	}
 }
@@ -945,7 +937,6 @@ fn premium_badge(emoji string, emotes map[string]bool, frame ui2.Rect) ui2.Eleme
 fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, show_image bool) ui2.Element {
 	own := m.state != .received
 	w := row.body_w - 2 * bubble_pad_x
-	status_x := bubble_pad_x + w - status_w
 	mut ty := bubble_pad_y
 	mut content := []ui2.Element{}
 	if row.starts_group {
@@ -953,7 +944,7 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 		badge_space := premium_badge_space(m)
 		time_w := math.min(message_time_width(m) + 2, math.max(0.0, (w - badge_space) / 2))
 		name_w := math.max(0.0, math.min(message_name_width(name) + 2,
-			w - badge_space - time_w - 8 - if own { status_w } else { 0.0 }))
+			w - badge_space - time_w - 8))
 		content << label(name, ui2.rect(bubble_pad_x, ty, name_w, 18),
 			style(avatar_foregrounds[avatar_tone(m.user)], 13, true))
 		if m.author_is_premium {
@@ -963,9 +954,6 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 		}
 		content << label(clock_time(m.time), ui2.rect(bubble_pad_x + name_w + badge_space + 6,
 			ty, time_w, 18), style(c_dim, 10, false))
-		if own {
-			content << send_status(a, m, ui2.rect(status_x, ty, status_w, 18))
-		}
 		ty += message_meta_h
 	}
 	if m.reply_to_id > 0 {
@@ -973,16 +961,11 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 			bubble_pad_x, ty, w)
 		ty += reply_quote_h + reply_gap
 	}
-	inline_status := own && !row.starts_group
 	if row.image_h > 0 {
 		if show_image {
 			content << image_message(mut a, m, ui2.rect(bubble_pad_x, ty, row.image_w, row.image_h))
 		}
 		ty += row.image_h
-		if inline_status {
-			content << send_status(a, m, ui2.rect(status_x, ty, status_w, image_status_h))
-			ty += image_status_h
-		}
 	} else if m.file.is_voice_message() || m.file.is_video_message() {
 		frame := ui2.rect(bubble_pad_x, ty, w, voice_message_h)
 		content << if m.file.is_video_message() {
@@ -991,25 +974,17 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 			voice_message_button(a, m, frame)
 		}
 		ty += voice_message_h
-		if inline_status {
-			content << send_status(a, m, ui2.rect(status_x, ty, status_w, image_status_h))
-			ty += image_status_h
-		}
 	} else {
-		text_w := w - if inline_status { status_w } else { 0.0 }
 		text_color := if m.state == .failed { c_dim } else { c_text }
 		for i, line in row.lines {
 			if line.text != '' {
 				content << message_line_elements(line, '${key}:${i}', ui2.rect(bubble_pad_x,
-					ty, text_w, line.height), style(text_color, text_size, false))
+					ty, w, line.height), style(text_color, text_size, false))
 			}
 			ty += line.height
 		}
 		if row.lines.len == 0 {
 			ty += line_h
-		}
-		if inline_status {
-			content << send_status(a, m, ui2.rect(status_x, ty - line_h, status_w, line_h))
 		}
 	}
 	change_label := message_change_label(m)
@@ -1115,7 +1090,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	composer_h := if can_send { field_h + 2 * composer_pad } else { 0.0 }
 	list_h := math.max(0.0, available_h - composer_h)
 	a.media.viewport_h = list_h
-	width := a.chat.transcript_width(b.width)
+	width := transcript_width(b.width)
 	content_h := a.transcript_layout.update(a.msgs, width, a.mobile_messages_left, a.chat, a.emotes)
 	offset := if a.has_more { older_h } else { 0.0 }
 	transcript_id := 'transcript_${a.chat.id}_${a.transcript_gen}'
@@ -1181,22 +1156,13 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		}, ui2.rect(pad, 8, b.width - 2 * pad, 36), box(c_panel, 8), centered(c_accent,
 			14, false))
 	}
-	message_inset := a.chat.transcript_message_inset()
-	transcript_inset := (b.width - width - message_inset - msg_margin) / 2
-	left_edge := transcript_inset + message_inset
+	left_edge := (b.width - width) / 2
 	right_edge := b.width - left_edge
-	avatar_left := transcript_inset + msg_margin
-	avatar_right := b.width - avatar_left - msg_avatar_size
-	show_avatars := a.chat.shows_message_avatars()
 	for i in first_row .. end {
 		m := a.msgs[i]
 		row := a.transcript_layout.rows[i]
 		y := row.y + offset
-		x := if row.right_aligned { right_edge - row.body_w } else { left_edge }
-		if show_avatars && row.starts_group {
-			avatar_x := if row.right_aligned { avatar_right } else { avatar_left }
-			children << avatar(m.user, avatar_x, y, msg_avatar_size, false, avatar_path(mut a, m.user_id))
-		}
+		x := if row.right_aligned { right_edge - row.body_w - status_gap - status_w } else { left_edge }
 		show_image := $if android {
 			a.image_viewer.path == '' && y + row.end - row.y > scroll - 24 && y < scroll + list_h + 24
 		} $else {
@@ -1204,6 +1170,10 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		}
 		key := if m.id > 0 { m.id.str() } else { m.client_id }
 		children << message_bubble(mut a, m, row, key, x, y, show_image)
+		if m.state != .received {
+			children << send_status(a, m, ui2.rect(x + row.body_w + status_gap,
+				row.end + offset - bubble_pad_y - line_h, status_w, line_h))
+		}
 	}
 	if a.msgs.len == 0 {
 		children << empty_note(if a.loading_older {

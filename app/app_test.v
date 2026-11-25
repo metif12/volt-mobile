@@ -211,11 +211,11 @@ fn test_layout_transcript_reserves_image_height() {
 	// 560 x 400 shrinks to the 280-point limit: 280 x 200.
 	assert rows[0].image_w == 280 && rows[0].image_h == 200
 	assert rows[0].starts_group && !rows[1].starts_group
-	assert rows[0].y == 10
+	assert rows[0].y == msg_margin
 	assert rows[0].end - rows[0].y == 200 + message_meta_h + 2 * bubble_pad_y
 	assert rows[1].y == rows[0].end + 3
 	assert rows[1].end - rows[1].y == 200 + 2 * bubble_pad_y
-	assert height == rows[1].end + 12
+	assert height == rows[1].end + msg_margin
 }
 
 fn test_layout_aligns_outgoing_text_and_images_until_left_alignment_is_enabled() {
@@ -236,11 +236,14 @@ fn test_layout_aligns_outgoing_text_and_images_until_left_alignment_is_enabled()
 	assert layout.rows.map(it.right_aligned) == [false, true, true, true]
 	assert layout.rows[0].body_w < width
 	assert layout.rows[1].body_w <= width
-	assert layout.rows[2].body_w == width
-	assert layout.rows[2].image_w == width - 2 * bubble_pad_x
+	assert layout.rows[2].body_w + status_gap + status_w == width
+	assert layout.rows[2].image_w == layout.rows[2].body_w - 2 * bubble_pad_x
 	assert math.abs((layout.rows[2].end - layout.rows[2].y) -
-		(layout.rows[2].image_h + 2 * bubble_pad_y + image_status_h)) < 0.001
+		(layout.rows[2].image_h + 2 * bubble_pad_y)) < 0.001
 	assert layout.rows[3].body_w < width
+	failed_status := send_status(&App{}, MsgItem{ ...msgs[3], client_id: 'failed' },
+		ui2.rect(0, 0, status_w, line_h))
+	assert failed_status.kind == .button && failed_status.action_id == 'resend:failed'
 	right_widths := layout.rows.map(it.body_w)
 	layout.update(msgs, width, true, ChatItem{}, {})
 	assert layout.rows.all(!it.right_aligned)
@@ -381,7 +384,7 @@ fn test_avatar_identity_uses_the_dm_peer_or_saved_messages_owner() {
 	assert chat_item(ApiChat{id: 9}, true).avatar_user_id == 0
 }
 
-fn test_transcript_hides_avatars_and_reclaims_their_space_in_direct_messages() {
+fn test_transcript_uses_compact_bubbles_and_side_receipts_without_avatars() {
 	bounds := ui2.rect(0, 0, 390, 800)
 	messages := [
 		MsgItem{ id: 1, user: 'Alice', user_id: 8, text: 'Hello' },
@@ -392,18 +395,27 @@ fn test_transcript_hides_avatars_and_reclaims_their_space_in_direct_messages() {
 		ApiChat{ id: 2, user1_id: 9, bot_id: 3 },
 		ApiChat{ id: 3, user1_id: 9, user2_id: 9 },
 		ApiChat{ id: 4, server_id: 2 },
+		ApiChat{ id: 5 },
 	] {
 		mut a := App{ chat: chat_item(chat, true), msgs: messages, api: Api{ token: 'test' } }
 		transcript := chat_screen(mut a, bounds, 0).filter(it.id == 'transcript_${chat.id}_0')[0]
 		incoming := transcript.children.filter(it.id == 'bubble:1')[0].frame
 		outgoing := transcript.children.filter(it.id == 'bubble:2')[0].frame
-		hide_avatars := chat.id in [1, 2]
-		inset := if hide_avatars { msg_margin } else { msg_margin + msg_avatar_size + 8 }
-		assert transcript.children.len == if hide_avatars { 2 } else { 4 }
-		assert a.avatar_queue.len == if hide_avatars { 0 } else { 2 }
-		assert incoming.x == inset
-		assert outgoing.x + outgoing.width == bounds.width - inset
-		assert a.transcript_layout.width == bounds.width - inset - msg_margin
+		receipt := transcript.children.filter(it.text == '✓')[0].frame
+		assert transcript.children.len == 3
+		assert a.avatar_queue.len == 0
+		assert incoming.x == msg_margin
+		assert receipt.x == outgoing.x + outgoing.width + status_gap
+		assert receipt.x + receipt.width == bounds.width - msg_margin
+		assert receipt.y >= outgoing.y
+		assert receipt.y + receipt.height <= outgoing.y + outgoing.height
+		assert a.transcript_layout.width == bounds.width - 2 * msg_margin
+		a.mobile_messages_left = true
+		left := chat_screen(mut a, bounds, 0).filter(it.id == 'transcript_${chat.id}_0')[0]
+		left_outgoing := left.children.filter(it.id == 'bubble:2')[0].frame
+		left_receipt := left.children.filter(it.text == '✓')[0].frame
+		assert left_outgoing.x == msg_margin
+		assert left_receipt.x == left_outgoing.x + left_outgoing.width + status_gap
 	}
 }
 
