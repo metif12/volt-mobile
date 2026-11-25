@@ -650,6 +650,8 @@ mut:
 }
 
 const msg_margin = 6.0
+const msg_avatar_size = 30.0
+const msg_avatar_gap = 8.0
 const status_w = 20.0
 const status_gap = 4.0
 const bubble_pad_x = 10.0
@@ -659,8 +661,13 @@ const premium_badge_size = 18.0
 const premium_badge_gap = 4.0
 const voice_message_h = 36.0
 
-fn transcript_width(viewport_width f64) f64 {
-	return math.min(560.0, viewport_width - 2 * msg_margin)
+fn (a &App) transcript_width(viewport_width f64) f64 {
+	avatar_space := if a.appearance.saved.hide_chat_avatars or { true } {
+		0.0
+	} else {
+		msg_avatar_size + msg_avatar_gap
+	}
+	return math.min(560.0, viewport_width - 2 * (msg_margin + avatar_space))
 }
 
 fn same_group(prev MsgItem, m MsgItem) bool {
@@ -1090,7 +1097,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	composer_h := if can_send { field_h + 2 * composer_pad } else { 0.0 }
 	list_h := math.max(0.0, available_h - composer_h)
 	a.media.viewport_h = list_h
-	width := transcript_width(b.width)
+	width := a.transcript_width(b.width)
 	content_h := a.transcript_layout.update(a.msgs, width, a.mobile_messages_left, a.chat, a.emotes)
 	offset := if a.has_more { older_h } else { 0.0 }
 	transcript_id := 'transcript_${a.chat.id}_${a.transcript_gen}'
@@ -1156,6 +1163,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		}, ui2.rect(pad, 8, b.width - 2 * pad, 36), box(c_panel, 8), centered(c_accent,
 			14, false))
 	}
+	show_avatars := !(a.appearance.saved.hide_chat_avatars or { true })
 	left_edge := (b.width - width) / 2
 	right_edge := b.width - left_edge
 	for i in first_row .. end {
@@ -1163,6 +1171,11 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		row := a.transcript_layout.rows[i]
 		y := row.y + offset
 		x := if row.right_aligned { right_edge - row.body_w - status_gap - status_w } else { left_edge }
+		if show_avatars && row.starts_group {
+			avatar_x := if row.right_aligned { right_edge + msg_avatar_gap } else { left_edge - msg_avatar_gap - msg_avatar_size }
+			children << avatar(a.chat.message_name(m), avatar_x, y, msg_avatar_size, false,
+				avatar_path(mut a, m.user_id))
+		}
 		show_image := $if android {
 			a.image_viewer.path == '' && y + row.end - row.y > scroll - 24 && y < scroll + list_h + 24
 		} $else {

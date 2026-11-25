@@ -11,11 +11,12 @@ const transparency_slider = 'bubble_transparency'
 
 struct AppearanceSettings {
 mut:
-	font         string = default_interface_font
-	saved        ChatAppearance
-	transparency int
-	busy         bool
-	error        string
+	hide_chat_avatars bool = true
+	font              string = default_interface_font
+	saved             ChatAppearance
+	transparency      int
+	busy              bool
+	error             string
 }
 
 fn update_chat_appearance(mut a App, change ?ChatAppearanceChange) {
@@ -46,6 +47,7 @@ fn update_chat_appearance(mut a App, change ?ChatAppearanceChange) {
 		post(gen, fn [result] (mut a App) {
 			a.appearance.busy = false
 			a.appearance.saved = result
+			a.appearance.hide_chat_avatars = result.hide_chat_avatars or { true }
 			a.appearance.font = result.preferred_font()
 			a.appearance.transparency = result.bubble_transparency
 			if a.screen == .settings {
@@ -66,6 +68,11 @@ fn save_appearance(mut a App) {
 	}
 	saved := a.appearance.saved
 	update := ChatAppearanceChange{
+		hide_chat_avatars:   if a.appearance.hide_chat_avatars != (saved.hide_chat_avatars or { true }) {
+			?bool(a.appearance.hide_chat_avatars)
+		} else {
+			none
+		}
 		interface_font:      if a.appearance.font != saved.preferred_font() {
 			?string(a.appearance.font)
 		} else {
@@ -79,7 +86,8 @@ fn save_appearance(mut a App) {
 		}
 	}
 	volt_dismiss_keyboard()
-	if update.color != none || update.bubble_transparency != none || update.interface_font != none {
+	if update.color != none || update.bubble_transparency != none || update.interface_font != none
+		|| update.hide_chat_avatars != none {
 		update_chat_appearance(mut a, update)
 	} else {
 		a.appearance.error = ''
@@ -212,13 +220,28 @@ fn appearance_setting(a &App, frame ui2.Rect) ui2.Element {
 			enabled:             ready
 		}
 	}
+	avatars_label := tr('Hide avatars in chats')
+	children << label(avatars_label, ui2.rect(12, 308, w - 66, 44), ui2.TextStyle{
+		color:  c_text
+		size:   14
+		lines:  2
+		valign: .middle
+	})
+	children << ui2.switch_control(ui2.SwitchConfig{
+		id:                  'hide_chat_avatars'
+		frame:               ui2.rect(w - 48, 308, 60, 44)
+		active:              a.appearance.hide_chat_avatars
+		enabled:             ready
+		accessibility_label: avatars_label
+		style:               ui2.SwitchStyle{ active_track_color: c_accent }
+	})
 	children << primary_button('save_chat_appearance', if ready {
 		tr('Save appearance')
 	} else {
 		tr('Working…')
 	},
-		ui2.rect(12, 308, w, 44), ready)
-	mut h := 364.0
+		ui2.rect(12, 362, w, 44), ready)
+	mut h := 418.0
 	if a.appearance.error != '' {
 		for line in volt_wrap_text_to_width(error_text(a.appearance.error), style(c_danger, 13, false), w) {
 			children << label(line, ui2.rect(12, h - 4, w, 18), style(c_danger, 13, false))

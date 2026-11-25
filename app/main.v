@@ -523,6 +523,11 @@ fn on_event(id string) {
 		'save_wallpaper' {
 			save_wallpaper(mut a)
 		}
+		'hide_chat_avatars' {
+			if a.screen == .settings && !a.appearance.busy {
+				a.appearance.hide_chat_avatars = !a.appearance.hide_chat_avatars
+			}
+		}
 		'save_chat_appearance' {
 			save_appearance(mut a)
 		}

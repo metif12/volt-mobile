@@ -416,6 +416,16 @@ fn test_transcript_uses_compact_bubbles_and_side_receipts_without_avatars() {
 		left_receipt := left.children.filter(it.text == '✓')[0].frame
 		assert left_outgoing.x == msg_margin
 		assert left_receipt.x == left_outgoing.x + left_outgoing.width + status_gap
+
+		a.appearance.saved = ChatAppearance{ hide_chat_avatars: false }
+		shown := chat_screen(mut a, bounds, 0).filter(it.id == 'transcript_${chat.id}_0')[0]
+		assert shown.children.len == 5
+		assert shown.children[0].frame.x == msg_margin
+		assert shown.children.filter(it.id == 'bubble:1')[0].frame.x == msg_margin + msg_avatar_size + msg_avatar_gap
+		a.appearance.saved = ChatAppearance{ hide_chat_avatars: true }
+		hidden := chat_screen(mut a, bounds, 0).filter(it.id == 'transcript_${chat.id}_0')[0]
+		assert hidden.children.len == 3
+		assert hidden.children.filter(it.id == 'bubble:1')[0].frame.x == msg_margin
 	}
 }
 

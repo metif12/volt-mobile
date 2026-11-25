@@ -261,12 +261,14 @@ fn (api Api) set_message_alignment(left bool) !MobileMessageAlignment {
 }
 
 struct ChatAppearance {
+	hide_chat_avatars   ?bool
 	interface_font      string
 	color               string
 	bubble_transparency int
 }
 
 struct ChatAppearanceChange {
+	hide_chat_avatars   ?bool
 	interface_font      ?string
 	color               ?string
 	bubble_transparency ?int

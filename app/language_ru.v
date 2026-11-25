@@ -29,6 +29,7 @@ const russian_text = {
 	'Battery optimization': 'Оптимизация батареи'
 	'Blurred image': 'Размытое изображение'
 	'Bridged chat': 'Чат с мостом'
+	'Hide avatars in chats': 'Скрывать аватары в чатах'
 	'Bubble transparency': 'Прозрачность сообщений'
 	'Call': 'Звонок'
 	'Call connection lost': 'Связь потеряна'

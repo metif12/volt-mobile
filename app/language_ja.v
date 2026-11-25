@@ -26,6 +26,7 @@ const japanese_text = {
 	'Battery optimization': 'バッテリーの最適化'
 	'Blurred image': 'ぼかした画像'
 	'Bridged chat': '外部サービスと連携中'
+	'Hide avatars in chats': 'チャットでアバターを非表示にする'
 	'Bubble transparency': '吹き出しの透明度'
 	'Call': '通話'
 	'Call connection lost': '通話が切断されました'
