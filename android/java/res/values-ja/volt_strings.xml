@@ -18,4 +18,16 @@
 	<string name="apk_update_progress_known_size">%2$s 中 %1$s をダウンロード済み</string>
 	<string name="apk_update_progress_unknown_size">%1$s をダウンロード済み</string>
 	<string name="apk_update_failed">Volt のアップデートを準備できませんでした。後でもう一度お試しください。</string>
+	<string name="video_edit">動画を編集</string>
+	<string name="video_cancel">キャンセル</string>
+	<string name="video_continue">次へ</string>
+	<string name="video_play_selection">選択範囲を再生</string>
+	<string name="video_pause">一時停止</string>
+	<string name="video_preview_unavailable">プレビューを表示できません</string>
+	<string name="video_start">開始: %1$s</string>
+	<string name="video_end">終了: %1$s</string>
+	<string name="video_clip_limit">2分以内の範囲を選択してください。</string>
+	<string name="video_size">動画サイズ</string>
+	<string name="video_size_auto">自動</string>
+	<string name="video_size_limit">最大 %1$d px</string>
 </resources>

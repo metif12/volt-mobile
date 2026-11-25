@@ -18,4 +18,16 @@
 	<string name="apk_update_progress_known_size">Загружено %1$s из %2$s</string>
 	<string name="apk_update_progress_unknown_size">Загружено %1$s</string>
 	<string name="apk_update_failed">Не удалось подготовить обновление Volt. Повторите попытку позже.</string>
+	<string name="video_edit">Редактировать видео</string>
+	<string name="video_cancel">Отмена</string>
+	<string name="video_continue">Далее</string>
+	<string name="video_play_selection">Воспроизвести отрывок</string>
+	<string name="video_pause">Пауза</string>
+	<string name="video_preview_unavailable">Предпросмотр недоступен</string>
+	<string name="video_start">Начало: %1$s</string>
+	<string name="video_end">Конец: %1$s</string>
+	<string name="video_clip_limit">Выберите отрывок до 2 минут.</string>
+	<string name="video_size">Размер видео</string>
+	<string name="video_size_auto">Авто</string>
+	<string name="video_size_limit">До %1$d пикс.</string>
 </resources>

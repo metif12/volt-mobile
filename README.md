@@ -45,9 +45,10 @@ ui2 must be linked into `~/.vmodules/ui2`.
 - Paste images with Cmd+V (Ctrl+V) in a chat, or with the **Image** button
   (**Paste** on Android) when the clipboard holds an image. The limit is 4 MB.
 - On Android and iOS, use the composer picker to send a photo or video.
-  Volt compresses videos on the device to MP4 before uploading them.
-  Clips can be up to two minutes and 128 MiB before compression, with a 4 MiB
-  limit on the resulting file. Download a video once to keep a local copy and
+  Preview and trim the clip, then choose automatic sizing or cap its longest
+  edge at 720, 480, or 320 pixels. Volt accepts source videos up to 128 MiB
+  and compresses the selected clip (up to two minutes) to an MP4 up to 4 MiB.
+  Download a video once to keep a local copy and
   play it. In a private chat, downloading and saving the last participant’s
   copy immediately removes the server copy.
   Android verifies and caches the web client's WebAssembly encoder on first

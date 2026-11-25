@@ -233,27 +233,32 @@ static void volt_ios_finish_photo(int request, NSData *data, int status, int wid
 
 @interface VoltMediaPicker : NSObject <PHPickerViewControllerDelegate>
 @property(nonatomic, assign) NSUInteger pngLimit;
+@property(nonatomic, assign) VoltVideoText translateVideo;
 @end
 
 @implementation VoltMediaPicker
 - (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results {
 	int request = volt_ios_photo_request;
 	NSUInteger limit = self.pngLimit;
-	[picker dismissViewControllerAnimated:YES completion:nil];
 	NSItemProvider *provider = results.firstObject.itemProvider;
-	if (provider == nil) {
-		volt_ios_finish_photo(request, nil, 0, 0, 0);
+	if (limit == 0 && [provider hasItemConformingToTypeIdentifier:@"public.movie"]) {
+		UIViewController *root = picker.presentingViewController;
+		VoltVideoText translate = self.translateVideo;
+		[picker dismissViewControllerAnimated:YES completion:^{
+			[provider loadFileRepresentationForTypeIdentifier:@"public.movie"
+				completionHandler:^(NSURL *file, NSError *error) {
+					volt_ios_prepare_video(error == nil ? file : nil, root, translate, ^(NSData *data, int status) {
+						dispatch_async(dispatch_get_main_queue(), ^{
+							volt_ios_finish_photo(request, data, status, 0, 0);
+						});
+					});
+				}];
+		}];
 		return;
 	}
-	if (limit == 0 && [provider hasItemConformingToTypeIdentifier:@"public.movie"]) {
-		[provider loadFileRepresentationForTypeIdentifier:@"public.movie"
-			completionHandler:^(NSURL *file, NSError *error) {
-				volt_ios_prepare_video(error == nil ? file : nil, ^(NSData *data, int status) {
-					dispatch_async(dispatch_get_main_queue(), ^{
-						volt_ios_finish_photo(request, data, status, 0, 0);
-					});
-				});
-			}];
+	[picker dismissViewControllerAnimated:YES completion:nil];
+	if (provider == nil) {
+		volt_ios_finish_photo(request, nil, 0, 0, 0);
 		return;
 	}
 	[provider loadFileRepresentationForTypeIdentifier:@"public.image"
@@ -269,7 +274,7 @@ static void volt_ios_finish_photo(int request, NSData *data, int status, int wid
 }
 @end
 
-static int volt_ios_pick_photo(int limit, void (*cb)(void)) {
+static int volt_ios_pick_photo(int limit, VoltVideoText translate, void (*cb)(void)) {
 	if (limit < 0 || volt_ios_photo_request != 0) return 0;
 	UIViewController *root = nil;
 	for (UIWindow *window in [UIApplication sharedApplication].windows) {
@@ -282,6 +287,7 @@ static int volt_ios_pick_photo(int limit, void (*cb)(void)) {
 	static VoltMediaPicker *delegate;
 	if (delegate == nil) delegate = [[VoltMediaPicker alloc] init];
 	delegate.pngLimit = (NSUInteger)limit;
+	delegate.translateVideo = translate;
 	PHPickerConfiguration *config = [[PHPickerConfiguration alloc] init];
 	config.filter = limit > 0 ? [PHPickerFilter imagesFilter] : [PHPickerFilter anyFilterMatchingSubfilters:
 		@[[PHPickerFilter imagesFilter], [PHPickerFilter videosFilter]]];

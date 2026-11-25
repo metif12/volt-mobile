@@ -3,6 +3,7 @@ package im.volt.android;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.DialogInterface;
+import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
@@ -43,7 +44,10 @@ public final class VideoAttachment {
 		+ "<script>(async () => {"
 		+ " const res = await fetch('/source');"
 		+ " if (!res.ok) throw new Error('Video is unavailable');"
-		+ " const result = await voltEncodeVideo(await res.blob());"
+		+ " const params = new URLSearchParams(location.search);"
+		+ " const result = await voltEncodeVideo(await res.blob(), undefined, {"
+		+ "   startMs: Number(params.get('start')), endMs: Number(params.get('end')),"
+		+ "   maxSide: Number(params.get('size'))});"
 		+ " if (result.error) { VoltVideo.complete(result.error); return; }"
 		+ " for (let i=0; i<result.bytes.length; i+=16384)"
 		+ "   VoltVideo.append(btoa(String.fromCharCode(...result.bytes.subarray(i, i+16384))));"
@@ -58,6 +62,7 @@ public final class VideoAttachment {
 	};
 	private File source;
 	private File wasm;
+	private VideoEditor editor;
 	private WebView web;
 	private volatile boolean finished;
 
@@ -75,8 +80,8 @@ public final class VideoAttachment {
 
 	private void copySource(Uri uri) {
 		File file = null;
-		File codec = null;
 		int failure = 0;
+		int duration = 0;
 		try {
 			file = File.createTempFile("volt-video-", ".source", activity.getCacheDir());
 			try (InputStream in = activity.getContentResolver().openInputStream(uri);
@@ -92,19 +97,15 @@ public final class VideoAttachment {
 					}
 					out.write(buffer, 0, read);
 				}
-				if (total == 0) failure = INPUT_TOO_LARGE;
+				if (total == 0) failure = ENCODE_FAILED;
 			}
-			if (!finished && failure == 0) {
-				codec = VideoCodec.prepare(activity, new VideoCodec.Cancellation() {
-					@Override public boolean cancelled() { return finished; }
-				});
-			}
+			if (!finished && failure == 0) duration = videoDuration(file);
 		} catch (IOException | RuntimeException e) {
-			if (!finished) Log.w("VoltVideo", "Could not prepare video encoder input", e);
+			if (!finished) Log.w("VoltVideo", "Could not read selected video", e);
 			failure = ENCODE_FAILED;
 		}
 		final File prepared = file;
-		final File preparedCodec = codec;
+		final int durationMs = duration;
 		final int status = failure;
 		MAIN.post(new Runnable() {
 			public void run() {
@@ -113,14 +114,70 @@ public final class VideoAttachment {
 					return;
 				}
 				source = prepared;
-				wasm = preparedCodec;
-				if (status == 0) startEncoder();
+				if (status == 0) showEditor(durationMs);
 				else finish(status, null);
 			}
 		});
 	}
 
-	private void startEncoder() {
+	private static int videoDuration(File file) {
+		// Some files FFmpeg can encode cannot be read by the platform player.
+		MediaMetadataRetriever metadata = new MediaMetadataRetriever();
+		try {
+			metadata.setDataSource(file.getPath());
+			return Math.max(0, Integer.parseInt(metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)));
+		} catch (RuntimeException ignored) {
+			return 0;
+		} finally {
+			try {
+				metadata.release();
+			} catch (IOException | RuntimeException ignored) {}
+		}
+	}
+
+	private void showEditor(int durationMs) {
+		MAIN.removeCallbacks(timeout);
+		try {
+			editor = new VideoEditor(activity, source, durationMs, new VideoEditor.Listener() {
+				@Override public void closed(VideoEditor.Selection selection) {
+					editor = null;
+					if (finished) return;
+					if (selection == null) cancel();
+					else prepareCodec(selection);
+				}
+			});
+			editor.show();
+		} catch (RuntimeException e) {
+			finish(ENCODE_FAILED, null);
+		}
+	}
+
+	private void prepareCodec(final VideoEditor.Selection selection) {
+		MAIN.postDelayed(timeout, 180_000);
+		new Thread(new Runnable() {
+			@Override public void run() {
+				try {
+					final File codec = VideoCodec.prepare(activity, new VideoCodec.Cancellation() {
+						@Override public boolean cancelled() { return finished; }
+					});
+					MAIN.post(new Runnable() {
+						@Override public void run() {
+							if (finished) return;
+							wasm = codec;
+							startEncoder(selection);
+						}
+					});
+				} catch (IOException | RuntimeException e) {
+					if (!finished) Log.w("VoltVideo", "Could not prepare video encoder", e);
+					MAIN.post(new Runnable() {
+						@Override public void run() { finish(ENCODE_FAILED, null); }
+					});
+				}
+			}
+		}, "Volt video encoder").start();
+	}
+
+	private void startEncoder(VideoEditor.Selection selection) {
 		MAIN.removeCallbacks(timeout);
 		try {
 			web = new WebView(activity);
@@ -166,7 +223,8 @@ public final class VideoAttachment {
 				}
 			});
 			MAIN.postDelayed(timeout, 400_000);
-			web.loadUrl(ORIGIN + "/");
+			web.loadUrl(ORIGIN + "/?start=" + selection.startMs + "&end=" + selection.endMs
+				+ "&size=" + selection.maxSide);
 		} catch (RuntimeException e) {
 			finish(ENCODE_FAILED, null);
 		}
@@ -207,6 +265,7 @@ public final class VideoAttachment {
 		if (finished) return;
 		finished = true;
 		MAIN.removeCallbacks(timeout);
+		if (editor != null) editor.dismiss();
 		if (web != null) {
 			web.removeJavascriptInterface("VoltVideo");
 			web.destroy();

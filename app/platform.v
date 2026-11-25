@@ -23,7 +23,7 @@ fn C.volt_android_play_video(path &char)
 fn C.volt_ios_play_video(path &char)
 fn C.volt_android_take_photo(result &C.VoltPhotoResult) int
 fn C.volt_android_free_buffer(data voidptr)
-fn C.volt_ios_pick_photo(png_limit int, cb fn ()) int
+fn C.volt_ios_pick_photo(png_limit int, translate fn (&char) &char, cb fn ()) int
 fn C.volt_ios_take_photo(result &C.VoltPhotoResult) int
 fn C.volt_ios_clipboard_has_image() int
 fn C.volt_ios_save_clipboard_image(path &char) int
@@ -179,7 +179,10 @@ fn platform_pick_photo(png_limit int) int {
 	$if android {
 		return C.volt_android_pick_photo(png_limit, unsafe { nil }, false)
 	} $else $if ios {
-		return C.volt_ios_pick_photo(png_limit, fn () {
+		return C.volt_ios_pick_photo(png_limit, fn (key &char) &char {
+			text := tr(unsafe { tos2(&u8(key)) })
+			return &char(text.str)
+		}, fn () {
 			volt_refresh()
 		})
 	} $else {

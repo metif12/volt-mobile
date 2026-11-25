@@ -10,4 +10,16 @@
 	<string name="call_channel">Incoming calls</string>
 	<string name="incoming_call">Incoming Volt call</string>
 	<string name="open_call">Open call</string>
+	<string name="video_edit">Edit video</string>
+	<string name="video_cancel">Cancel</string>
+	<string name="video_continue">Continue</string>
+	<string name="video_play_selection">Play selection</string>
+	<string name="video_pause">Pause</string>
+	<string name="video_preview_unavailable">Preview unavailable</string>
+	<string name="video_start">Start: %1$s</string>
+	<string name="video_end">End: %1$s</string>
+	<string name="video_clip_limit">Select up to 2 minutes.</string>
+	<string name="video_size">Video size</string>
+	<string name="video_size_auto">Auto</string>
+	<string name="video_size_limit">Up to %1$d px</string>
 </resources>
