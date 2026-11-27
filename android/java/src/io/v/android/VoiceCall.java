@@ -56,7 +56,7 @@ final class VoiceCall {
 					started = true;
 					webView.evaluateJavascript("const options = JSON.parse(" + JSONObject.quote(argument) + ");"
 						+ "window.call = create_volt_voice_call((kind, value = '') => VoltVoice.emit(kind, value),"
-						+ " options.ice_servers);"
+						+ " options.ice_servers, { prefer_earpiece: true });"
 						+ "call." + action + "(options.sdp)"
 						+ ".then(sdp => VoltVoice.emit('description', sdp))"
 						+ ".catch(err => VoltVoice.emit('error', err.message || 'Could not open call audio'));", null);
