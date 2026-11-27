@@ -498,16 +498,16 @@ static void volt_android_set_viewing(int viewing) {
 	volt_static_call("setViewing", "(I)V", viewing);
 }
 
-static void volt_android_clear_call_ring(const char *id) {
+static void volt_android_set_call_ring(const char *id, int ringing) {
 	int attached = 0;
 	JNIEnv *env = volt_static_env(&attached);
 	if (env == NULL) {
 		return;
 	}
-	jmethodID method = (*env)->GetStaticMethodID(env, volt_activity_class, "clearCallRing", "(Ljava/lang/String;)V");
+	jmethodID method = (*env)->GetStaticMethodID(env, volt_activity_class, "setCallRing", "(Ljava/lang/String;Z)V");
 	jstring call_id = volt_jstring(env, id);
 	if (method != NULL && call_id != NULL) {
-		(*env)->CallStaticVoidMethod(env, volt_activity_class, method, call_id);
+		(*env)->CallStaticVoidMethod(env, volt_activity_class, method, call_id, ringing ? JNI_TRUE : JNI_FALSE);
 	}
 	if (call_id != NULL) {
 		(*env)->DeleteLocalRef(env, call_id);

@@ -37,7 +37,7 @@ fn C.volt_android_open_battery_settings()
 fn C.volt_android_is_foreground() int
 fn C.volt_android_take_open_chat(server_id &int) int
 fn C.volt_android_set_viewing(viewing int)
-fn C.volt_android_clear_call_ring(id &char)
+fn C.volt_android_set_call_ring(id &char, ringing int)
 fn C.volt_android_open_browser(url &char, workspace bool) int
 fn C.volt_ios_open_browser(url &char, closed fn ()) int
 
@@ -287,9 +287,9 @@ fn platform_set_viewing(viewing int) {
 	}
 }
 
-fn platform_clear_call_ring(id string) {
+fn platform_set_call_ring(id string, ringing bool) {
 	$if android {
-		C.volt_android_clear_call_ring(&char(id.str))
+		C.volt_android_set_call_ring(&char(id.str), if ringing { 1 } else { 0 })
 	}
 }
 

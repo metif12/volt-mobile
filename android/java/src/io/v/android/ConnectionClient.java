@@ -98,8 +98,8 @@ final class ConnectionClient implements ServiceConnection {
 		send(Message.obtain(null, ConnectionService.SEEN_CHAT, chatId, 0));
 	}
 
-	void clearRing(String id) {
-		Message message = Message.obtain(null, ConnectionService.CLEAR_RING);
+	void setCallRing(String id, boolean ringing) {
+		Message message = Message.obtain(null, ConnectionService.CALL_RING_STATE, ringing ? 1 : 0, 0);
 		message.getData().putString("call", id);
 		send(message);
 	}

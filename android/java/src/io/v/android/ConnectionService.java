@@ -34,7 +34,7 @@ public final class ConnectionService extends Service {
 	static final int CLIENT_STATE = 1;
 	static final int FRAME = 2;
 	static final int SEEN_CHAT = 3;
-	static final int CLEAR_RING = 4;
+	static final int CALL_RING_STATE = 4;
 	static final String CHANNEL_CALLS = "calls";
 	static final String CALL_TAG = "incoming_call";
 	static final int CALL_NOTIFICATION_ID = 1;
@@ -74,6 +74,7 @@ public final class ConnectionService extends Service {
 		final String caller;
 		final long expiresAt;
 		Messenger deliveredTo;
+		boolean shownInApp;
 		boolean notified;
 
 		Ring(byte[] frame, String id, String caller, long expiresAt) {
@@ -257,8 +258,15 @@ public final class ConnectionService extends Service {
 			case SEEN_CHAT:
 				VActivity.cancelChatNotification(message.arg1);
 				return true;
-			case CLEAR_RING:
-				if (ring != null && ring.id.equals(message.getData().getString("call"))) clearRing();
+			case CALL_RING_STATE:
+				if (ring != null && ring.id.equals(message.getData().getString("call"))) {
+					if (message.arg1 != 0) {
+						ring.shownInApp = true;
+						updateRing();
+					} else {
+						clearRing();
+					}
+				}
 				return true;
 			default:
 				return false;
@@ -330,11 +338,8 @@ public final class ConnectionService extends Service {
 				if (!sendFrame(incoming.frame)) return;
 				incoming.deliveredTo = target;
 			}
-			if (incoming.notified) {
-				notifications().cancel(CALL_TAG, CALL_NOTIFICATION_ID);
-				incoming.notified = false;
-			}
-			return;
+			// The activity can decline a new call while it is already busy.
+			if (!incoming.shownInApp) return;
 		}
 		if (incoming.notified || (Build.VERSION.SDK_INT >= 33
 				&& checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)) {
@@ -361,7 +366,9 @@ public final class ConnectionService extends Service {
 			builder.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE));
 			builder.setDefaults(Notification.DEFAULT_VIBRATE);
 		}
-		notifications().notify(CALL_TAG, CALL_NOTIFICATION_ID, builder.build());
+		Notification notification = builder.build();
+		notification.flags |= Notification.FLAG_INSISTENT;
+		notifications().notify(CALL_TAG, CALL_NOTIFICATION_ID, notification);
 		incoming.notified = true;
 	}
 

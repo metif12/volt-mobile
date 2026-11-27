@@ -78,6 +78,7 @@ fn receive_voice_signal(mut a App, signal VoiceSignal) {
 			return
 		}
 		if a.call.phase != .idle {
+			platform_set_call_ring(signal.call_id, false)
 			spawn send_voice_terminal(a.api, VoiceCall{
 				id:      signal.call_id
 				chat_id: signal.chat_id
@@ -100,6 +101,7 @@ fn receive_voice_signal(mut a App, signal VoiceSignal) {
 		a.call_notice = ''
 		volt_dismiss_keyboard()
 		set_voice_deadline(mut a, f64(remaining) / 1000, 'Missed call', '')
+		platform_set_call_ring(signal.call_id, true)
 		return
 	}
 	if a.call.id != signal.call_id || a.call.chat_id != signal.chat_id {
@@ -129,7 +131,7 @@ fn voice_action(mut a App, action string) {
 	match action {
 		'call_accept' {
 			if a.call.phase == .incoming {
-				platform_clear_call_ring(a.call.id)
+				platform_set_call_ring(a.call.id, false)
 				a.call.phase = .answering
 				set_voice_deadline(mut a, 25, 'Could not connect the call', 'reject')
 				start_voice_media(mut a, 'answer', a.call.offer)
@@ -182,7 +184,7 @@ fn finish_voice_call(mut a App, message string, signal string) {
 	}
 	volt_cancel_timer(call.deadline)
 	if call.phase == .incoming {
-		platform_clear_call_ring(call.id)
+		platform_set_call_ring(call.id, false)
 	}
 	platform_voice_command(call.generation, 'close', '')
 	a.call = VoiceCall{}

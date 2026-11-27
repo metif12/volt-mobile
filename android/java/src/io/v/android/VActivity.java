@@ -490,10 +490,10 @@ public class VActivity extends Activity {
 		});
 	}
 
-	static void clearCallRing(final String id) {
+	static void setCallRing(final String id, final boolean ringing) {
 		final ConnectionClient client = connection;
 		if (client != null) mainHandler.post(new Runnable() {
-			public void run() { client.clearRing(id); }
+			public void run() { client.setCallRing(id, ringing); }
 		});
 	}
 
