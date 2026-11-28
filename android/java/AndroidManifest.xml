@@ -12,6 +12,10 @@
 	<uses-permission android:name="android.permission.RECORD_AUDIO" />
 	<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 	<uses-feature android:name="android.hardware.microphone" android:required="false" />
+	<uses-permission android:name="android.permission.CAMERA" />
+	<!-- Video calls are optional. CAMERA alone would imply a required rear camera. -->
+	<uses-feature android:name="android.hardware.camera" android:required="false" />
+	<uses-feature android:name="android.hardware.camera.any" android:required="false" />
 	<!-- Message notifications (asked for at runtime on Android 13+), and the
 	     foreground service that keeps the connection open in the background:
 	     the server has no push service the app could wake up from. -->

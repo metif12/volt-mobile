@@ -58,7 +58,10 @@ ui2 must be linked into `~/.vmodules/ui2`.
 - On Android, tap **Call** in a direct message to start a voice call with
   another Android or web client. Volt asks for microphone permission on the
   first call. Tap an incoming call notification to open Volt and answer.
-  Keep Volt open while talking.
+  Keep Volt open while talking. During a call, tap **Start video** to share
+  the front camera (Volt asks for camera permission the first time). Only one
+  person shares video at a time, and call audio uses the loudspeaker while
+  video is shown.
 - Notifications on Android: direct messages, group chats, and community
   channel messages that mention you (`@name`), for any chat not on screen.
   Tapping one opens its chat; opening a chat clears its notification.

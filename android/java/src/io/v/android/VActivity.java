@@ -287,6 +287,7 @@ public class VActivity extends Activity {
 	public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
 		super.onRequestPermissionsResult(requestCode, permissions, results);
 		if (requestCode == VoiceCall.MIC_PERMISSION) voiceCall.permissionResult();
+		if (requestCode == VoiceCall.CAMERA_PERMISSION) voiceCall.cameraPermissionResult();
 		if (requestCode == VoiceMessageAudio.MIC_PERMISSION) voiceMessages.permissionResult();
 	}
 

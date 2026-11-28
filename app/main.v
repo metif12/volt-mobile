@@ -85,6 +85,7 @@ fn build() ui2.Element {
 		children << music_profile_view(mut a, full)
 	}
 	pump_avatars(mut a)
+	sync_voice_video(mut a, b, top)
 	if a.image_viewer.path != '' {
 		children << image_viewer(a.image_viewer, b, top)
 	}
@@ -124,7 +125,7 @@ fn build() ui2.Element {
 		children << voice_transcript_view(a.voice_transcript, b)
 	}
 	if a.call.phase != .idle || a.call_notice != '' {
-		children << voice_call_view(a.call, a.call_notice, b)
+		children << voice_call_view(a.call, a.call_notice, b, top, a.bottom_inset)
 	}
 	if a.screen == .chat && a.bot_callback.chat_id == a.chat.id && a.bot_callback.notice != '' {
 		children << bot_callback_feedback(a.bot_callback, b, top)

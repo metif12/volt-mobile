@@ -49,6 +49,22 @@ mut:
 	deadline   ui2.TimerId
 	publishing bool
 	delivery   chan bool
+	// The WebView reports `unavailable`, `off`, `local` or `remote`. Only one person shares video.
+	video        string
+	video_frame  string
+	notice       string
+	notice_timer ui2.TimerId
+}
+
+const voice_video_in_use = 'Only one person can share video at a time'
+
+fn (call VoiceCall) shows_video() bool {
+	return call.phase != .idle && call.video in ['local', 'remote']
+}
+
+fn (call VoiceCall) can_toggle_camera() bool {
+	return call.phase in [.outgoing, .connecting, .connected]
+		&& call.video in ['off', 'local', 'remote']
 }
 
 fn start_voice_call(mut a App) {
@@ -153,6 +169,13 @@ fn voice_action(mut a App, action string) {
 				platform_voice_command(a.call.generation, 'mute', a.call.muted.str())
 			}
 		}
+		'call_camera' {
+			if a.call.video == 'remote' {
+				show_voice_notice(mut a, voice_video_in_use)
+			} else if a.call.can_toggle_camera() {
+				platform_voice_command(a.call.generation, 'camera', (a.call.video != 'local').str())
+			}
+		}
 		'call_close' {
 			a.call_notice = ''
 		}
@@ -179,12 +202,28 @@ fn set_voice_deadline(mut a App, seconds f64, message string, signal string) {
 	})
 }
 
+fn show_voice_notice(mut a App, message string) {
+	if a.call.phase == .idle || message == '' {
+		return
+	}
+	volt_cancel_timer(a.call.notice_timer)
+	a.call.notice = message
+	generation := a.call.generation
+	a.call.notice_timer = volt_after(5, fn [generation] () {
+		mut current := app()
+		if current.call.generation == generation {
+			current.call.notice = ''
+		}
+	})
+}
+
 fn finish_voice_call(mut a App, message string, signal string) {
 	call := a.call
 	if call.phase == .idle {
 		return
 	}
 	volt_cancel_timer(call.deadline)
+	volt_cancel_timer(call.notice_timer)
 	if call.phase == .incoming {
 		platform_set_call_ring(call.id, false)
 	}
@@ -263,6 +302,12 @@ fn voice_media_events(mut a App) {
 					volt_cancel_timer(a.call.deadline)
 					a.call.phase = .connected
 				}
+			}
+			'video' {
+				a.call.video = event.value
+			}
+			'notice' {
+				show_voice_notice(mut a, event.value)
 			}
 			'error' {
 				finish_voice_call(mut a, event.value, voice_exit_signal(a.call.phase))
@@ -347,10 +392,60 @@ fn platform_take_voice_event() ?VoiceMediaEvent {
 	return none
 }
 
-fn voice_call_view(call VoiceCall, notice string, b ui2.Rect) ui2.Element {
+struct VoiceCallLayout {
+	panel ui2.Rect
+	video ui2.Rect
+}
+
+// While video is shown, the panel sits at the bottom and the call's WebView covers the area above it.
+fn voice_call_layout(call VoiceCall, b ui2.Rect, top f64, bottom f64) VoiceCallLayout {
 	width := if b.width - 32 < 360 { b.width - 32 } else { 360.0 }
+	mut height := 150.0
+	if call.notice != '' {
+		height += 36
+	}
+	if call.can_toggle_camera() {
+		height += 56
+	}
 	x := (b.width - width) / 2
-	y := (b.height - 150) / 2
+	if !call.shows_video() {
+		return VoiceCallLayout{
+			panel: ui2.rect(x, (b.height - height) / 2, width, height)
+		}
+	}
+	y := b.height - bottom - height - 16
+	video_h := y - 16 - top
+	return VoiceCallLayout{
+		panel: ui2.rect(x, y, width, height)
+		video: ui2.rect(0, top, b.width, if video_h > 0 { video_h } else { 0.0 })
+	}
+}
+
+fn voice_video_frame(layout VoiceCallLayout) string {
+	video := layout.video
+	if video.width <= 0 || video.height <= 0 {
+		return ''
+	}
+	return '${video.x},${video.y},${video.width},${video.height}'
+}
+
+// Keep the call's WebView over the video area, or shrink it while no video is shown.
+fn sync_voice_video(mut a App, b ui2.Rect, top f64) {
+	if a.call.phase == .idle {
+		return
+	}
+	frame := voice_video_frame(voice_call_layout(a.call, b, top, a.bottom_inset))
+	if frame != a.call.video_frame {
+		a.call.video_frame = frame
+		platform_voice_command(a.call.generation, 'video_frame', frame)
+	}
+}
+
+fn voice_call_view(call VoiceCall, notice string, b ui2.Rect, top f64, bottom f64) ui2.Element {
+	panel := voice_call_layout(call, b, top, bottom).panel
+	width := panel.width
+	x := panel.x
+	y := panel.y
 	incoming := call.phase == .incoming
 	connected := call.phase == .connected
 	title := match call.phase {
@@ -361,10 +456,10 @@ fn voice_call_view(call VoiceCall, notice string, b ui2.Rect) ui2.Element {
 		.connected { tr('In call with {name}').replace('{name}', call.name) }
 		.idle { error_text(notice) }
 	}
-	button_y := y + 84
+	mut button_y := y + 84
 	button_w := (width - 48) / 2
 	mut children := [
-		ui2.view('call_panel', ui2.rect(x, y, width, 150), box(c_panel, 12), []ui2.Element{}),
+		ui2.view('call_panel', panel, box(c_panel, 12), []ui2.Element{}),
 		label(title, ui2.rect(x + 12, y + 20, width - 24, 54), ui2.TextStyle{
 			color:  c_text
 			size:   17
@@ -374,6 +469,18 @@ fn voice_call_view(call VoiceCall, notice string, b ui2.Rect) ui2.Element {
 			lines:  2
 		}),
 	]
+	if call.notice != '' {
+		notice_style := ui2.TextStyle{
+			color:  c_accent_text
+			size:   14
+			align:  .center
+			valign: .middle
+			lines:  2
+		}
+		children << label(error_text(call.notice), ui2.rect(x + 12, y + 78, width - 24, 34),
+			notice_style)
+		button_y += 36
+	}
 	if incoming {
 		children << primary_button('call_accept', tr('Accept'), ui2.rect(x + 16, button_y, button_w, 44), true)
 	} else if connected {
@@ -392,5 +499,28 @@ fn voice_call_view(call VoiceCall, notice string, b ui2.Rect) ui2.Element {
 			if incoming { tr('Decline') } else { tr('Hang up') }, frame, box(c_danger, 8),
 			centered(c_text, 14, true))
 	}
-	return ui2.view('voice_call', b, box(c_nav, 0), children)
+	if call.can_toggle_camera() {
+		sharing := call.video == 'local'
+		// While the other person's camera is on, the button explains that only one person can share.
+		blocked := call.video == 'remote'
+		bg := if sharing { c_text } else { c_input }
+		fg := if sharing {
+			c_nav
+		} else if blocked {
+			c_dim
+		} else {
+			c_text
+		}
+		children << ui2.Element{
+			...ui2.button('call_camera', if sharing { tr('Stop video') } else { tr('Start video') },
+				ui2.rect(x + 16, button_y + 56, width - 32, 44), box(bg, 8), centered(fg, 16, true))
+			accessibility_label: if blocked {
+				tr('Start video') + '. ' + tr(voice_video_in_use)
+			} else {
+				''
+			}
+		}
+	}
+	return ui2.view('voice_call', b, box(if call.shows_video() { u32(0) } else { c_nav }, 0),
+		children)
 }
