@@ -96,6 +96,7 @@ struct ApiServer {
 
 struct ApiMsg {
 	bot_keyboard string
+	via_bot_id  int // set on inline bot results a user sent, with the bot's buttons
 	id          int
 	user        string
 	user_id     int

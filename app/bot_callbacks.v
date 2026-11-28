@@ -38,7 +38,7 @@ const bot_button_height = 44.0
 const bot_button_gap = 4.0
 
 fn message_bot_keyboard(m ApiMsg) [][]BotKeyboardButton {
-	if m.bot_keyboard == '' || m.is_deleted || m.user_id >= 0 { return [] }
+	if m.bot_keyboard == '' || m.is_deleted || (m.user_id >= 0 && m.via_bot_id <= 0) { return [] }
 	markup := json2.decode[BotKeyboardMarkup](m.bot_keyboard) or { return [] }
 	return markup.inline_keyboard
 }
@@ -79,7 +79,7 @@ fn bot_keyboard_buttons(a &App, m MsgItem, x f64, y f64, width f64) []ui2.Elemen
 }
 
 fn press_bot_button(mut a App, action string) {
-	if a.screen != .chat || a.chat.bot_id <= 0
+	if a.screen != .chat || a.chat.id <= 0
 		|| (a.bot_callback.pending && a.bot_callback.chat_id == a.chat.id) {
 		return
 	}

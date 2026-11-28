@@ -18,5 +18,7 @@ fn test_bot_keyboard_is_hidden_on_tombstones_and_human_messages() {
 	raw := '{"inline_keyboard":[[{"text":"Confirm"}]]}'
 	assert message_bot_keyboard(ApiMsg{ user_id: -1, is_deleted: true, bot_keyboard: raw }).len == 0
 	assert message_bot_keyboard(ApiMsg{ user_id: 1, bot_keyboard: raw }).len == 0
+	// A user's message sent from an inline bot result keeps that bot's buttons.
+	assert message_bot_keyboard(ApiMsg{ user_id: 1, via_bot_id: 3, bot_keyboard: raw }).len == 1
 	assert message_bot_keyboard(ApiMsg{ user_id: -1, bot_keyboard: '-invalid-' }).len == 0
 }
