@@ -22,7 +22,7 @@ import org.json.JSONObject;
 
 final class MusicPlayer {
 	static final int PICK_MUSIC = 43;
-	private static final int LIMIT = 6 * 1024 * 1024;
+	private static final int LIMIT = 20 * 1024 * 1024;
 	private static final AudioAttributes ATTRIBUTES = new AudioAttributes.Builder()
 		.setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
 

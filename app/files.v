@@ -25,7 +25,7 @@ const image_max_h = 320.0
 const image_min_side = 24.0
 
 // FileInfo is a file message's manifest. Older messages lack mime and
-// ephemeral; chunked ones are large files this app does not download.
+// ephemeral. Music can also use chunked uploads.
 struct FileInfo {
 	id          int
 	name        string
@@ -36,6 +36,7 @@ struct FileInfo {
 	mime        string
 	ephemeral   bool
 	chunked     bool
+	digest      string
 	blurred     bool
 	is_video    bool
 	is_voice    bool
@@ -55,6 +56,8 @@ struct FileManifest {
 	is_image    bool
 	mime        string
 	ephemeral   bool
+	chunked     bool @[omitempty]
+	digest      string @[omitempty]
 	blurred     bool @[omitempty]
 	is_video    bool @[omitempty]
 	is_voice    bool @[omitempty]

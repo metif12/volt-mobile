@@ -171,21 +171,33 @@ fn encrypt_message(plain string, key []u8, epoch int) !string {
 // iOS build runs without a garbage collector.
 fn encrypt_file_data(bytes []u8, key []u8, epoch int) !string {
 	mut text := base64.encode(bytes)
-	iv, data := gcm_encrypt(key, unsafe { text.str.vbytes(text.len) })!
+	result := gcm_encrypt(key, unsafe { text.str.vbytes(text.len) })
 	unsafe { text.free() }
-	return '{"iv":"${iv}","data":"${data}","epoch":${epoch}}'
+	mut iv, mut data := result!
+	envelope := '{"iv":"${iv}","data":"${data}","epoch":${epoch}}'
+	unsafe {
+		iv.free()
+		data.free()
+	}
+	return envelope
+}
+
+struct FileEnvelopeEpoch {
+	epoch int
 }
 
 // envelope_epoch reads the key epoch of a bare envelope, such as a file's.
 fn envelope_epoch(envelope string) int {
-	env := json2.decode[Envelope](envelope) or { return 0 }
+	env := json2.decode[FileEnvelopeEpoch](envelope) or { return 0 }
 	return env.epoch
 }
 
 fn decrypt_file_data(envelope string, key []u8) ![]u8 {
 	mut env := json2.decode[Envelope](envelope)!
+	defer {
+		unsafe { env.data.free() }
+	}
 	mut plain := gcm_decrypt(key, env.iv, env.data)!
-	unsafe { env.data.free() }
 	mut text := plain.bytestr()
 	unsafe { plain.free() }
 	bytes := base64.decode(text)

@@ -7,7 +7,7 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <string.h>
 
-static const NSUInteger volt_music_limit = 6 * 1024 * 1024;
+static const NSUInteger volt_music_limit = 20 * 1024 * 1024;
 static AVAudioPlayer *volt_music_player;
 
 static void volt_music_finish_pick(NSString *path, NSString *result) {

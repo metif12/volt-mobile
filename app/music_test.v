@@ -15,13 +15,22 @@ fn test_music_manifest_needs_ephemeral_audio() {
 		ephemeral: true
 		is_music:  true
 		mime:      music_mime
-		size:      music_limit
+		size:      inline_music_limit
 		title:     'Music title'
 	}
 	file := parse_file_message(file_message_text(manifest)) or { panic('Expected a manifest') }
 	assert file.is_music_message()
 	assert file_row_text(file) == 'Music title'
 	assert !FileInfo{ ...file, ephemeral: false }.is_music_message()
-	assert !FileInfo{ ...file, size: music_limit + 1 }.is_music_message()
+	assert !FileInfo{ ...file, size: inline_music_limit + 1 }.is_music_message()
 	assert !FileInfo{ ...file, chunked: true }.is_music_message()
+	chunked := FileInfo{
+		...file
+		size:    20 * 1024 * 1024
+		chunked: true
+		digest:  'a'.repeat(64)
+	}
+	assert chunked.is_music_message()
+	assert !FileInfo{ ...chunked, size: chunked.size + 1 }.is_music_message()
+	assert music_file_key(2, 3, false) != music_file_key(2, 3, true)
 }

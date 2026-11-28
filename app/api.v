@@ -472,7 +472,11 @@ fn (api Api) upload_file(chat_id int, data string, ephemeral bool, music bool) !
 // download_file returns file data; an erased ephemeral file
 // fails with code 410.
 fn (api Api) download_file(chat_id int, file_id int) !string {
-	mut body := api.request('GET', '/chats/${chat_id}/files/${file_id}', '')!
+	return api.download_file_data('/chats/${chat_id}/files/${file_id}')
+}
+
+fn (api Api) download_file_data(path string) !string {
+	mut body := api.request('GET', path, '')!
 	r := json2.decode[FileDataResponse](body) or {
 		unsafe { body.free() }
 		return err

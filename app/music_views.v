@@ -195,8 +195,8 @@ fn music_player_view(a &App, frame ui2.Rect) ui2.Element {
 }
 
 fn music_message_button(mut a App, m MsgItem, frame ui2.Rect) ui2.Element {
-	track := cached_music_message(mut a, m.chat_id, m.file.id) or { MusicTrack{} }
-	status := a.music.downloads[music_file_key(m.chat_id, m.file.id)] or { ImageStatus.ready }
+	track := cached_music_message(mut a, m.chat_id, m.file.id, m.file.chunked) or { MusicTrack{} }
+	status := a.music.downloads[music_file_key(m.chat_id, m.file.id, m.file.chunked)] or { ImageStatus.ready }
 	title := if track.title != '' {
 		track.title
 	} else if m.file.title != '' {

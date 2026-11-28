@@ -1,5 +1,6 @@
 module main
 
+import crypto.sha256
 import encoding.base64
 import math
 import os
@@ -15,7 +16,9 @@ $if ios {
 fn C.volt_android_music(action &char, path &char, position int) int
 fn C.volt_ios_music(action &char, path &char, position int) int
 
-const music_limit = 6 * 1024 * 1024
+const music_limit = 20 * 1024 * 1024
+const inline_music_limit = 6 * 1024 * 1024
+const music_chunk_size = 1024 * 1024
 const music_art_limit = 48 * 1024
 
 struct MusicTrack {
@@ -26,6 +29,7 @@ struct MusicTrack {
 	duration_ms int
 	chat_id     int
 	file_id     int
+	chunked     bool @[omitempty]
 }
 
 struct MusicActivity {
@@ -94,8 +98,13 @@ fn music_share_available(chat ChatItem) bool {
 }
 
 fn (f FileInfo) is_music_message() bool {
-	return f.id > 0 && f.is_music && f.mime == music_mime && f.ephemeral && !f.chunked
-		&& f.size > 0 && f.size <= music_limit
+	return f.id > 0 && f.is_music && f.mime == music_mime && f.ephemeral && f.size > 0
+		&& if f.chunked {
+			f.size <= music_limit && f.digest.len == 64
+				&& f.digest.bytes().all(it.is_digit() || (it >= `a` && it <= `f`))
+		} else {
+			f.size <= inline_music_limit
+		}
 }
 
 fn music_dir(user_id int) string {
@@ -106,8 +115,8 @@ fn music_path(user_id int, id string) string {
 	return os.join_path(music_dir(user_id), id + '.mp3')
 }
 
-fn music_file_key(chat_id int, file_id int) string {
-	return '${chat_id}_${file_id}'
+fn music_file_key(chat_id int, file_id int, chunked bool) string {
+	return '${chat_id}_${file_id}' + if chunked { '_c' } else { '' }
 }
 
 fn valid_music_key(id string) bool {
@@ -160,7 +169,7 @@ fn music_text(text string) string {
 	return text.replace('\x00', '').replace('\n', ' ').replace('\r', ' ').trim_space().limit(160)
 }
 
-fn save_music_track(path string, name string, chat_id int, file_id int) !MusicTrack {
+fn save_music_track(path string, name string, chat_id int, file_id int, chunked bool) !MusicTrack {
 	mut bytes := os.read_bytes(path)!
 	valid := bytes.len <= music_limit && is_mp3(bytes)
 	unsafe { bytes.free() }
@@ -185,6 +194,7 @@ fn save_music_track(path string, name string, chat_id int, file_id int) !MusicTr
 		duration_ms: tags.duration_ms
 		chat_id:     chat_id
 		file_id:     file_id
+		chunked:     chunked
 	}
 	write_private_file(path + '.json', json2.encode(track).bytes())!
 	return track
@@ -204,7 +214,7 @@ fn load_music_library(mut a App) {
 		}
 		if track := read_music_track(a.user_id, name.trim_string_right('.mp3.json')) {
 			a.music.tracks << track
-			if track.file_id > 0 && !is_image_acked(music_dir(a.user_id), track.chat_id, track.file_id) {
+			if track.file_id > 0 && !is_image_acked(music_receipt_dir(a.user_id, track.chunked), track.chat_id, track.file_id) {
 				confirm_music(a.api, a.user_id, track)
 			}
 		}
@@ -259,7 +269,7 @@ fn poll_music_pick(gen int) {
 			discard_music_import(path)
 			a.music.status = match result {
 				'cancelled' { '' }
-				'too-large' { 'Choose an MP3 up to 6 MiB' }
+				'too-large' { 'Choose an MP3 up to 20 MiB' }
 				else { 'Could not import track' }
 			}
 			volt_refresh()
@@ -268,11 +278,11 @@ fn poll_music_pick(gen int) {
 		a.music.busy = true
 		name := result['name:'.len..]
 		spawn fn [gen, path, name] () {
-			track := save_music_track(path, name, 0, 0) or {
+			track := save_music_track(path, name, 0, 0, false) or {
 				discard_music_import(path)
 				post(gen, fn (mut a App) {
 					a.music.busy = false
-					a.music.status = 'Could not import track. Choose a valid MP3 up to 6 MiB.'
+					a.music.status = 'Could not import track. Choose a valid MP3 up to 20 MiB.'
 				})
 				return
 			}
@@ -316,7 +326,7 @@ fn share_music(mut a App, id string) {
 		post(gen, fn [chat, msg, reply, track] (mut a App) {
 			a.music.busy = false
 			a.music.sharing = MusicSend{}
-			a.music.local_tracks[music_file_key(chat.id, msg.file.id)] = track
+			a.music.local_tracks[music_file_key(chat.id, msg.file.id, msg.file.chunked)] = track
 			if a.screen == .music && a.music.origin == .chat && a.chat.id == chat.id {
 				a.screen = .chat
 				if a.reply_to_id == reply {
@@ -335,10 +345,15 @@ fn (mut c Crypto) send_music(chat ChatItem, track MusicTrack, reply int, mut sen
 	if bytes.len > music_limit {
 		return error('Track is too large')
 	}
+	chunked := bytes.len > inline_music_limit
 	if send.file_id == 0 {
-		send.file_id = c.upload_chat_file(chat, bytes, true, true)!
+		send.file_id = if chunked {
+			c.upload_music_chunks(chat, bytes, send.client_id)!
+		} else {
+			c.upload_chat_file(chat, bytes, true, true)!
+		}
 	}
-	ref := music_path(c.user_id, music_file_key(chat.id, send.file_id)) + '.ref'
+	ref := music_path(c.user_id, music_file_key(chat.id, send.file_id, chunked)) + '.ref'
 	write_private_file(ref, track.id.bytes())!
 	manifest := file_message_text(FileManifest{
 		id:          send.file_id
@@ -347,6 +362,8 @@ fn (mut c Crypto) send_music(chat ChatItem, track MusicTrack, reply int, mut sen
 		mime:        music_mime
 		ephemeral:   true
 		is_music:    true
+		chunked:     chunked
+		digest:      if chunked { sha256.sum(bytes).hex() } else { '' }
 		title:       track.title
 		artist:      track.artist
 		duration_ms: track.duration_ms
@@ -354,8 +371,8 @@ fn (mut c Crypto) send_music(chat ChatItem, track MusicTrack, reply int, mut sen
 	return c.send_with_bridge_text(chat, manifest, '[Music]', send.client_id, reply)
 }
 
-fn local_music_message(user_id int, chat_id int, file_id int) ?MusicTrack {
-	key := music_file_key(chat_id, file_id)
+fn local_music_message(user_id int, chat_id int, file_id int, chunked bool) ?MusicTrack {
+	key := music_file_key(chat_id, file_id, chunked)
 	if track := read_music_track(user_id, key) {
 		return track
 	}
@@ -363,22 +380,32 @@ fn local_music_message(user_id int, chat_id int, file_id int) ?MusicTrack {
 	return read_music_track(user_id, ref)
 }
 
-fn cached_music_message(mut a App, chat_id int, file_id int) ?MusicTrack {
-	key := music_file_key(chat_id, file_id)
+fn cached_music_message(mut a App, chat_id int, file_id int, chunked bool) ?MusicTrack {
+	key := music_file_key(chat_id, file_id, chunked)
 	if track := a.music.local_tracks[key] {
 		return if track.id == '' { none } else { track }
 	}
-	track := local_music_message(a.user_id, chat_id, file_id) or { MusicTrack{} }
+	track := local_music_message(a.user_id, chat_id, file_id, chunked) or { MusicTrack{} }
 	a.music.local_tracks[key] = track
 	return if track.id == '' { none } else { track }
 }
 
+fn music_receipt_dir(user_id int, chunked bool) string {
+	dir := music_dir(user_id)
+	return if chunked { os.join_path(dir, 'upload-receipts') } else { dir }
+}
+
 fn confirm_music(api Api, user_id int, track MusicTrack) {
 	spawn fn [api, user_id, track] () {
-		dir := music_dir(user_id)
+		dir := music_receipt_dir(user_id, track.chunked)
+		resource := if track.chunked { 'uploads' } else { 'files' }
+		path := '/chats/${track.chat_id}/${resource}/${track.file_id}/seen'
 		for attempt in 0 .. 3 {
-			if is_image_acked(dir, track.chat_id, track.file_id)
-				|| api.confirm_local_media(dir, track.chat_id, track.file_id) {
+			if is_image_acked(dir, track.chat_id, track.file_id) {
+				return
+			}
+			if _ := api.post[FileSeenResponse](path, '{}') {
+				mark_image_acked(dir, track.chat_id, track.file_id)
 				return
 			}
 			time.sleep(time.second * (attempt + 1))
@@ -394,11 +421,11 @@ fn open_music_message(mut a App, id int) {
 		if msg.id != id || !msg.file.is_music_message() || msg.is_deleted {
 			continue
 		}
-		if track := cached_music_message(mut a, msg.chat_id, msg.file.id) {
+		if track := cached_music_message(mut a, msg.chat_id, msg.file.id, msg.file.chunked) {
 			play_music(mut a, track)
 			return
 		}
-		key := music_file_key(msg.chat_id, msg.file.id)
+		key := music_file_key(msg.chat_id, msg.file.id, msg.file.chunked)
 		if state := a.music.downloads[key] {
 			if state in [.loading, .removed] {
 				return
@@ -433,16 +460,18 @@ fn open_music_message(mut a App, id int) {
 }
 
 fn (mut c Crypto) receive_music(chat_id int, info FileInfo, key string) !MusicTrack {
-	mut encrypted := c.api.download_file(chat_id, info.id)!
-	defer { unsafe { encrypted.free() } }
-	mut bytes := c.decode_chat_file(chat_id, encrypted)!
+	mut bytes := if info.chunked {
+		c.download_music_chunks(chat_id, info)!
+	} else {
+		c.decrypt_music_part(chat_id, '/chats/${chat_id}/files/${info.id}')!
+	}
 	defer { unsafe { bytes.free() } }
 	if bytes.len != info.size || bytes.len > music_limit || !is_mp3(bytes) {
 		return error('Invalid MP3 attachment')
 	}
 	path := music_path(c.user_id, key)
 	write_private_file(path, bytes)!
-	return save_music_track(path, info.name, chat_id, info.id) or {
+	return save_music_track(path, info.name, chat_id, info.id, info.chunked) or {
 		discard_music_import(path)
 		return err
 	}
