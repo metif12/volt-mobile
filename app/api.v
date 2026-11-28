@@ -437,6 +437,7 @@ fn (api Api) delete_message(chat_id int, message_id int, include_deleted bool) !
 struct FileUploadRequest {
 	data      string
 	ephemeral bool
+	music     bool @[omitempty]
 }
 
 struct FileUploadResponse {
@@ -453,10 +454,11 @@ struct FileSeenResponse {
 
 // upload_file stores file data and returns its id. The
 // server counts the uploader as holding a copy of an ephemeral file.
-fn (api Api) upload_file(chat_id int, data string, ephemeral bool) !int {
+fn (api Api) upload_file(chat_id int, data string, ephemeral bool, music bool) !int {
 	mut body := json2.encode(FileUploadRequest{
 		data:      data
 		ephemeral: ephemeral
+		music: music
 	})
 	resp := api.post[FileUploadResponse]('/chats/${chat_id}/files', body)
 	unsafe { body.free() }

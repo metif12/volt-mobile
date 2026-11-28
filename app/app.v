@@ -14,6 +14,7 @@ enum Screen {
 	home
 	chat
 	settings
+	music
 }
 
 enum HomeTab {
@@ -291,6 +292,7 @@ mut:
 	revealed_images map[int]bool
 	voice_draft     VoiceDraft
 	voice_transcript VoiceTranscript
+	music           MusicState
 	voice_playback  VoicePlayback
 	voice_next_id   int
 	voice_polling   bool
@@ -594,6 +596,9 @@ fn update_message_alignment(mut a App, choice ?bool) {
 }
 
 fn logout(mut a App, reason string) {
+	stop_music(mut a)
+	close_music_profile(mut a)
+	a.music = MusicState{}
 	stop_composer_typing(mut a)
 	clear_chat_typing(mut a)
 	a.typing_updates.close()
@@ -730,6 +735,7 @@ fn open_chat(mut a App, chat ChatItem) {
 }
 
 fn open_chat_scope(mut a App, chat ChatItem) {
+	close_music_profile(mut a)
 	close_message_edit(mut a)
 	a.message_delete = MessageDelete{}
 	stop_composer_typing(mut a)

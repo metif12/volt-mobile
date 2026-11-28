@@ -146,6 +146,24 @@ static int volt_android_voice_message(int id, const char *action, const char *pa
 	return result;
 }
 
+static int volt_android_music(const char *action, const char *path, int position) {
+	jobject activity = NULL;
+	int attached = 0;
+	JNIEnv *env = volt_android_env(&activity, &attached);
+	if (env == NULL) return 0;
+	jclass cls = (*env)->GetObjectClass(env, activity);
+	jmethodID method = (*env)->GetMethodID(env, cls, "musicCommand",
+		"(Ljava/lang/String;Ljava/lang/String;I)I");
+	jstring jaction = (*env)->NewStringUTF(env, action);
+	jstring jpath = (*env)->NewStringUTF(env, path);
+	int result = (*env)->CallIntMethod(env, activity, method, jaction, jpath, position);
+	(*env)->DeleteLocalRef(env, jpath);
+	(*env)->DeleteLocalRef(env, jaction);
+	(*env)->DeleteLocalRef(env, cls);
+	volt_android_release_env(env, activity, attached);
+	return result;
+}
+
 // volt_android_clipboard_has_image asks VActivity whether the clipboard
 // holds an image.
 static int volt_android_clipboard_has_image(void) {

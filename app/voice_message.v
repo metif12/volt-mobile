@@ -114,6 +114,7 @@ fn start_voice_draft(mut a App) {
 		a.status = 'Could not open the voice recorder'
 		return
 	}
+	stop_music(mut a)
 	stop_voice_playback(mut a)
 	volt_dismiss_keyboard()
 	a.status = ''
@@ -270,6 +271,7 @@ fn play_voice_message(mut a App, message_id int) {
 	if !msg.file.is_voice_message() {
 		return
 	}
+	stop_music(mut a)
 	toggle_off := a.voice_playback.file_id == msg.file.id
 	stop_voice_playback(mut a)
 	if toggle_off {
@@ -372,7 +374,7 @@ fn (mut c Crypto) publish_voice_message(chat ChatItem, draft VoiceDraft, mut man
 		defer {
 			unsafe { bytes.free() }
 		}
-		id := c.upload_chat_file(chat, bytes, false)!
+		id := c.upload_chat_file(chat, bytes, false, false)!
 		manifest = FileManifest{ ...manifest, id: id }
 	}
 	return c.send_with_bridge_text(chat, file_message_text(manifest), '[Voice message]',

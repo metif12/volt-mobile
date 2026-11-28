@@ -257,6 +257,8 @@
 					ImageIO,
 					"-framework",
 					SafariServices,
+					"-framework",
+					UniformTypeIdentifiers,
 					"-force_load",
 					"$(PROJECT_DIR)/../build/xcode/$(PLATFORM_NAME)/libvolt.a",
 				);
@@ -295,6 +297,8 @@
 					ImageIO,
 					"-framework",
 					SafariServices,
+					"-framework",
+					UniformTypeIdentifiers,
 					"-force_load",
 					"$(PROJECT_DIR)/../build/xcode/$(PLATFORM_NAME)/libvolt.a",
 				);

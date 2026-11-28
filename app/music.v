@@ -1,0 +1,587 @@
+module main
+
+import encoding.base64
+import math
+import os
+import rand
+import time
+import ui2
+import x.json2
+
+$if ios {
+	#include "@DIR/music_ios.h"
+}
+
+fn C.volt_android_music(action &char, path &char, position int) int
+fn C.volt_ios_music(action &char, path &char, position int) int
+
+const music_limit = 6 * 1024 * 1024
+const music_art_limit = 48 * 1024
+
+struct MusicTrack {
+	id          string
+	name        string
+	title       string
+	artist      string
+	duration_ms int
+	chat_id     int
+	file_id     int
+}
+
+struct MusicActivity {
+	playback_id string @[omitempty]
+	title       string @[omitempty]
+	artist      string @[omitempty]
+	cover       string @[omitempty]
+}
+
+struct MusicProfile {
+	serial  int
+	user_id int
+	name    string
+	path    string
+	music   MusicActivity
+	timer   ui2.TimerId
+}
+
+struct MusicSend {
+	track_id  string
+	client_id string
+mut:
+	file_id int
+}
+
+struct MusicState {
+mut:
+	tracks         []MusicTrack
+	origin         Screen
+	picking        string
+	busy           bool
+	status         string
+	sharing        MusicSend
+	downloads      map[string]ImageStatus
+	track          MusicTrack
+	playing        bool
+	position       int
+	timer          ui2.TimerId
+	publisher      chan bool
+	profile        MusicProfile
+	profile_serial int
+	local_tracks   map[string]MusicTrack
+}
+
+fn music_available() bool {
+	$if android || ios {
+		return true
+	} $else {
+		return false
+	}
+}
+
+fn music_native(action string, path string, position int) int {
+	$if android {
+		return C.volt_android_music(&char(action.str), &char(path.str), position)
+	} $else $if ios {
+		return C.volt_ios_music(&char(action.str), &char(path.str), position)
+	} $else {
+		return 0
+	}
+}
+
+fn music_share_available(chat ChatItem) bool {
+	return music_available() && chat.private && chat.is_dm && !chat.is_saved && !chat.bridged
+		&& chat.bot_id == 0 && chat.contact_user_id > 0
+}
+
+fn (f FileInfo) is_music_message() bool {
+	return f.id > 0 && f.is_music && f.mime == music_mime && f.ephemeral && !f.chunked
+		&& f.size > 0 && f.size <= music_limit
+}
+
+fn music_dir(user_id int) string {
+	return os.join_path(platform_data_dir(), 'music', user_id.str())
+}
+
+fn music_path(user_id int, id string) string {
+	return os.join_path(music_dir(user_id), id + '.mp3')
+}
+
+fn music_file_key(chat_id int, file_id int) string {
+	return '${chat_id}_${file_id}'
+}
+
+fn valid_music_key(id string) bool {
+	return id.len > 0 && id.len <= 40 && id.bytes().all(it.is_digit() || (it >= `a` && it <= `f`)
+		|| it in [`_`, `-`])
+}
+
+fn read_music_track(user_id int, id string) ?MusicTrack {
+	if !valid_music_key(id) {
+		return none
+	}
+	path := music_path(user_id, id)
+	raw := os.read_file(path + '.json') or { return none }
+	track := json2.decode[MusicTrack](raw) or { return none }
+	if track.id != id || track.duration_ms <= 0 || !os.is_file(path) {
+		return none
+	}
+	return track
+}
+
+// ID3 may precede the MPEG frames. Check for a Layer III header after the tag
+// before asking the platform decoder to validate and read the track.
+fn is_mp3(bytes []u8) bool {
+	mut offset := 0
+	if bytes.len >= 10 && bytes[..3].bytestr() == 'ID3' {
+		offset = 10
+		mut size := 0
+		for byte in bytes[6..10] {
+			if byte > 127 {
+				return false
+			}
+			size = size * 128 + int(byte)
+		}
+		offset += size
+		if bytes[3] == 4 && bytes[5] & 0x10 != 0 {
+			offset += 10
+		}
+	}
+	for i := offset; i + 4 <= bytes.len && i - offset < 4096; i++ {
+		if bytes[i] == 0xff && bytes[i + 1] & 0xe0 == 0xe0
+			&& bytes[i + 1] & 0x18 != 0x08 && bytes[i + 1] & 0x06 == 0x02
+			&& bytes[i + 2] >> 4 != 0x0f && bytes[i + 2] & 0x0c != 0x0c {
+			return true
+		}
+	}
+	return false
+}
+
+fn music_text(text string) string {
+	return text.replace('\x00', '').replace('\n', ' ').replace('\r', ' ').trim_space().limit(160)
+}
+
+fn save_music_track(path string, name string, chat_id int, file_id int) !MusicTrack {
+	mut bytes := os.read_bytes(path)!
+	valid := bytes.len <= music_limit && is_mp3(bytes)
+	unsafe { bytes.free() }
+	if !valid || music_native('describe', path, 0) != 1 {
+		return error('Choose a valid MP3 file')
+	}
+	defer { os.rm(path + '.tags') or {} }
+	tags := json2.decode[MusicTrack](os.read_file(path + '.tags')!)!
+	safe_name := music_text(os.file_name(name))
+	title := music_text(tags.title)
+	track := MusicTrack{
+		id:          os.file_name(path).trim_string_right('.mp3')
+		name:        if safe_name == '' { 'Track.mp3' } else { safe_name }
+		title:       if title != '' {
+			title
+		} else if safe_name.trim_string_right(os.file_ext(safe_name)) != '' {
+			safe_name.trim_string_right(os.file_ext(safe_name))
+		} else {
+			'Track'
+		}
+		artist:      music_text(tags.artist)
+		duration_ms: tags.duration_ms
+		chat_id:     chat_id
+		file_id:     file_id
+	}
+	write_private_file(path + '.json', json2.encode(track).bytes())!
+	return track
+}
+
+fn discard_music_import(path string) {
+	for suffix in ['', '.jpg', '.tags', '.result', '.result-tmp'] {
+		os.rm(path + suffix) or {}
+	}
+}
+
+fn load_music_library(mut a App) {
+	a.music.tracks = []
+	for name in os.ls(music_dir(a.user_id)) or { []string{} } {
+		if !name.ends_with('.mp3.json') {
+			continue
+		}
+		if track := read_music_track(a.user_id, name.trim_string_right('.mp3.json')) {
+			a.music.tracks << track
+			if track.file_id > 0 && !is_image_acked(music_dir(a.user_id), track.chat_id, track.file_id) {
+				confirm_music(a.api, a.user_id, track)
+			}
+		}
+	}
+	a.music.tracks.sort(a.title.to_lower() < b.title.to_lower())
+}
+
+fn open_music_library(mut a App) {
+	if !music_available() || a.user_id <= 0 || a.screen !in [.home, .chat] {
+		return
+	}
+	a.music.origin = a.screen
+	a.music.status = ''
+	a.music.sharing = MusicSend{}
+	load_music_library(mut a)
+	volt_dismiss_keyboard()
+	a.screen = .music
+}
+
+fn pick_music(mut a App) {
+	if a.screen != .music || a.music.picking != '' || a.music.busy {
+		return
+	}
+	path := music_path(a.user_id, rand.uuid_v4())
+	os.mkdir_all(os.dir(path)) or {
+		a.music.status = 'Could not open the music picker'
+		return
+	}
+	if music_native('pick', path, 0) != 1 {
+		a.music.status = 'Could not open the music picker'
+		return
+	}
+	a.music.picking = path
+	a.music.status = ''
+	poll_music_pick(a.session_gen)
+}
+
+fn poll_music_pick(gen int) {
+	volt_after(0.35, fn [gen] () {
+		mut a := app()
+		if a.session_gen != gen || a.music.picking == '' {
+			return
+		}
+		path := a.music.picking
+		result := os.read_file(path + '.result') or {
+			poll_music_pick(gen)
+			return
+		}
+		a.music.picking = ''
+		os.rm(path + '.result') or {}
+		if !result.starts_with('name:') {
+			discard_music_import(path)
+			a.music.status = match result {
+				'cancelled' { '' }
+				'too-large' { 'Choose an MP3 up to 6 MiB' }
+				else { 'Could not import track' }
+			}
+			volt_refresh()
+			return
+		}
+		a.music.busy = true
+		name := result['name:'.len..]
+		spawn fn [gen, path, name] () {
+			track := save_music_track(path, name, 0, 0) or {
+				discard_music_import(path)
+				post(gen, fn (mut a App) {
+					a.music.busy = false
+					a.music.status = 'Could not import track. Choose a valid MP3 up to 6 MiB.'
+				})
+				return
+			}
+			post(gen, fn [track] (mut a App) {
+				a.music.busy = false
+				a.music.tracks << track
+				a.music.tracks.sort(a.title.to_lower() < b.title.to_lower())
+			})
+		}()
+		volt_refresh()
+	})
+}
+
+fn share_music(mut a App, id string) {
+	if a.screen != .music || a.music.origin != .chat || !music_share_available(a.chat)
+		|| !thread_can_send(a) || a.music.busy || a.music.picking != '' {
+		return
+	}
+	track := read_music_track(a.user_id, id) or { return }
+	a.music.busy = true
+	a.music.status = ''
+	if a.music.sharing.track_id != id {
+		a.music.sharing = MusicSend{ track_id: id, client_id: rand.uuid_v4() }
+	}
+	pending := a.music.sharing
+	gen := a.session_gen
+	chat := a.chat
+	reply := a.reply_to_id
+	c := a.crypto()
+	spawn fn [gen, c, chat, track, pending, reply] () {
+		mut cr := c
+		mut send := pending
+		msg := cr.send_music(chat, track, reply, mut send) or {
+			post(gen, fn [send] (mut a App) {
+				a.music.busy = false
+				a.music.sharing = send
+				a.music.status = 'Could not share track. Tap Share to retry.'
+			})
+			return
+		}
+		post(gen, fn [chat, msg, reply, track] (mut a App) {
+			a.music.busy = false
+			a.music.sharing = MusicSend{}
+			a.music.local_tracks[music_file_key(chat.id, msg.file.id)] = track
+			if a.screen == .music && a.music.origin == .chat && a.chat.id == chat.id {
+				a.screen = .chat
+				if a.reply_to_id == reply {
+					a.reply_to_id = 0
+				}
+			}
+			add_live_message(mut a, msg)
+		})
+	}()
+}
+
+fn (mut c Crypto) send_music(chat ChatItem, track MusicTrack, reply int, mut send MusicSend) !MsgItem {
+	path := music_path(c.user_id, track.id)
+	mut bytes := os.read_bytes(path)!
+	defer { unsafe { bytes.free() } }
+	if bytes.len > music_limit {
+		return error('Track is too large')
+	}
+	if send.file_id == 0 {
+		send.file_id = c.upload_chat_file(chat, bytes, true, true)!
+	}
+	ref := music_path(c.user_id, music_file_key(chat.id, send.file_id)) + '.ref'
+	write_private_file(ref, track.id.bytes())!
+	manifest := file_message_text(FileManifest{
+		id:          send.file_id
+		name:        track.name
+		size:        bytes.len
+		mime:        music_mime
+		ephemeral:   true
+		is_music:    true
+		title:       track.title
+		artist:      track.artist
+		duration_ms: track.duration_ms
+	})
+	return c.send_with_bridge_text(chat, manifest, '[Music]', send.client_id, reply)
+}
+
+fn local_music_message(user_id int, chat_id int, file_id int) ?MusicTrack {
+	key := music_file_key(chat_id, file_id)
+	if track := read_music_track(user_id, key) {
+		return track
+	}
+	ref := os.read_file(music_path(user_id, key) + '.ref') or { return none }
+	return read_music_track(user_id, ref)
+}
+
+fn cached_music_message(mut a App, chat_id int, file_id int) ?MusicTrack {
+	key := music_file_key(chat_id, file_id)
+	if track := a.music.local_tracks[key] {
+		return if track.id == '' { none } else { track }
+	}
+	track := local_music_message(a.user_id, chat_id, file_id) or { MusicTrack{} }
+	a.music.local_tracks[key] = track
+	return if track.id == '' { none } else { track }
+}
+
+fn confirm_music(api Api, user_id int, track MusicTrack) {
+	spawn fn [api, user_id, track] () {
+		dir := music_dir(user_id)
+		for attempt in 0 .. 3 {
+			if is_image_acked(dir, track.chat_id, track.file_id)
+				|| api.confirm_local_media(dir, track.chat_id, track.file_id) {
+				return
+			}
+			time.sleep(time.second * (attempt + 1))
+		}
+	}()
+}
+
+fn open_music_message(mut a App, id int) {
+	if a.screen != .chat || !music_available() {
+		return
+	}
+	for msg in a.msgs {
+		if msg.id != id || !msg.file.is_music_message() || msg.is_deleted {
+			continue
+		}
+		if track := cached_music_message(mut a, msg.chat_id, msg.file.id) {
+			play_music(mut a, track)
+			return
+		}
+		key := music_file_key(msg.chat_id, msg.file.id)
+		if state := a.music.downloads[key] {
+			if state in [.loading, .removed] {
+				return
+			}
+		}
+		a.music.downloads[key] = .loading
+		chat_id := msg.chat_id
+		info := msg.file
+		gen := a.session_gen
+		c := a.crypto()
+		spawn fn [c, gen, key, chat_id, info] () {
+			mut cr := c
+			track := cr.receive_music(chat_id, info, key) or {
+				state := if err.code() == 410 { ImageStatus.removed } else { ImageStatus.failed }
+				post(gen, fn [key, state] (mut a App) {
+					a.music.downloads[key] = state
+				})
+				return
+			}
+			confirm_music(cr.api, cr.user_id, track)
+			post(gen, fn [key, track] (mut a App) {
+				a.music.downloads.delete(key)
+				a.music.local_tracks[key] = track
+				if !a.music.tracks.any(it.id == track.id) {
+					a.music.tracks << track
+					a.music.tracks.sort(a.title.to_lower() < b.title.to_lower())
+				}
+			})
+		}()
+		return
+	}
+}
+
+fn (mut c Crypto) receive_music(chat_id int, info FileInfo, key string) !MusicTrack {
+	mut encrypted := c.api.download_file(chat_id, info.id)!
+	defer { unsafe { encrypted.free() } }
+	mut bytes := c.decode_chat_file(chat_id, encrypted)!
+	defer { unsafe { bytes.free() } }
+	if bytes.len != info.size || bytes.len > music_limit || !is_mp3(bytes) {
+		return error('Invalid MP3 attachment')
+	}
+	path := music_path(c.user_id, key)
+	write_private_file(path, bytes)!
+	return save_music_track(path, info.name, chat_id, info.id) or {
+		discard_music_import(path)
+		return err
+	}
+}
+
+fn start_music_presence(mut a App) {
+	stop_music_presence(mut a)
+	stop := chan bool{cap: 1}
+	a.music.publisher = stop
+	track := a.music.track
+	art := music_path(a.user_id, track.id) + '.jpg'
+	api := a.api
+	spawn fn [api, stop, track, art] () {
+		cover := if os.is_file(art) && os.file_size(art) <= music_art_limit {
+			base64.encode(os.read_bytes(art) or { []u8{} })
+		} else {
+			''
+		}
+		id := rand.uuid_v4()
+		body := json2.encode(MusicActivity{ playback_id: id, title: track.title, artist: track.artist, cover: cover })
+		identity := json2.encode(MusicActivity{ playback_id: id })
+		mut announced := false
+		for {
+			if !announced {
+				if _ := api.request('POST', '/me/music', body) {
+					announced = true
+				}
+			} else {
+				api.request('POST', '/me/music?action=heartbeat', identity) or { announced = false }
+			}
+			select {
+				_ := <-stop {
+					api.request('POST', '/me/music?action=stop', identity) or {}
+					return
+				}
+				20 * time.second {
+				}
+			}
+		}
+	}()
+}
+
+fn stop_music_presence(mut a App) {
+	if a.music.publisher.cap > 0 {
+		a.music.publisher <- true
+		a.music.publisher = chan bool{}
+	}
+}
+
+fn stop_music(mut a App) {
+	if a.music.track.id == '' {
+		return
+	}
+	music_native('stop', '', 0)
+	stop_music_presence(mut a)
+	if a.music.timer != 0 {
+		volt_cancel_timer(a.music.timer)
+		a.music.timer = 0
+	}
+	a.music.track = MusicTrack{}
+	a.music.playing = false
+	a.music.position = 0
+}
+
+fn play_music(mut a App, track MusicTrack) {
+	if a.music.track.id == track.id {
+		toggle_music(mut a)
+		return
+	}
+	stop_music(mut a)
+	stop_voice_playback(mut a)
+	if music_native('play', music_path(a.user_id, track.id), 0) != 1 {
+		if a.screen == .music {
+			a.music.status = 'Could not play track'
+		} else {
+			a.status = 'Could not play track'
+		}
+		return
+	}
+	a.music.track = track
+	a.music.playing = true
+	start_music_presence(mut a)
+	tick_music(mut a)
+}
+
+fn toggle_music(mut a App) {
+	if a.music.track.id == '' {
+		return
+	}
+	if a.music.playing {
+		music_native('pause', '', 0)
+		a.music.playing = false
+		a.music.position = music_native('position', '', 0)
+		stop_music_presence(mut a)
+		if a.music.timer != 0 {
+			volt_cancel_timer(a.music.timer)
+			a.music.timer = 0
+		}
+	} else {
+		stop_voice_playback(mut a)
+		if music_native('state', '', 0) == 0 {
+			track := a.music.track
+			stop_music(mut a)
+			play_music(mut a, track)
+			return
+		}
+		a.music.playing = music_native('resume', '', 0) == 1
+		if a.music.playing {
+			start_music_presence(mut a)
+			tick_music(mut a)
+		}
+	}
+}
+
+fn tick_music(mut a App) {
+	state := music_native('state', '', 0)
+	if state == 0 {
+		stop_music(mut a)
+		return
+	}
+	if state == 1 && a.music.playing {
+		a.music.playing = false
+		stop_music_presence(mut a)
+	}
+	a.music.position = music_native('position', '', 0)
+	if !a.music.playing {
+		return
+	}
+	a.music.timer = volt_after(1, fn () {
+		mut a := app()
+		a.music.timer = 0
+		tick_music(mut a)
+		volt_refresh()
+	})
+}
+
+fn seek_music(mut a App, delta int) {
+	if a.music.track.id != '' {
+		a.music.position = math.min(math.max(a.music.position + delta, 0), a.music.track.duration_ms)
+		music_native('seek', '', a.music.position)
+	}
+}

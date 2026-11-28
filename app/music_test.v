@@ -1,0 +1,27 @@
+module main
+
+fn test_mp3_layer_three_header_after_id3() {
+	frame := [u8(0xff), 0xfb, 0x90, 0x64]
+	assert is_mp3(frame)
+	assert is_mp3([u8(`I`), `D`, `3`, 3, 0, 0, 0, 0, 0, 2, 0, 0, 0xff, 0xfb, 0x90, 0x64])
+	assert !is_mp3([u8(`I`), `D`, `3`, 3, 0, 0, 0, 0, 0, 127, 0xff, 0xfb, 0x90, 0x64])
+	assert !is_mp3([u8(`I`), `D`, `3`, 3, 0, 0, 0, 0, 0, 255, 0xff, 0xfb, 0x90, 0x64])
+	assert !is_mp3([u8(0xff), 0xfd, 0x90, 0x64])
+}
+
+fn test_music_manifest_needs_ephemeral_audio() {
+	manifest := FileManifest{
+		id:        6
+		ephemeral: true
+		is_music:  true
+		mime:      music_mime
+		size:      music_limit
+		title:     'Music title'
+	}
+	file := parse_file_message(file_message_text(manifest)) or { panic('Expected a manifest') }
+	assert file.is_music_message()
+	assert file_row_text(file) == 'Music title'
+	assert !FileInfo{ ...file, ephemeral: false }.is_music_message()
+	assert !FileInfo{ ...file, size: music_limit + 1 }.is_music_message()
+	assert !FileInfo{ ...file, chunked: true }.is_music_message()
+}

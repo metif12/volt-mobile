@@ -156,7 +156,16 @@ fn page_header(width f64, top f64, title string, subtitle string, navigation boo
 	title_y := if subtitle == '' { y + 10 } else { y + 2 }
 	action_bg := ui2.BoxStyle{ transparent: true, radius: 9 }
 	mut children := [
-		label(title, ui2.rect(title_x, title_y, title_w, 24), style(c_text, 16, true)),
+		if can_rename {
+			ui2.Element{
+				...ui2.button_view('chat_music_profile', ui2.rect(title_x, y, title_w, 44), action_bg, [
+					label(title, ui2.rect(0, title_y - y, title_w, 24), style(c_text, 16, true)),
+				])
+				accessibility_label: tr('View profile') + ' ' + title
+			}
+		} else {
+			label(title, ui2.rect(title_x, title_y, title_w, 24), style(c_text, 16, true))
+		},
 		ui2.view('', ui2.rect(0, top + header_h - 1, width, 1), box(c_line, 0), []),
 	]
 	if subtitle != '' {
@@ -496,12 +505,24 @@ fn home_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		])
 	}
 	profile_y := list_y + list_h + status_h
+	own_name_w := b.width - if !sharing && music_available() { 174.0 } else { 124.0 }
 	mut profile := [
 		ui2.view('', ui2.rect(0, 0, b.width, 1), box(c_line, 0), []),
-		avatar(a.visible_name(), pad, 14, 34, false, avatar_path(mut a, a.user_id)),
-		label(a.visible_name(), ui2.rect(60, 0, b.width - 128, profile_h), style(c_text, 14, true)),
+		ui2.Element{
+			...ui2.button_view('own_music_profile', ui2.rect(0, 0, own_name_w, profile_h),
+				ui2.BoxStyle{ transparent: true }, [
+					avatar(a.visible_name(), pad, 14, 34, false, avatar_path(mut a, a.user_id)),
+					label(a.visible_name(), ui2.rect(60, 0, own_name_w - 60, profile_h),
+						style(c_text, 14, true)),
+				])
+			accessibility_label: tr('View profile')
+		},
 	]
 	if !sharing {
+		if music_available() {
+			profile << icon_button('open_music', tr('Music'), '', '♫', ui2.rect(b.width - 106, 9, 44, 44),
+				box(c_input, 10), c_accent, 20, true)
+		}
 		profile << icon_button('settings', tr('Settings'), 'settings', '⚙', ui2.rect(b.width - 56, 9,
 			44, 44), box(c_input, 10), c_dim, 20, true)
 	}
@@ -739,6 +760,9 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 			image_w = math.min(image_w, inner_limit)
 			inner_w = math.max(inner_w, image_w)
 			body_h = image_h
+		} else if m.file.is_music_message() && !m.is_deleted {
+			inner_w = math.max(inner_w, 228.0)
+			body_h = music_message_h
 		} else if m.file.is_voice_message() || m.file.is_video_message() {
 			inner_w = math.max(inner_w, 208.0)
 			body_h = voice_message_h
@@ -973,6 +997,9 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 			content << image_message(mut a, m, ui2.rect(bubble_pad_x, ty, row.image_w, row.image_h))
 		}
 		ty += row.image_h
+	} else if m.file.is_music_message() && !m.is_deleted {
+		content << music_message_button(mut a, m, ui2.rect(bubble_pad_x, ty, w, music_message_h))
+		ty += music_message_h
 	} else if m.file.is_voice_message() || m.file.is_video_message() {
 		frame := ui2.rect(bubble_pad_x, ty, w, voice_message_h)
 		content << if m.file.is_video_message() {
@@ -1082,10 +1109,11 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	can_send := thread_can_send(a)
 	bar_w := b.width - 2 * pad
 	photo := a.chat.bot_id == 0 && platform_has_photo_picker()
+	music := music_share_available(a.chat)
 	paste := clipboard_image(mut a)
 	action_w := composer_button_h
 	field_x := composer_pad + (if photo { action_w } else { 0.0 }) +
-		(if paste { action_w } else { 0.0 })
+		(if paste { action_w } else { 0.0 }) + (if music { action_w } else { 0.0 })
 	mic := a.chat.bot_id == 0 && voice_media_available()
 	field_w := bar_w - field_x - action_w - composer_pad - if mic { action_w } else { 0.0 }
 	typing := typing_label(a)
@@ -1258,6 +1286,10 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		bar << icon_button('pick_photo', tr('Choose photo or video'), 'photo', '+',
 			ui2.rect(composer_pad, button_y, action_w, action_w), action_bg,
 			if picking { c_line } else { c_dim }, 20, !picking)
+	}
+	if music {
+		bar << icon_button('open_music', tr('Share music'), '', '♫',
+			ui2.rect(field_x - action_w, button_y, action_w, action_w), action_bg, c_dim, 20, true)
 	}
 	if paste {
 		paste_x := composer_pad + if photo { action_w } else { 0.0 }

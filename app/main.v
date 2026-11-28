@@ -24,7 +24,7 @@ fn build() ui2.Element {
 	drain_inbox(mut a)
 	voice_media_events(mut a)
 	if platform_take_paste() && a.screen == .chat && a.image_viewer.path == ''
-		&& !a.media.open && !a.history_search.open && !a.rename_contact.open && !a.thread_browser.open
+		&& a.music.profile.user_id == 0 && !a.media.open && !a.history_search.open && !a.rename_contact.open && !a.thread_browser.open
 		&& thread_can_send(a) && a.voice_draft.id == 0 && a.message_edit.message.id == 0
 		&& a.message_delete.message.id == 0 && a.message_actions_target == 0
 		&& a.voice_transcript.id == 0 && a.reaction_target == 0 && a.call.phase == .idle && a.call_notice == '' {
@@ -54,7 +54,7 @@ fn build() ui2.Element {
 		clear_chat_typing(mut a)
 	}
 	platform_set_back_enabled(mut a, a.call.phase != .idle || a.call_notice != ''
-		|| a.screen in [.chat, .settings, .unlock]
+		|| a.screen in [.chat, .settings, .unlock, .music] || a.music.profile.user_id > 0
 		|| (a.screen == .home && (a.server.id > 0 || a.incoming_share.payload != '')))
 	// The keyboard coming up shrinks the transcript from below; keep the
 	// newest messages in view.
@@ -63,8 +63,10 @@ fn build() ui2.Element {
 		a.scroll_bottom = 2
 	}
 	a.bottom_inset = inset
-	b := volt_bounds()
+	full := volt_bounds()
 	top := top_inset()
+	has_player := a.music.track.id != '' && a.screen in [.home, .chat, .music, .settings]
+	b := ui2.rect(0, 0, full.width, full.height - if has_player { music_player_h } else { 0.0 })
 	mut children := match a.screen {
 		.login { login_screen(a, b, top) }
 		.unlock { unlock_screen(a, b, top) }
@@ -74,6 +76,13 @@ fn build() ui2.Element {
 			else { chat_screen(mut a, b, top) }
 		}
 		.settings { settings_screen(mut a, b, top) }
+		.music { music_library_view(a, b, top) }
+	}
+	if has_player {
+		children << music_player_view(a, ui2.rect(0, b.height - a.bottom_inset, b.width, music_player_h))
+	}
+	if a.music.profile.user_id > 0 {
+		children << music_profile_view(mut a, full)
 	}
 	pump_avatars(mut a)
 	if a.image_viewer.path != '' {
@@ -129,6 +138,10 @@ fn build() ui2.Element {
 }
 
 fn go_back(mut a App) {
+	if a.music.profile.user_id > 0 {
+		close_music_profile(mut a)
+		return
+	}
 	if a.voice_draft.id != 0 {
 		if a.voice_draft.phase != .sending {
 			clear_voice_draft(mut a)
@@ -218,6 +231,11 @@ fn go_back(mut a App) {
 		.unlock {
 			logout(mut a, '')
 		}
+		.music {
+			if !a.music.busy && a.music.picking == '' {
+				a.screen = a.music.origin
+			}
+		}
 		.login {}
 	}
 }
@@ -228,7 +246,7 @@ fn go_back(mut a App) {
 fn on_key_event(event ui2.KeyEvent) {
 	$if !ios && !android {
 		mut a := app()
-		if a.media.open || a.history_search.open || a.rename_contact.open || a.thread_browser.open || a.reaction_target > 0
+		if a.music.profile.user_id > 0 || a.media.open || a.history_search.open || a.rename_contact.open || a.thread_browser.open || a.reaction_target > 0
 			|| a.pending_image.bytes.len > 0 || a.voice_draft.id != 0 || a.message_edit.message.id > 0
 			|| a.message_delete.message.id > 0 || a.message_actions_target > 0 {
 			if event.code == .escape {
@@ -256,6 +274,13 @@ fn on_event(id string) {
 	if a.call.phase != .idle || a.call_notice != '' {
 		voice_action(mut a, id)
 		volt_refresh()
+		return
+	}
+	if a.music.profile.user_id > 0 {
+		if id in ['back', 'close_music_profile', 'music_profile_backdrop'] {
+			close_music_profile(mut a)
+			volt_refresh()
+		}
 		return
 	}
 	if a.voice_transcript.id != 0 {
@@ -486,6 +511,32 @@ fn on_event(id string) {
 				resume_session(mut a)
 			}
 		}
+		'open_music' {
+			open_music_library(mut a)
+		}
+		'pick_music' {
+			pick_music(mut a)
+		}
+		'music_toggle' {
+			toggle_music(mut a)
+		}
+		'music_stop' {
+			stop_music(mut a)
+		}
+		'music_rewind' {
+			seek_music(mut a, -15000)
+		}
+		'music_forward' {
+			seek_music(mut a, 15000)
+		}
+		'own_music_profile' {
+			open_music_profile(mut a, a.user_id, a.visible_name())
+		}
+		'chat_music_profile' {
+			if a.screen == .chat && a.chat.contact_user_id > 0 {
+				open_music_profile(mut a, a.chat.contact_user_id, a.chat.display_name())
+			}
+		}
 		'record_voice' {
 			start_voice_draft(mut a)
 		}
@@ -576,6 +627,14 @@ fn on_event(id string) {
 				}
 			} else if id.starts_with('transcribe_voice:') {
 				transcribe_voice_message(mut a, id.all_after(':').int())
+			} else if id.starts_with('music_message:') {
+				open_music_message(mut a, id.all_after(':').int())
+			} else if id.starts_with('music_play:') && a.screen == .music {
+				if track := read_music_track(a.user_id, id.all_after(':')) {
+					play_music(mut a, track)
+				}
+			} else if id.starts_with('music_share:') {
+				share_music(mut a, id.all_after(':'))
 			} else if id.starts_with('video:') {
 				open_video_attachment(mut a, id.all_after(':').int())
 			} else if id.starts_with('play_voice:') {

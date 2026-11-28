@@ -56,6 +56,7 @@ fn start_voice_call(mut a App) {
 		return
 	}
 	clear_voice_draft(mut a)
+	stop_music(mut a)
 	stop_voice_playback(mut a)
 	a.call_generation++
 	a.call = VoiceCall{
@@ -88,6 +89,7 @@ fn receive_voice_signal(mut a App, signal VoiceSignal) {
 		if a.voice_draft.phase in [.opening, .recording, .stopping] {
 			clear_voice_draft(mut a)
 		}
+		stop_music(mut a)
 		stop_voice_playback(mut a)
 		a.call_generation++
 		a.call = VoiceCall{

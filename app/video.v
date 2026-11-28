@@ -43,6 +43,7 @@ fn open_video_attachment(mut a App, message_id int) {
 		if st := a.images[key] {
 			if st.status == .ready {
 				if os.is_file(st.path) {
+					stop_music(mut a)
 					platform_play_video(st.path)
 					return
 				}
@@ -55,6 +56,7 @@ fn open_video_attachment(mut a App, message_id int) {
 			path := os.join_path(videos_dir(a.user_id), local_image_name(msg.chat_id, msg.file.id,
 				video_mime))
 			if os.is_file(path) {
+				stop_music(mut a)
 				platform_play_video(path)
 			}
 		}

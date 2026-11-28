@@ -101,6 +101,7 @@ public class VActivity extends Activity {
 	private final VoiceTranscription transcription = new VoiceTranscription(this);
 	private VideoAttachment videoAttachment;
 	private final VoiceMessageAudio voiceMessages = new VoiceMessageAudio(this);
+	private final MusicPlayer music = new MusicPlayer(this);
 	private final VoiceCall voiceCall = new VoiceCall(this);
 	private final ApkUpdate apkUpdate = new ApkUpdate(this);
 	private static final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -273,6 +274,12 @@ public class VActivity extends Activity {
 		transcription.downloadModel(id);
 	}
 
+	public int musicCommand(String action, String path, int position) {
+		if ("pick".equals(action)) return music.pick(path) ? 1 : 0;
+		if ("describe".equals(action)) return MusicPlayer.describe(path) ? 1 : 0;
+		return music.command(action, path, position);
+	}
+
 	public int voiceMessageCommand(int id, String action, String path) {
 		return voiceMessages.command(id, action, path);
 	}
@@ -289,6 +296,8 @@ public class VActivity extends Activity {
 		apkUpdate.close();
 		transcription.destroy();
 		voiceMessages.destroy();
+		music.stop();
+		music.picked(RESULT_CANCELED, null);
 		if (videoAttachment != null) videoAttachment.cancel();
 		if (activeActivity == this) activeActivity = null;
 		voltViews.close();
@@ -708,6 +717,10 @@ public class VActivity extends Activity {
 	protected void onActivityResult(int requestCode, int resultCode, Intent data) {
 		super.onActivityResult(requestCode, resultCode, data);
 		if (apkUpdate.activityResult(requestCode)) return;
+		if (requestCode == MusicPlayer.PICK_MUSIC) {
+			music.picked(resultCode, data);
+			return;
+		}
 		if (requestCode != PICK_PHOTO || photoRequest == 0) {
 			return;
 		}

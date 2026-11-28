@@ -16,6 +16,7 @@ const max_image_bytes = 4 * 1024 * 1024
 // Downloads are checked against more than the upload limit, as static/chat.js
 // does, so a slightly larger image from another client still shows.
 const max_download_bytes = 6 * 1024 * 1024
+const music_mime = 'audio/mpeg'
 const video_mime = 'video/mp4'
 const image_mimes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 // The largest an image is drawn in the transcript, in points.
@@ -38,6 +39,9 @@ struct FileInfo {
 	blurred     bool
 	is_video    bool
 	is_voice    bool
+	is_music    bool
+	title       string
+	artist      string
 	duration_ms int
 }
 
@@ -54,6 +58,9 @@ struct FileManifest {
 	blurred     bool @[omitempty]
 	is_video    bool @[omitempty]
 	is_voice    bool @[omitempty]
+	is_music    bool @[omitempty]
+	title       string @[omitempty]
+	artist      string @[omitempty]
 	duration_ms int  @[omitempty]
 }
 
@@ -110,6 +117,9 @@ fn file_row_text(f FileInfo) string {
 fn attachment_text(f FileInfo, language InterfaceLanguage) string {
 	if f.is_video_message() {
 		return translated('[Video]', language)
+	}
+	if f.is_music_message() {
+		return if f.title != '' { f.title } else { f.name }
 	}
 	if f.is_voice_message() {
 		return translated('Voice message', language)
@@ -238,19 +248,19 @@ fn mark_image_acked(dir string, chat_id int, file_id int) {
 }
 
 // Encrypt DM files against the current epoch, including when it changes.
-fn (mut c Crypto) upload_chat_file(chat ChatItem, bytes []u8, ephemeral bool) !int {
+fn (mut c Crypto) upload_chat_file(chat ChatItem, bytes []u8, ephemeral bool, music bool) !int {
 	if !chat.is_dm {
 		mut encoded := base64.encode(bytes)
 		mut data := plain_file_prefix + encoded
 		unsafe { encoded.free() }
-		response := c.api.upload_file(chat.id, data, ephemeral)
+		response := c.api.upload_file(chat.id, data, ephemeral, music)
 		unsafe { data.free() }
 		return response
 	}
 	for attempt := 0; attempt < 3; attempt++ {
 		key, epoch := c.current_key(chat)!
 		mut envelope := encrypt_file_data(bytes, key, epoch)!
-		response := c.api.upload_file(chat.id, envelope, ephemeral)
+		response := c.api.upload_file(chat.id, envelope, ephemeral, music)
 		unsafe { envelope.free() }
 		return response or {
 			if err.code() == 409 {

@@ -166,7 +166,7 @@ fi
 "${cc[@]}" "$obj_dir/main.o" "${objects[@]}" \
 	${sdk_extra[@]+-F "$ios_support/System/Library/Frameworks"} \
 	-framework Foundation -framework UIKit -framework AVFoundation -framework AVKit -framework Speech \
-	-framework CoreGraphics -framework CoreMedia -framework PhotosUI -framework ImageIO -framework SafariServices -lobjc -lm \
+	-framework CoreGraphics -framework CoreMedia -framework PhotosUI -framework ImageIO -framework SafariServices -framework UniformTypeIdentifiers -lobjc -lm \
 	-o "$exe_dir/$app_name"
 
 cp "$script_dir/Info.plist" "$plist"

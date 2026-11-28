@@ -473,7 +473,7 @@ fn send_image(mut a App, blurred bool) {
 
 // The uploader counts as having a copy. Persist it before posting the message.
 fn (mut c Crypto) send_media(chat ChatItem, bytes []u8, manifest FileManifest, client_id string, reply_to_id int) !MsgItem {
-	file_id := c.upload_chat_file(chat, bytes, manifest.ephemeral)!
+	file_id := c.upload_chat_file(chat, bytes, manifest.ephemeral, false)!
 	dir := if manifest.is_video { videos_dir(c.user_id) } else { images_dir() }
 	write_private_file(os.join_path(dir, local_image_name(chat.id, file_id, manifest.mime)),
 		bytes) or { return error('could not keep a local copy: ${err.msg()}') }
