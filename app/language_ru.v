@@ -220,6 +220,7 @@ const russian_text = {
 	'Continue': 'Далее'
 	'Play selection': 'Воспроизвести отрывок'
 	'Music': 'Музыка'
+	'Stickers': 'Стикеры'
 	'Share music': 'Поделиться музыкой'
 	'Import MP3': 'Импортировать MP3'
 	'Share': 'Поделиться'

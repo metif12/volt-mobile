@@ -172,6 +172,10 @@ fn go_back(mut a App) {
 		a.reaction_target = 0
 		return
 	}
+	if a.sticker_picker {
+		a.sticker_picker = false
+		return
+	}
 	if a.media.open {
 		reset_chat_media(mut a)
 		return
@@ -553,6 +557,9 @@ fn on_event(id string) {
 		'send' {
 			send_current(mut a)
 		}
+		'toggle_stickers' {
+			toggle_sticker_picker(mut a)
+		}
 		'composer_changed' {
 			composer_typing_changed(mut a)
 		}
@@ -654,6 +661,8 @@ fn on_event(id string) {
 				if a.screen == .chat && valid_message_link(url) && !platform_open_browser(url, false) {
 					a.status = 'Could not open the link'
 				}
+			} else if id.starts_with('sticker:') {
+				send_sticker(mut a, id.all_after(':'))
 			} else if id.starts_with('resend:') {
 				resend(mut a, id.all_after(':'))
 			} else if id.starts_with('long:message_actions:') || id.starts_with('message_actions:') {

@@ -268,6 +268,7 @@ mut:
 	transcript_new    bool
 	transcript_layout TranscriptLayout
 	emotes            map[string]bool
+	sticker_picker    bool
 	image_viewer      ImageViewer
 	media             ChatMedia
 	// The Android draft's layout and Send tap are processed on the UI thread.
@@ -652,6 +653,7 @@ fn logout(mut a App, reason string) {
 	a.reply_sources.clear()
 	a.reaction_target = 0
 	a.message_actions_target = 0
+	a.sticker_picker = false
 	a.pending_reactions.clear()
 	a.transcript_layout = TranscriptLayout{}
 	a.sending = 0
@@ -757,6 +759,7 @@ fn open_chat_scope(mut a App, chat ChatItem) {
 	a.reply_sources.clear()
 	a.reaction_target = 0
 	a.message_actions_target = 0
+	a.sticker_picker = false
 	a.reply_scope++
 	// Messages still being sent stay at the end of the transcript.
 	a.bot_callback = BotCallbackState{ serial: a.bot_callback.serial + 1 }
@@ -934,6 +937,13 @@ fn send_current(mut a App) {
 	}
 	stop_composer_typing(mut a)
 	volt_set_text('composer', '')
+	send_text(mut a, text)
+}
+
+fn send_text(mut a App, text string) {
+	if a.chat.id == 0 || !thread_can_send(a) {
+		return
+	}
 	a.status = ''
 	item := MsgItem{
 		user:        a.username

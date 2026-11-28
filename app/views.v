@@ -1115,7 +1115,13 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	field_x := composer_pad + (if photo { action_w } else { 0.0 }) +
 		(if paste { action_w } else { 0.0 }) + (if music { action_w } else { 0.0 })
 	mic := a.chat.bot_id == 0 && voice_media_available()
-	field_w := bar_w - field_x - action_w - composer_pad - if mic { action_w } else { 0.0 }
+	stickers := a.emotes.len > 0
+	field_w := bar_w - field_x - action_w - composer_pad - (if mic { action_w } else { 0.0 }) - if stickers {
+		action_w
+	} else {
+		0.0
+	}
+	sticker_h := if a.sticker_picker && can_send { sticker_picker_h + 8 } else { 0.0 }
 	typing := typing_label(a)
 	typing_h := 20.0
 	available_h := b.height - list_y - bottom - status_h - reply_h - typing_h - 20
@@ -1123,7 +1129,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	field, field_h := chat_composer(mut a, if in_thread { tr('Write a thread reply') } else { tr('Message {name}').replace('{name}', title) }, field_x, field_w,
 		available_h - 2 * composer_pad)
 	composer_h := if can_send { field_h + 2 * composer_pad } else { 0.0 }
-	list_h := math.max(0.0, available_h - composer_h)
+	list_h := math.max(0.0, available_h - composer_h - sticker_h)
 	a.media.viewport_h = list_h
 	width := a.transcript_width(b.width)
 	content_h := a.transcript_layout.update(a.msgs, width, a.mobile_messages_left, a.chat, a.emotes)
@@ -1255,6 +1261,10 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	if !can_send {
 		return out
 	}
+	if sticker_h > 0 {
+		out << sticker_picker(a, ui2.rect(pad, y + 8, bar_w, sticker_picker_h))
+		y += sticker_h
+	}
 	if reply_h > 0 {
 		thread_w := if in_thread { 0.0 } else { 96.0 }
 		out << reply_quote('reply_draft', 0, a.chat, reply_source(a, a.reply_to_id), pad, y + reply_gap,
@@ -1280,6 +1290,13 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		bar << icon_button('record_voice', tr('Record voice message'), 'mic', '🎙',
 			ui2.rect(bar_w - 2 * action_w - composer_pad, button_y, action_w, action_w),
 			action_bg, c_dim, 20, true)
+	}
+	if stickers {
+		sticker_x := bar_w - 2 * action_w - composer_pad - if mic { action_w } else { 0.0 }
+		picking := a.sticker_picker
+		bar << icon_button('toggle_stickers', tr('Stickers'), 'sticker', '☺', ui2.rect(sticker_x,
+			button_y, action_w, action_w), if picking { box(c_outgoing, 9) } else { action_bg },
+			if picking { c_accent } else { c_dim }, 20, true)
 	}
 	if photo {
 		picking := a.photo_pick.request != 0

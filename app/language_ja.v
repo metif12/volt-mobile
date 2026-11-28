@@ -217,6 +217,7 @@ const japanese_text = {
 	'Continue': '次へ'
 	'Play selection': '選択範囲を再生'
 	'Music': 'ミュージック'
+	'Stickers': 'ステッカー'
 	'Share music': '曲を共有'
 	'Import MP3': 'MP3を取り込む'
 	'Share': '共有'
