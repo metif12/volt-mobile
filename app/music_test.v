@@ -35,6 +35,13 @@ fn test_music_manifest_needs_ephemeral_audio() {
 	assert music_file_key(2, 3, false) != music_file_key(2, 3, true)
 }
 
-fn test_music_queue_text_keeps_one_line_per_track() {
-	assert music_queue_text('A\tB\nC\rD') == 'A B C D'
+fn test_music_next_index_follows_the_repeat_mode() {
+	assert music_next_index(0, 3, .off, false) == 1
+	assert music_next_index(2, 3, .off, false) == -1
+	assert music_next_index(2, 3, .all, false) == 0
+	assert music_next_index(1, 3, .one, false) == 1
+	// The next button moves on in every mode and wraps around.
+	assert music_next_index(1, 3, .one, true) == 2
+	assert music_next_index(2, 3, .off, true) == 0
+	assert music_next_index(-1, 3, .all, false) == -1
 }

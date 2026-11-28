@@ -62,7 +62,7 @@
 			android:stopWithTask="false"
 			android:exported="false"
 		/>
-		<service android:name="im.volt.android.MusicService"
+		<service android:name="io.v.ui2.AudioService"
 			android:foregroundServiceType="mediaPlayback"
 			android:exported="false"
 		/>

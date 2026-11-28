@@ -73,12 +73,10 @@ public class VActivity extends Activity {
 
 	static final String CHANNEL_MESSAGES = "messages";
 	static final String CHANNEL_CONNECTION = "connection";
-	static final String CHANNEL_MUSIC = "music";
 	static final String EXTRA_CHAT_ID = "im.volt.android.chat_id";
 	static final String EXTRA_SERVER_ID = "im.volt.android.server_id";
 	static final String NOTIFICATION_TAG = "chat";
 	static final int CONNECTION_NOTIFICATION_ID = 1;
-	static final int MUSIC_NOTIFICATION_ID = 3;
 	// Lines a chat's notification shows, newest last.
 	static final int NOTIFICATION_LINES = 6;
 
@@ -103,7 +101,7 @@ public class VActivity extends Activity {
 	private final VoiceTranscription transcription = new VoiceTranscription(this);
 	private VideoAttachment videoAttachment;
 	private final VoiceMessageAudio voiceMessages = new VoiceMessageAudio(this);
-	private final MusicPlayer music = new MusicPlayer(this);
+	private final MusicPicker music = new MusicPicker(this);
 	private final VoiceCall voiceCall = new VoiceCall(this);
 	private final ApkUpdate apkUpdate = new ApkUpdate(this);
 	private static final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -117,6 +115,7 @@ public class VActivity extends Activity {
 		connectionClient = new ConnectionClient(this);
 		connection = connectionClient;
 		nativeInit();
+		io.v.ui2.AudioPlayer.init(this);
 		createChannels(this);
 		if (Build.VERSION.SDK_INT >= 33
 				&& checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -277,9 +276,7 @@ public class VActivity extends Activity {
 	}
 
 	public int musicCommand(String action, String path, int position) {
-		if ("pick".equals(action)) return music.pick(path) ? 1 : 0;
-		if ("describe".equals(action)) return MusicPlayer.describe(path) ? 1 : 0;
-		return music.command(action, path, position);
+		return "pick".equals(action) && music.pick(path) ? 1 : 0;
 	}
 
 	public int voiceMessageCommand(int id, String action, String path) {
@@ -298,7 +295,7 @@ public class VActivity extends Activity {
 		apkUpdate.close();
 		transcription.destroy();
 		voiceMessages.destroy();
-		music.stop();
+		io.v.ui2.AudioPlayer.release();
 		music.picked(RESULT_CANCELED, null);
 		if (videoAttachment != null) videoAttachment.cancel();
 		if (activeActivity == this) activeActivity = null;
@@ -352,10 +349,6 @@ public class VActivity extends Activity {
 		connection.setDescription(strings.getString(R.string.connection_channel_description));
 		connection.setShowBadge(false);
 		nm.createNotificationChannel(connection);
-		NotificationChannel music = new NotificationChannel(CHANNEL_MUSIC, strings.getText(R.string.music_channel),
-			NotificationManager.IMPORTANCE_LOW);
-		music.setShowBadge(false);
-		nm.createNotificationChannel(music);
 	}
 
 	static Notification.Builder builder(Context ctx, String channel) {
@@ -723,7 +716,7 @@ public class VActivity extends Activity {
 	protected void onActivityResult(int requestCode, int resultCode, Intent data) {
 		super.onActivityResult(requestCode, resultCode, data);
 		if (apkUpdate.activityResult(requestCode)) return;
-		if (requestCode == MusicPlayer.PICK_MUSIC) {
+		if (requestCode == MusicPicker.PICK_MUSIC) {
 			music.picked(resultCode, data);
 			return;
 		}

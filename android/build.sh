@@ -117,6 +117,11 @@ video_assets="$package_inputs/video-assets"
 emote_assets="$package_inputs/emote-assets"
 transcription="$package_inputs/transcription"
 cp -R "$script_dir/java" "$java_overrides"
+# ui2's Java classes (audio playback and its media notification).
+ui2_dir="${UI2_DIR:-$HOME/.vmodules/ui2}"
+[ -d "$ui2_dir/android/java/io/v/ui2" ] || { echo "ui2's Android classes not found in $ui2_dir (set UI2_DIR)" >&2; exit 1; }
+mkdir -p "$java_overrides/src/io/v"
+cp -R "$ui2_dir/android/java/io/v/ui2" "$java_overrides/src/io/v/ui2"
 mkdir -p "$java_overrides/res/raw" "$video_assets" "$emote_assets/emotes"
 for emote in "$script_dir"/../../static/img/emotes/*.webp; do
 	asset="$emote_assets/emotes/${emote##*/}"

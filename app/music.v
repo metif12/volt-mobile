@@ -20,6 +20,7 @@ const music_limit = 20 * 1024 * 1024
 const inline_music_limit = 6 * 1024 * 1024
 const music_chunk_size = 1024 * 1024
 const music_art_limit = 48 * 1024
+const music_cover_size = 320
 
 struct MusicTrack {
 	id          string
@@ -66,6 +67,7 @@ enum MusicRepeat {
 struct MusicState {
 mut:
 	queue          []MusicTrack
+	index          int = -1
 	repeat         MusicRepeat
 	repeat_loaded  bool
 	tracks         []MusicTrack
@@ -93,13 +95,14 @@ fn music_available() bool {
 	}
 }
 
-fn music_native(action string, path string, position int) int {
+// Opens the platform's document picker; playback and tags go through ui2.
+fn music_pick_native(path string) bool {
 	$if android {
-		return C.volt_android_music(&char(action.str), &char(path.str), position)
+		return C.volt_android_music(c'pick', &char(path.str), 0) == 1
 	} $else $if ios {
-		return C.volt_ios_music(&char(action.str), &char(path.str), position)
+		return C.volt_ios_music(c'pick', &char(path.str), 0) == 1
 	} $else {
-		return 0
+		return false
 	}
 }
 
@@ -184,11 +187,12 @@ fn save_music_track(path string, name string, chat_id int, file_id int, chunked 
 	mut bytes := os.read_bytes(path)!
 	valid := bytes.len <= music_limit && is_mp3(bytes)
 	unsafe { bytes.free() }
-	if !valid || music_native('describe', path, 0) != 1 {
+	if !valid {
 		return error('Choose a valid MP3 file')
 	}
-	defer { os.rm(path + '.tags') or {} }
-	tags := json2.decode[MusicTrack](os.read_file(path + '.tags')!)!
+	tags := ui2.audio_metadata(path, path + '.jpg', music_cover_size) or {
+		return error('Choose a valid MP3 file')
+	}
 	safe_name := music_text(os.file_name(name))
 	title := music_text(tags.title)
 	track := MusicTrack{
@@ -212,7 +216,7 @@ fn save_music_track(path string, name string, chat_id int, file_id int, chunked 
 }
 
 fn discard_music_import(path string) {
-	for suffix in ['', '.jpg', '.tags', '.result', '.result-tmp'] {
+	for suffix in ['', '.jpg', '.result', '.result-tmp'] {
 		os.rm(path + suffix) or {}
 	}
 }
@@ -254,7 +258,7 @@ fn pick_music(mut a App) {
 		a.music.status = 'Could not open the music picker'
 		return
 	}
-	if music_native('pick', path, 0) != 1 {
+	if !music_pick_native(path) {
 		a.music.status = 'Could not open the music picker'
 		return
 	}
@@ -536,7 +540,7 @@ fn stop_music(mut a App) {
 	if a.music.track.id == '' {
 		return
 	}
-	music_native('stop', '', 0)
+	ui2.audio_stop()
 	stop_music_presence(mut a)
 	if a.music.timer != 0 {
 		volt_cancel_timer(a.music.timer)
@@ -544,6 +548,7 @@ fn stop_music(mut a App) {
 	}
 	a.music.track = MusicTrack{}
 	a.music.queue = []
+	a.music.index = -1
 	a.music.playing = false
 	a.music.position = 0
 }
@@ -572,11 +577,11 @@ fn cycle_music_repeat(mut a App) {
 		.one { .off }
 	}
 	os.write_file(music_repeat_path(a.user_id), a.music.repeat.str()) or {}
-	music_native('mode', '', int(a.music.repeat))
+	publish_music(a)
 }
 
-// Hands the library to the native player so it can move on to the next
-// track by itself, also while Volt is in the background.
+// The library, in its listed order, is what plays next; a track that is not
+// in it plays alone.
 fn queue_music(mut a App, track MusicTrack) {
 	load_music_repeat(mut a)
 	if !a.music.tracks.any(it.id == track.id) {
@@ -587,12 +592,7 @@ fn queue_music(mut a App, track MusicTrack) {
 	} else {
 		[track]
 	}
-	lines := a.music.queue.map('${music_path(a.user_id, it.id)}\t${music_queue_text(it.title)}\t${music_queue_text(it.artist)}')
-	music_native('queue', lines.join('\n'), int(a.music.repeat))
-}
-
-fn music_queue_text(text string) string {
-	return text.replace_each(['\t', ' ', '\n', ' ', '\r', ' '])
+	a.music.index = a.music.queue.map(it.id).index(track.id)
 }
 
 fn play_music(mut a App, track MusicTrack) {
@@ -603,18 +603,76 @@ fn play_music(mut a App, track MusicTrack) {
 	stop_music(mut a)
 	stop_voice_playback(mut a)
 	queue_music(mut a, track)
-	if music_native('play', music_path(a.user_id, track.id), 0) != 1 {
+	if !start_music_track(mut a, a.music.index) {
+		a.music.queue = []
+		a.music.index = -1
 		if a.screen == .music {
 			a.music.status = 'Could not play track'
 		} else {
 			a.status = 'Could not play track'
 		}
-		return
 	}
+}
+
+// Plays the queue's track at index. ui2 keeps the system's media controls
+// (Android's notification, the iOS lock screen) in step with it.
+fn start_music_track(mut a App, index int) bool {
+	if index < 0 || index >= a.music.queue.len {
+		return false
+	}
+	track := a.music.queue[index]
+	ui2.audio_on_event(on_music_event)
+	ui2.audio_set_labels(
+		channel:  tr('Music')
+		play:     tr('Play')
+		pause:    tr('Pause')
+		next:     tr('Next track')
+		previous: tr('Previous track')
+		close:    tr('Close player')
+	)
+	if !ui2.audio_play(music_path(a.user_id, track.id)) {
+		return false
+	}
+	changed := a.music.track.id != track.id
+	a.music.index = index
 	a.music.track = track
 	a.music.playing = true
-	start_music_presence(mut a)
+	a.music.position = 0
+	publish_music(a)
+	if changed || a.music.publisher.cap == 0 {
+		start_music_presence(mut a)
+	}
 	tick_music(mut a)
+	return true
+}
+
+fn publish_music(a &App) {
+	if a.music.track.id == '' {
+		return
+	}
+	cover := music_path(a.user_id, a.music.track.id) + '.jpg'
+	ui2.audio_set_now_playing(
+		title:        a.music.track.title
+		artist:       a.music.track.artist
+		artwork:      if os.is_file(cover) { cover } else { '' }
+		has_next:     a.music.queue.len > 1
+		has_previous: true
+	)
+}
+
+// What follows the current track: the next one in the library, the first
+// again when the whole library repeats, or the same one on repeat.
+fn music_next_index(index int, count int, repeat MusicRepeat, manual bool) int {
+	if count <= 0 || index < 0 {
+		return -1
+	}
+	if repeat == .one && !manual {
+		return index
+	}
+	if index + 1 < count {
+		return index + 1
+	}
+	return if repeat == .all || manual { 0 } else { -1 }
 }
 
 fn skip_music(mut a App, delta int) {
@@ -622,8 +680,22 @@ fn skip_music(mut a App, delta int) {
 		return
 	}
 	stop_voice_playback(mut a)
-	music_native(if delta < 0 { 'previous' } else { 'next' }, '', 0)
-	sync_music(mut a)
+	if (delta < 0 && ui2.audio_position() > 3000) || a.music.queue.len < 2 {
+		ui2.audio_seek(0)
+		if ui2.audio_state() != .playing {
+			resume_music(mut a)
+		}
+		sync_music(mut a)
+		return
+	}
+	index := if delta < 0 {
+		(a.music.index - 1 + a.music.queue.len) % a.music.queue.len
+	} else {
+		music_next_index(a.music.index, a.music.queue.len, a.music.repeat, true)
+	}
+	if !start_music_track(mut a, index) {
+		stop_music(mut a)
+	}
 }
 
 fn toggle_music(mut a App) {
@@ -631,53 +703,80 @@ fn toggle_music(mut a App) {
 		return
 	}
 	if a.music.playing {
-		music_native('pause', '', 0)
+		ui2.audio_pause()
 		sync_music(mut a)
 	} else {
 		stop_voice_playback(mut a)
-		if music_native('state', '', 0) == 0 {
-			track := a.music.track
-			stop_music(mut a)
-			play_music(mut a, track)
-			return
-		}
-		music_native('resume', '', 0)
-		sync_music(mut a)
+		resume_music(mut a)
 	}
 }
 
-// Follows the native player, which also changes track and pauses on its own
-// from the notification, lock screen, headset and at the end of a track.
-// Returns whether anything visible changed.
+fn resume_music(mut a App) {
+	if ui2.audio_state() == .stopped {
+		if !start_music_track(mut a, a.music.index) {
+			stop_music(mut a)
+		}
+		return
+	}
+	ui2.audio_resume()
+	sync_music(mut a)
+}
+
+// Playback events from ui2: the system's media controls and the end of a
+// track. They arrive on the main thread, also while Volt is in the
+// background, so the next track starts right away.
+fn on_music_event(event ui2.AudioEvent) {
+	mut a := app()
+	if a.music.track.id == '' {
+		return
+	}
+	match event.kind {
+		.finished {
+			index := music_next_index(a.music.index, a.music.queue.len, a.music.repeat, false)
+			if index < 0 || !start_music_track(mut a, index) {
+				stop_music(mut a)
+			}
+		}
+		.next {
+			skip_music(mut a, 1)
+		}
+		.previous {
+			skip_music(mut a, -1)
+		}
+		.stopped, .failed {
+			stop_music(mut a)
+		}
+		.resumed, .paused, .seeked, .none {
+			sync_music(mut a)
+		}
+	}
+	volt_refresh()
+}
+
+// Follows the player's state, which the system can also change, as when a
+// call pauses it. Returns whether anything visible changed.
 fn sync_music(mut a App) bool {
-	state := music_native('state', '', 0)
-	if state == 0 {
+	state := ui2.audio_state()
+	if state == .stopped {
 		stop_music(mut a)
 		return true
 	}
 	mut changed := false
-	index := music_native('index', '', 0)
-	if index >= 0 && index < a.music.queue.len && a.music.queue[index].id != a.music.track.id {
-		a.music.track = a.music.queue[index]
-		changed = true
-		if a.music.playing {
-			start_music_presence(mut a)
-		}
-	}
-	playing := state == 2
+	playing := state == .playing
 	if playing != a.music.playing {
 		a.music.playing = playing
 		changed = true
 		if playing {
 			start_music_presence(mut a)
+			tick_music_later(mut a)
 		} else {
 			stop_music_presence(mut a)
 		}
 	}
-	position := music_native('position', '', 0)
+	position := ui2.audio_position()
 	if position != a.music.position {
 		a.music.position = position
-		changed = changed || playing
+		changed = true
 	}
 	return changed
 }
@@ -687,12 +786,12 @@ fn tick_music(mut a App) {
 		volt_cancel_timer(a.music.timer)
 		a.music.timer = 0
 	}
-	sync_music(mut a)
 	tick_music_later(mut a)
 }
 
+// Moves the progress bar once a second while a track plays.
 fn tick_music_later(mut a App) {
-	if a.music.track.id == '' || a.music.timer != 0 {
+	if a.music.track.id == '' || !a.music.playing || a.music.timer != 0 {
 		return
 	}
 	a.music.timer = volt_after(1, fn () {
@@ -711,6 +810,6 @@ fn tick_music_later(mut a App) {
 fn seek_music(mut a App, delta int) {
 	if a.music.track.id != '' {
 		a.music.position = math.min(math.max(a.music.position + delta, 0), a.music.track.duration_ms)
-		music_native('seek', '', a.music.position)
+		ui2.audio_seek(a.music.position)
 	}
 }
