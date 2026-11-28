@@ -18,6 +18,7 @@
 	<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 	<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
+	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 	<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 	<uses-permission android:name="android.permission.WAKE_LOCK" />
 
@@ -59,6 +60,10 @@
 			android:foregroundServiceType="remoteMessaging"
 			android:process=":connection"
 			android:stopWithTask="false"
+			android:exported="false"
+		/>
+		<service android:name="im.volt.android.MusicService"
+			android:foregroundServiceType="mediaPlayback"
 			android:exported="false"
 		/>
 		<receiver android:name="im.volt.android.ConnectionService$RestoreConnection"

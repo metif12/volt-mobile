@@ -179,19 +179,56 @@ fn music_player_view(a &App, frame ui2.Rect) ui2.Element {
 	w := frame.width
 	progress := math.clamp(f64(a.music.position) / math.max(1.0, f64(track.duration_ms)), 0.0, 1.0)
 	bg := ui2.BoxStyle{ transparent: true }
-	return ui2.view('music_player', frame, box(c_panel, 0), [
+	repeat_name, repeat_icon, repeat_text := match a.music.repeat {
+		.off { tr('Repeat off'), 'repeat', '↻' }
+		.all { tr('Repeat all'), 'repeat', '↻' }
+		.one { tr('Repeat track'), 'repeat_one', '↻1' }
+	}
+	mut buttons := [
+		icon_button('music_repeat', repeat_name, repeat_icon, repeat_text, ui2.rect(0, 0, 36, 44), bg,
+			if a.music.repeat == .off { c_dim } else { c_accent }, 18, true),
+		icon_button('music_previous', tr('Previous track'), 'previous', '|◀', ui2.rect(0, 0, 36, 44), bg,
+			c_dim, 16, true),
+	]
+	// Wide screens have room for the 15-second jumps as well.
+	wide := w >= 440
+	if wide {
+		buttons << icon_button('music_rewind', tr('Back 15 seconds'), '', '−15', ui2.rect(0, 0, 38, 44), bg,
+			c_dim, 12, true)
+	}
+	buttons << icon_button('music_toggle', if a.music.playing { tr('Pause') } else { tr('Play') },
+		if a.music.playing { 'pause' } else { 'play' }, if a.music.playing { 'Ⅱ' } else { '▶' },
+		ui2.rect(0, 0, 40, 44), bg, c_accent, 20, true)
+	if wide {
+		buttons << icon_button('music_forward', tr('Forward 15 seconds'), '', '+15', ui2.rect(0, 0, 38, 44), bg,
+			c_dim, 12, true)
+	}
+	buttons << icon_button('music_next', tr('Next track'), 'next', '▶|', ui2.rect(0, 0, 36, 44), bg, c_dim,
+		16, true)
+	buttons << icon_button('music_stop', tr('Close player'), 'close', '×', ui2.rect(0, 0, 36, 44), bg, c_dim,
+		16, true)
+	mut controls_w := 4.0
+	for button in buttons {
+		controls_w += button.frame.width
+	}
+	mut x := w - controls_w
+	text_w := math.max(0.0, x - 64)
+	mut children := [
 		ui2.view('', ui2.rect(0, 0, w, 2), box(c_line, 0), []),
 		ui2.view('', ui2.rect(0, 0, w * progress, 2), box(c_accent, 0), []),
 		music_art('playing_cover', music_path(a.user_id, track.id) + '.jpg', ui2.rect(10, 9, 42, 42)),
-		label(track.title, ui2.rect(60, 7, w - 224, 24), style(c_text, 14, true)),
-		label('${music_time(a.music.position)} / ${music_time(track.duration_ms)}', ui2.rect(60, 32, w - 224, 19),
+		label(track.title, ui2.rect(60, 7, text_w, 24), style(c_text, 14, true)),
+		label('${music_time(a.music.position)} / ${music_time(track.duration_ms)}', ui2.rect(60, 32, text_w, 19),
 			style(c_dim, 11, false)),
-		icon_button('music_rewind', tr('Back 15 seconds'), '', '−15', ui2.rect(w - 162, 8, 40, 44), bg, c_dim, 12, true),
-		icon_button('music_toggle', if a.music.playing { tr('Pause') } else { tr('Play') }, '',
-			if a.music.playing { 'Ⅱ' } else { '▶' }, ui2.rect(w - 122, 8, 40, 44), bg, c_accent, 17, true),
-		icon_button('music_forward', tr('Forward 15 seconds'), '', '+15', ui2.rect(w - 82, 8, 40, 44), bg, c_dim, 12, true),
-		icon_button('music_stop', tr('Close player'), 'close', '×', ui2.rect(w - 42, 8, 40, 44), bg, c_dim, 16, true),
-	])
+	]
+	for button in buttons {
+		children << ui2.Element{
+			...button
+			frame: ui2.rect(x, 8, button.frame.width, button.frame.height)
+		}
+		x += button.frame.width
+	}
+	return ui2.view('music_player', frame, box(c_panel, 0), children)
 }
 
 fn music_message_button(mut a App, m MsgItem, frame ui2.Rect) ui2.Element {

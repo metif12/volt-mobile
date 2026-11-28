@@ -73,10 +73,12 @@ public class VActivity extends Activity {
 
 	static final String CHANNEL_MESSAGES = "messages";
 	static final String CHANNEL_CONNECTION = "connection";
+	static final String CHANNEL_MUSIC = "music";
 	static final String EXTRA_CHAT_ID = "im.volt.android.chat_id";
 	static final String EXTRA_SERVER_ID = "im.volt.android.server_id";
 	static final String NOTIFICATION_TAG = "chat";
 	static final int CONNECTION_NOTIFICATION_ID = 1;
+	static final int MUSIC_NOTIFICATION_ID = 3;
 	// Lines a chat's notification shows, newest last.
 	static final int NOTIFICATION_LINES = 6;
 
@@ -350,6 +352,10 @@ public class VActivity extends Activity {
 		connection.setDescription(strings.getString(R.string.connection_channel_description));
 		connection.setShowBadge(false);
 		nm.createNotificationChannel(connection);
+		NotificationChannel music = new NotificationChannel(CHANNEL_MUSIC, strings.getText(R.string.music_channel),
+			NotificationManager.IMPORTANCE_LOW);
+		music.setShowBadge(false);
+		nm.createNotificationChannel(music);
 	}
 
 	static Notification.Builder builder(Context ctx, String channel) {

@@ -26,4 +26,10 @@
 	<string name="video_crop_done">Done</string>
 	<string name="video_crop_reset">Reset crop</string>
 	<string name="video_crop_hint">Drag the edges or corners to crop.</string>
+	<string name="music_channel">Music</string>
+	<string name="music_previous">Previous track</string>
+	<string name="music_play">Play</string>
+	<string name="music_pause">Pause</string>
+	<string name="music_next">Next track</string>
+	<string name="music_close">Close player</string>
 </resources>

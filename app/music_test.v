@@ -34,3 +34,7 @@ fn test_music_manifest_needs_ephemeral_audio() {
 	assert !FileInfo{ ...chunked, size: chunked.size + 1 }.is_music_message()
 	assert music_file_key(2, 3, false) != music_file_key(2, 3, true)
 }
+
+fn test_music_queue_text_keeps_one_line_per_track() {
+	assert music_queue_text('A\tB\nC\rD') == 'A B C D'
+}

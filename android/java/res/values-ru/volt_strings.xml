@@ -34,4 +34,10 @@
 	<string name="video_crop_done">Готово</string>
 	<string name="video_crop_reset">Сбросить кадрирование</string>
 	<string name="video_crop_hint">Перетащите края или углы рамки.</string>
+	<string name="music_channel">Музыка</string>
+	<string name="music_previous">Предыдущий трек</string>
+	<string name="music_play">Воспроизвести</string>
+	<string name="music_pause">Пауза</string>
+	<string name="music_next">Следующий трек</string>
+	<string name="music_close">Закрыть плеер</string>
 </resources>

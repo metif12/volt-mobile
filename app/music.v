@@ -55,8 +55,19 @@ mut:
 	file_id int
 }
 
+// The order the player continues in after a track ends, as in Telegram:
+// through the library once, around the library, or the same track again.
+enum MusicRepeat {
+	off
+	all
+	one
+}
+
 struct MusicState {
 mut:
+	queue          []MusicTrack
+	repeat         MusicRepeat
+	repeat_loaded  bool
 	tracks         []MusicTrack
 	origin         Screen
 	picking        string
@@ -532,8 +543,56 @@ fn stop_music(mut a App) {
 		a.music.timer = 0
 	}
 	a.music.track = MusicTrack{}
+	a.music.queue = []
 	a.music.playing = false
 	a.music.position = 0
+}
+
+fn music_repeat_path(user_id int) string {
+	return os.join_path(music_dir(user_id), 'repeat')
+}
+
+fn load_music_repeat(mut a App) {
+	if a.music.repeat_loaded {
+		return
+	}
+	a.music.repeat_loaded = true
+	a.music.repeat = match (os.read_file(music_repeat_path(a.user_id)) or { '' }).trim_space() {
+		'all' { .all }
+		'one' { .one }
+		else { .off }
+	}
+}
+
+fn cycle_music_repeat(mut a App) {
+	load_music_repeat(mut a)
+	a.music.repeat = match a.music.repeat {
+		.off { .all }
+		.all { .one }
+		.one { .off }
+	}
+	os.write_file(music_repeat_path(a.user_id), a.music.repeat.str()) or {}
+	music_native('mode', '', int(a.music.repeat))
+}
+
+// Hands the library to the native player so it can move on to the next
+// track by itself, also while Volt is in the background.
+fn queue_music(mut a App, track MusicTrack) {
+	load_music_repeat(mut a)
+	if !a.music.tracks.any(it.id == track.id) {
+		load_music_library(mut a)
+	}
+	a.music.queue = if a.music.tracks.any(it.id == track.id) {
+		a.music.tracks.clone()
+	} else {
+		[track]
+	}
+	lines := a.music.queue.map('${music_path(a.user_id, it.id)}\t${music_queue_text(it.title)}\t${music_queue_text(it.artist)}')
+	music_native('queue', lines.join('\n'), int(a.music.repeat))
+}
+
+fn music_queue_text(text string) string {
+	return text.replace_each(['\t', ' ', '\n', ' ', '\r', ' '])
 }
 
 fn play_music(mut a App, track MusicTrack) {
@@ -543,6 +602,7 @@ fn play_music(mut a App, track MusicTrack) {
 	}
 	stop_music(mut a)
 	stop_voice_playback(mut a)
+	queue_music(mut a, track)
 	if music_native('play', music_path(a.user_id, track.id), 0) != 1 {
 		if a.screen == .music {
 			a.music.status = 'Could not play track'
@@ -557,19 +617,22 @@ fn play_music(mut a App, track MusicTrack) {
 	tick_music(mut a)
 }
 
+fn skip_music(mut a App, delta int) {
+	if a.music.track.id == '' {
+		return
+	}
+	stop_voice_playback(mut a)
+	music_native(if delta < 0 { 'previous' } else { 'next' }, '', 0)
+	sync_music(mut a)
+}
+
 fn toggle_music(mut a App) {
 	if a.music.track.id == '' {
 		return
 	}
 	if a.music.playing {
 		music_native('pause', '', 0)
-		a.music.playing = false
-		a.music.position = music_native('position', '', 0)
-		stop_music_presence(mut a)
-		if a.music.timer != 0 {
-			volt_cancel_timer(a.music.timer)
-			a.music.timer = 0
-		}
+		sync_music(mut a)
 	} else {
 		stop_voice_playback(mut a)
 		if music_native('state', '', 0) == 0 {
@@ -578,33 +641,70 @@ fn toggle_music(mut a App) {
 			play_music(mut a, track)
 			return
 		}
-		a.music.playing = music_native('resume', '', 0) == 1
-		if a.music.playing {
-			start_music_presence(mut a)
-			tick_music(mut a)
-		}
+		music_native('resume', '', 0)
+		sync_music(mut a)
 	}
 }
 
-fn tick_music(mut a App) {
+// Follows the native player, which also changes track and pauses on its own
+// from the notification, lock screen, headset and at the end of a track.
+// Returns whether anything visible changed.
+fn sync_music(mut a App) bool {
 	state := music_native('state', '', 0)
 	if state == 0 {
 		stop_music(mut a)
-		return
+		return true
 	}
-	if state == 1 && a.music.playing {
-		a.music.playing = false
-		stop_music_presence(mut a)
+	mut changed := false
+	index := music_native('index', '', 0)
+	if index >= 0 && index < a.music.queue.len && a.music.queue[index].id != a.music.track.id {
+		a.music.track = a.music.queue[index]
+		changed = true
+		if a.music.playing {
+			start_music_presence(mut a)
+		}
 	}
-	a.music.position = music_native('position', '', 0)
-	if !a.music.playing {
+	playing := state == 2
+	if playing != a.music.playing {
+		a.music.playing = playing
+		changed = true
+		if playing {
+			start_music_presence(mut a)
+		} else {
+			stop_music_presence(mut a)
+		}
+	}
+	position := music_native('position', '', 0)
+	if position != a.music.position {
+		a.music.position = position
+		changed = changed || playing
+	}
+	return changed
+}
+
+fn tick_music(mut a App) {
+	if a.music.timer != 0 {
+		volt_cancel_timer(a.music.timer)
+		a.music.timer = 0
+	}
+	sync_music(mut a)
+	tick_music_later(mut a)
+}
+
+fn tick_music_later(mut a App) {
+	if a.music.track.id == '' || a.music.timer != 0 {
 		return
 	}
 	a.music.timer = volt_after(1, fn () {
 		mut a := app()
 		a.music.timer = 0
-		tick_music(mut a)
-		volt_refresh()
+		if a.music.track.id == '' {
+			return
+		}
+		if sync_music(mut a) {
+			volt_refresh()
+		}
+		tick_music_later(mut a)
 	})
 }
 

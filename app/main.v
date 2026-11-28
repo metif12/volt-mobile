@@ -523,6 +523,15 @@ fn on_event(id string) {
 		'music_stop' {
 			stop_music(mut a)
 		}
+		'music_repeat' {
+			cycle_music_repeat(mut a)
+		}
+		'music_next' {
+			skip_music(mut a, 1)
+		}
+		'music_previous' {
+			skip_music(mut a, -1)
+		}
 		'music_rewind' {
 			seek_music(mut a, -15000)
 		}
