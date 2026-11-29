@@ -274,6 +274,8 @@ struct PhotoPick {
 	chat_id     int
 	session_gen int
 	wallpaper   bool
+	// The sticker pack an image is picked for.
+	sticker_pack int
 }
 
 struct PendingImage {
@@ -283,7 +285,7 @@ struct PendingImage {
 }
 
 fn pick_photo(mut a App) {
-	if a.screen != .chat || a.chat.id == 0 || a.photo_pick.request != 0 || a.pending_image.bytes.len > 0 {
+	if a.stickers.open || a.screen != .chat || a.chat.id == 0 || a.photo_pick.request != 0 || a.pending_image.bytes.len > 0 {
 		return
 	}
 	volt_dismiss_keyboard()
@@ -319,6 +321,10 @@ fn finish_photo_pick(mut a App, photo PhotoResult) {
 	}
 	if pick.wallpaper {
 		finish_wallpaper_pick(mut a, photo)
+		return
+	}
+	if pick.sticker_pack > 0 {
+		finish_sticker_pick(mut a, pick.sticker_pack, photo)
 		return
 	}
 	if a.screen != .chat || pick.chat_id != a.chat.id {

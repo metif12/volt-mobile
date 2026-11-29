@@ -16,7 +16,9 @@ struct MessageSpan {
 	end   int
 	url   string
 	emote string
-	size  f64
+	// A pack sticker's id; emote then holds its shortcode.
+	sticker int
+	size    f64
 }
 
 struct MessageLineSpan {
@@ -86,12 +88,19 @@ fn trim_message_link(url string) string {
 }
 
 fn wrap_message_text(text string, text_style ui2.TextStyle, width f64, allow_links bool, emotes map[string]bool) []MessageLine {
-	if (allow_links && text.contains('://')) || (emotes.len > 0 && text.contains(':')) {
+	if (allow_links && text.contains('://')) || (emotes.len > 0 && text.contains(':'))
+		|| text.contains('<s:') {
 		runes, spans := message_spans(text.runes(), allow_links, emotes, width)
 		if spans.len > 0 {
 			return wrap_message_spans(runes, spans, text_style, width)
 		}
+		// Stickers from deleted packs became their shortcodes.
+		return wrap_plain_message_text(runes.string(), text_style, width)
 	}
+	return wrap_plain_message_text(text, text_style, width)
+}
+
+fn wrap_plain_message_text(text string, text_style ui2.TextStyle, width f64) []MessageLine {
 	return volt_wrap_text_to_width(text, text_style, width).map(MessageLine{
 		text:  it
 		width: volt_measure_text_width(it, text_style)
@@ -165,7 +174,11 @@ fn message_line_elements(line MessageLine, key string, frame ui2.Rect, text_styl
 				math.ceil(span.x - x) + 1, frame.height), text_style)
 		}
 		span_x := frame.x + span.x
-		if span.emote != '' {
+		if span.sticker > 0 {
+			elements << message_sticker_element('message_sticker:${key}:${i}', span.sticker,
+				span.emote, ui2.rect(span_x,
+					frame.y + (frame.height - span.size) / 2, span.size, span.size))
+		} else if span.emote != '' {
 			elements << ui2.Element{
 				...ui2.image('', 'asset:emotes/${span.emote}.webp', ui2.rect(span_x,
 					frame.y + (frame.height - span.size) / 2, span.size, span.size))

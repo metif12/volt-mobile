@@ -135,7 +135,7 @@ fn reply_preview(chat ChatItem, source MsgItem) (string, string) {
 	if source.text.starts_with('volt:forward:v1:') {
 		return author, tr('Forwarded message')
 	}
-	return author, display_message_text(source, app().active_language).fields().join(' ')
+	return author, sticker_shortcodes(display_message_text(source, app().active_language)).fields().join(' ')
 }
 
 @[params]

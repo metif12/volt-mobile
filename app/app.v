@@ -269,6 +269,7 @@ mut:
 	transcript_layout TranscriptLayout
 	emotes            map[string]bool
 	sticker_picker    bool
+	stickers          StickerPacks
 	image_viewer      ImageViewer
 	media             ChatMedia
 	// The Android draft's layout and Send tap are processed on the UI thread.
@@ -560,6 +561,7 @@ fn enter_home(mut a App) {
 	update_message_alignment(mut a, none)
 	update_chat_appearance(mut a, none)
 	load_wallpaper(mut a)
+	load_sticker_packs(mut a)
 	start_socket(mut a)
 }
 
@@ -654,6 +656,7 @@ fn logout(mut a App, reason string) {
 	a.reaction_target = 0
 	a.message_actions_target = 0
 	a.sticker_picker = false
+	reset_sticker_packs(mut a)
 	a.pending_reactions.clear()
 	a.transcript_layout = TranscriptLayout{}
 	a.sending = 0
@@ -937,7 +940,7 @@ fn send_current(mut a App) {
 	}
 	stop_composer_typing(mut a)
 	volt_set_text('composer', '')
-	send_text(mut a, text)
+	send_text(mut a, expand_sticker_shortcodes(text, a.stickers.installed, a.emotes))
 }
 
 fn send_text(mut a App, text string) {

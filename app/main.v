@@ -23,7 +23,7 @@ fn build() ui2.Element {
 	}
 	drain_inbox(mut a)
 	voice_media_events(mut a)
-	if platform_take_paste() && a.screen == .chat && a.image_viewer.path == ''
+	if platform_take_paste() && a.screen == .chat && a.image_viewer.path == '' && !a.stickers.open
 		&& a.music.profile.user_id == 0 && !a.media.open && !a.history_search.open && !a.rename_contact.open && !a.thread_browser.open
 		&& thread_can_send(a) && a.voice_draft.id == 0 && a.message_edit.message.id == 0
 		&& a.message_delete.message.id == 0 && a.message_actions_target == 0
@@ -54,7 +54,7 @@ fn build() ui2.Element {
 		clear_chat_typing(mut a)
 	}
 	platform_set_back_enabled(mut a, a.call.phase != .idle || a.call_notice != ''
-		|| a.screen in [.chat, .settings, .unlock, .music] || a.music.profile.user_id > 0
+		|| a.screen in [.chat, .settings, .unlock, .music] || a.music.profile.user_id > 0 || a.stickers.open
 		|| (a.screen == .home && (a.server.id > 0 || a.incoming_share.payload != '')))
 	// The keyboard coming up shrinks the transcript from below; keep the
 	// newest messages in view.
@@ -81,10 +81,14 @@ fn build() ui2.Element {
 	if has_player {
 		children << music_player_view(a, ui2.rect(0, b.height - a.bottom_inset, b.width, music_player_h))
 	}
+	if a.stickers.open {
+		children << sticker_packs_view(a, b, top)
+	}
 	if a.music.profile.user_id > 0 {
 		children << music_profile_view(mut a, full)
 	}
 	pump_avatars(mut a)
+	pump_sticker_images(mut a)
 	sync_voice_video(mut a, b, top)
 	if a.image_viewer.path != '' {
 		children << image_viewer(a.image_viewer, b, top)
@@ -154,6 +158,9 @@ fn go_back(mut a App) {
 	}
 	if a.call_notice != '' {
 		a.call_notice = ''
+		return
+	}
+	if sticker_back(mut a) {
 		return
 	}
 	if a.image_viewer.path != '' {
@@ -251,7 +258,7 @@ fn go_back(mut a App) {
 fn on_key_event(event ui2.KeyEvent) {
 	$if !ios && !android {
 		mut a := app()
-		if a.music.profile.user_id > 0 || a.media.open || a.history_search.open || a.rename_contact.open || a.thread_browser.open || a.reaction_target > 0
+		if a.music.profile.user_id > 0 || a.stickers.open || a.media.open || a.history_search.open || a.rename_contact.open || a.thread_browser.open || a.reaction_target > 0
 			|| a.pending_image.bytes.len > 0 || a.voice_draft.id != 0 || a.message_edit.message.id > 0
 			|| a.message_delete.message.id > 0 || a.message_actions_target > 0 {
 			if event.code == .escape {
@@ -286,6 +293,11 @@ fn on_event(id string) {
 			close_music_profile(mut a)
 			volt_refresh()
 		}
+		return
+	}
+	if a.stickers.open {
+		sticker_pack_action(mut a, id)
+		volt_refresh()
 		return
 	}
 	if a.voice_transcript.id != 0 {
@@ -506,6 +518,7 @@ fn on_event(id string) {
 				update_message_alignment(mut a, none)
 				update_chat_appearance(mut a, none)
 				load_wallpaper(mut a)
+				load_sticker_packs(mut a)
 			}
 		}
 		'retry' {
@@ -559,6 +572,9 @@ fn on_event(id string) {
 		}
 		'toggle_stickers' {
 			toggle_sticker_picker(mut a)
+		}
+		'open_sticker_packs' {
+			open_sticker_packs(mut a)
 		}
 		'composer_changed' {
 			composer_typing_changed(mut a)
@@ -663,6 +679,13 @@ fn on_event(id string) {
 				}
 			} else if id.starts_with('sticker:') {
 				send_sticker(mut a, id.all_after(':'))
+			} else if id.starts_with('custom_sticker:') {
+				send_custom_sticker(mut a, id.all_after(':').int())
+			} else if id.starts_with('sticker_pack_of:') {
+				if a.screen == .chat {
+					open_sticker_packs(mut a)
+					show_sticker_pack(mut a, 0, id.all_after(':').int())
+				}
 			} else if id.starts_with('resend:') {
 				resend(mut a, id.all_after(':'))
 			} else if id.starts_with('long:message_actions:') || id.starts_with('message_actions:') {

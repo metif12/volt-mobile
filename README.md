@@ -21,6 +21,14 @@ ui2 must be linked into `~/.vmodules/ui2`.
 - Direct messages and server channels, unread counts, online state.
 - Search chat history from the chat header and tap a result to open the
   original message. Volt decrypts encrypted history on the device.
+- Custom sticker packs, shared with the web client. Messages show pack
+  stickers (`<s:name:id>`), with images cached in `stickers/` in the data
+  directory. The composer's sticker picker lists installed packs above the
+  built-in emotes, and typed `:shortcodes:` of installed stickers are sent as
+  stickers. **Sticker packs** (in Settings and the picker) creates packs, adds
+  stickers from photos (PNG, at most 512 px and 512 KB), deletes stickers and
+  packs, and adds a shared pack by its link or number. Tapping a sticker in a
+  message opens its pack, where it can be added.
 - Settings → Appearance shares the chat wallpaper, color, and bubble
   transparency with the web UI.
 - **Web workspace** on the conversation list opens the full Volt web UI using

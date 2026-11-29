@@ -1115,7 +1115,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	field_x := composer_pad + (if photo { action_w } else { 0.0 }) +
 		(if paste { action_w } else { 0.0 }) + (if music { action_w } else { 0.0 })
 	mic := a.chat.bot_id == 0 && voice_media_available()
-	stickers := a.emotes.len > 0
+	stickers := sticker_picker_available(a)
 	field_w := bar_w - field_x - action_w - composer_pad - (if mic { action_w } else { 0.0 }) - if stickers {
 		action_w
 	} else {
@@ -1368,6 +1368,9 @@ fn settings_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	appearance := appearance_setting(a, ui2.rect(pad, y, row_width, 0))
 	content << appearance
 	y += appearance.frame.height + 8
+	content << ui2.button('open_sticker_packs', tr('Sticker packs') + '  ›', ui2.rect(pad, y, row_width,
+		48), bordered_box(c_panel, 10, c_line), centered(c_text, 15, false))
+	y += 56
 	rows := [
 		[tr('Server'), base_url.all_after('://')],
 		[tr('Version'), platform_app_version()],

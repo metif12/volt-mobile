@@ -191,7 +191,9 @@ static NSData *volt_ios_prepare_photo(NSURL *file, NSUInteger limit, int *width,
 	NSData *data = nil;
 	BOOL wallpaper = limit > 0;
 	if (!wallpaper) limit = VOLT_IOS_MAX_IMAGE;
-	NSArray *sizes = wallpaper ? @[@1024, @768, @512, @320] : @[@2048, @1536, @1024, @768];
+	// Stickers (a 512 KB limit) only show small, so they stay at most 512 px.
+	NSArray *sizes = !wallpaper ? @[@2048, @1536, @1024, @768]
+		: limit <= 512 * 1024 ? @[@512, @384, @256] : @[@1024, @768, @512, @320];
 	for (NSNumber *side in sizes) {
 		NSDictionary *options = @{
 			(NSString *)kCGImageSourceCreateThumbnailFromImageAlways: @YES,

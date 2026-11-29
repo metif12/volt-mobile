@@ -52,6 +52,8 @@ public class VActivity extends Activity {
 
 	// The upload limit and the largest side of a photo prepared for chat.
 	static final int MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+	// sticker_upload_limit in mobile/app/sticker_packs.v.
+	static final int STICKER_PNG_LIMIT = 512 * 1024;
 	static final int MAX_PHOTO_SIDE = 2048;
 	static final int PICK_PHOTO = 2;
 	static final int PHOTO_OK = 0;
@@ -823,7 +825,9 @@ public class VActivity extends Activity {
 	private void prepareWallpaper(int request, Bitmap photo, int limit) {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		int longest = Math.max(photo.getWidth(), photo.getHeight());
-		for (int maxSide : new int[] {1024, 768, 512, 320}) {
+		// Stickers (a 512 KB limit) only show small, so they stay at most 512 px.
+		int[] sides = limit <= STICKER_PNG_LIMIT ? new int[] {512, 384, 256} : new int[] {1024, 768, 512, 320};
+		for (int maxSide : sides) {
 			double scale = Math.min(1.0, (double)maxSide / longest);
 			int width = Math.max(1, (int)Math.round(photo.getWidth() * scale));
 			int height = Math.max(1, (int)Math.round(photo.getHeight() * scale));

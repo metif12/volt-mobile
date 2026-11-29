@@ -131,7 +131,7 @@ fn is_mention_char(c u8) bool {
 
 // notification_text keeps a notification to a few lines on one paragraph.
 fn notification_text(text string) string {
-	flat := text.replace('\r', '').replace('\n', ' ').trim_space()
+	flat := sticker_shortcodes(text).replace('\r', '').replace('\n', ' ').trim_space()
 	runes := flat.runes()
 	if runes.len <= notification_text_max {
 		return flat

@@ -57,7 +57,8 @@ fn save_message_edit(mut a App) {
 	if message.id == 0 || a.message_edit.saving || !thread_can_send(a) {
 		return
 	}
-	text := volt_text('message_edit_text').trim_space()
+	text := expand_sticker_shortcodes(volt_text('message_edit_text').trim_space(), a.stickers.installed,
+		a.emotes)
 	if !editable_message_text(text) {
 		a.message_edit.error = 'Enter a text message.'
 		return

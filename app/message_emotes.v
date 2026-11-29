@@ -23,10 +23,33 @@ fn message_spans(text []rune, allow_links bool, emotes map[string]bool, width f6
 			next_link++
 			continue
 		}
-		if emotes.len > 0 && i >= code_end {
+		if i >= code_end {
 			if text[i] == `\`` {
 				code_end = message_code_end(text, i)
-			} else if text[i] == `:` {
+			} else if text[i] == `<` {
+				if token := message_sticker_token(text, i) {
+					if sticker_image_missing(token.id) {
+						// The pack was deleted: show the shortcode, as the web does.
+						runes << ':${token.name}:'.runes()
+					} else {
+						limit := if i == 0 && token.end == text.len {
+							standalone_emote_size
+						} else {
+							inline_emote_size
+						}
+						spans << MessageSpan{
+							start:   runes.len
+							end:     runes.len + 1
+							emote:   token.name
+							sticker: token.id
+							size:    math.min(width, limit)
+						}
+						runes << `\uFFFC`
+					}
+					i = token.end
+					continue
+				}
+			} else if emotes.len > 0 && text[i] == `:` {
 				end := message_emote_end(text, i)
 				if end > 0 {
 					name := text[i + 1..end].string()
