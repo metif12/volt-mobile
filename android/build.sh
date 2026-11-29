@@ -154,6 +154,8 @@ sed '/^#/d' "$app_dir/isrg_roots.pem" > "$java_overrides/res/raw/volt_isrg_root.
 	-o "$staged_apk" \
 	"$app_dir"
 
+# Release links hide every symbol libvolt.map does not export.
+"$script_dir/check-jni.sh" "$staged_apk" "$java_overrides"
 if [[ "$mode" == release* ]]; then
 	check_release_apk_size "$staged_apk" "$variant"
 fi
