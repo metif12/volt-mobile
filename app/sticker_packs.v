@@ -18,6 +18,7 @@ const sticker_pack_name_max = 64
 const sticker_pack_sticker_limit = 120
 const sticker_link_field = 'sticker_pack_link'
 const sticker_name_field = 'sticker_pack_name'
+const sticker_telegram_field = 'sticker_telegram_link'
 const sticker_shortcode_field = 'sticker_shortcode'
 const sticker_manager_cell = 76.0
 const sticker_manager_size = 60.0
@@ -69,16 +70,17 @@ mut:
 	loaded    bool
 	loading   bool
 	// The manager overlay and a pack opened from a link or a message.
-	open    bool
-	shared  ApiStickerPack
-	busy    bool
-	error   string
-	notice  string
-	upload  StickerUpload
-	confirm StickerConfirm
-	images  map[int]StickerImage
-	queue   []int
-	workers int
+	open      bool
+	shared    ApiStickerPack
+	importing bool
+	busy      bool
+	error     string
+	notice    string
+	upload    StickerUpload
+	confirm   StickerConfirm
+	images    map[int]StickerImage
+	queue     []int
+	workers   int
 }
 
 struct StickerPackNameRequest {
@@ -114,6 +116,13 @@ fn (api Api) find_sticker_pack(pack_id int, sticker_id int) !ApiStickerPack {
 
 fn (api Api) create_sticker_pack(name string) !ApiStickerPack {
 	return api.post[ApiStickerPack]('/sticker_packs', json2.encode(StickerPackNameRequest{ name: name }))
+}
+
+// The server copies a Telegram sticker set into a new pack.
+fn (api Api) import_telegram_sticker_set(link string) !ApiStickerPack {
+	return api.post[ApiStickerPack]('/sticker_packs/import_telegram', json2.encode({
+		'link': link
+	}))
 }
 
 fn (api Api) install_sticker_pack(pack_id int) !ApiStickerPack {
@@ -570,7 +579,15 @@ fn show_sticker_pack(mut a App, pack_id int, sticker_id int) {
 }
 
 fn find_sticker_pack_link(mut a App) {
-	pack_id, sticker_id := parse_sticker_pack_link(volt_text(sticker_link_field))
+	link := volt_text(sticker_link_field)
+	// A Telegram set is imported rather than added.
+	if link.contains('addstickers') {
+		volt_set_text(sticker_telegram_field, link.trim_space())
+		volt_set_text(sticker_link_field, '')
+		import_telegram_sticker_set(mut a)
+		return
+	}
+	pack_id, sticker_id := parse_sticker_pack_link(link)
 	if pack_id <= 0 && sticker_id <= 0 {
 		a.stickers.error = 'Paste a sticker pack link or number.'
 		return
@@ -608,6 +625,44 @@ fn create_sticker_pack(mut a App) {
 			volt_set_text(sticker_name_field, '')
 			replace_installed_pack(mut a, pack)
 			a.stickers.notice = tr('Pack created. Add stickers to it below.')
+		})
+	}()
+}
+
+fn import_telegram_sticker_set(mut a App) {
+	if a.stickers.busy {
+		return
+	}
+	link := volt_text(sticker_telegram_field).trim_space()
+	if !link.contains('addstickers') && !(link != ''
+		&& link.bytes().all(it.is_alnum() || it == `_`)) {
+		a.stickers.error = 'Paste a Telegram sticker link such as https://t.me/addstickers/name.'
+		return
+	}
+	volt_dismiss_keyboard()
+	a.stickers.busy = true
+	a.stickers.importing = true
+	a.stickers.error = ''
+	a.stickers.notice = tr('Importing stickers from Telegram…')
+	api := a.api
+	gen := a.session_gen
+	spawn fn [api, gen, link] () {
+		pack := api.import_telegram_sticker_set(link) or {
+			msg := err.msg()
+			post(gen, fn [msg] (mut a App) {
+				a.stickers.busy = false
+				a.stickers.importing = false
+				a.stickers.notice = ''
+				a.stickers.error = msg
+			})
+			return
+		}
+		post(gen, fn [pack] (mut a App) {
+			a.stickers.busy = false
+			a.stickers.importing = false
+			volt_set_text(sticker_telegram_field, '')
+			replace_installed_pack(mut a, pack)
+			a.stickers.notice = tr('Imported {count} stickers').replace('{count}', pack.stickers.len.str())
 		})
 	}()
 }
@@ -862,6 +917,9 @@ fn sticker_pack_action(mut a App, id string) {
 		'sticker_pack_create' {
 			create_sticker_pack(mut a)
 		}
+		'sticker_pack_import' {
+			import_telegram_sticker_set(mut a)
+		}
 		'sticker_upload_save' {
 			save_sticker_upload(mut a)
 		}
@@ -1004,7 +1062,7 @@ fn sticker_packs_view(a &App, b ui2.Rect, top f64) ui2.Element {
 		ui2.text_field_with_submit(sticker_link_field, 'sticker_pack_find', tr('Pack link or number'),
 			'', ui2.rect(12, 44, field_w - button_w - 8, 44), field_box(), style(c_text, 15,
 				false), ui2.keyboard_default),
-		primary_button('sticker_pack_find', if a.stickers.busy && a.stickers.shared.id == 0 {
+		primary_button('sticker_pack_find', if a.stickers.busy && !a.stickers.importing && a.stickers.shared.id == 0 {
 			tr('Loading…')
 		} else {
 			tr('Find')
@@ -1025,7 +1083,22 @@ fn sticker_packs_view(a &App, b ui2.Rect, top f64) ui2.Element {
 		primary_button('sticker_pack_create', tr('Create'), ui2.rect(field_w - button_w + 12,
 			44, button_w, 44), !a.stickers.busy),
 	])
-	y += 120
+	y += 112
+	content << ui2.view('sticker_import_card', ui2.rect(pad, y, row_w, 140), bordered_box(c_panel,
+		12, c_line), [
+		label(tr('Import from Telegram'), ui2.rect(12, 10, field_w, 22), style(c_text, 15, true)),
+		label(tr('Animated and video stickers become still images.'), ui2.rect(12, 32, field_w,
+			34), ui2.TextStyle{ color: c_dim, size: 12, lines: 2 }),
+		ui2.text_field_with_submit(sticker_telegram_field, 'sticker_pack_import', 't.me/addstickers/…',
+			'', ui2.rect(12, 80, field_w - button_w - 8, 44), field_box(), style(c_text, 15,
+				false), ui2.keyboard_default),
+		primary_button('sticker_pack_import', if a.stickers.importing {
+			tr('Importing…')
+		} else {
+			tr('Import')
+		}, ui2.rect(field_w - button_w + 12, 80, button_w, 44), !a.stickers.busy),
+	])
+	y += 156
 	content << label(tr('MY STICKER PACKS'), ui2.rect(pad, y, row_w, 18), style(c_dim, 11, true))
 	y += 24
 	if a.stickers.installed.len == 0 {

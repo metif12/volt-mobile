@@ -145,3 +145,27 @@ fn collect_ids(e ui2.Element, mut ids []string) {
 		collect_ids(child, mut ids)
 	}
 }
+
+fn test_sticker_manager_offers_a_telegram_import() {
+	a := App{
+		stickers: StickerPacks{
+			open:      true
+			loaded:    true
+			importing: true
+			busy:      true
+		}
+	}
+	view := sticker_packs_view(a, ui2.rect(0, 0, 400, 800), 0)
+	mut ids := []string{}
+	collect_ids(view, mut ids)
+	assert 'sticker_telegram_link' in ids
+	assert 'sticker_pack_import' in ids
+	mut a2 := App{
+		stickers: StickerPacks{
+			open: true
+		}
+	}
+	import_telegram_sticker_set(mut a2)
+	assert !a2.stickers.busy
+	assert a2.stickers.error.contains('addstickers')
+}

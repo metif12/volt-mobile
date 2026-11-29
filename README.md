@@ -27,7 +27,8 @@ ui2 must be linked into `~/.vmodules/ui2`.
   built-in emotes, and typed `:shortcodes:` of installed stickers are sent as
   stickers. **Sticker packs** (in Settings and the picker) creates packs, adds
   stickers from photos (PNG, at most 512 px and 512 KB), deletes stickers and
-  packs, and adds a shared pack by its link or number. Tapping a sticker in a
+  packs, adds a shared pack by its link or number, and imports a Telegram
+  sticker set from its t.me/addstickers link. Tapping a sticker in a
   message opens its pack, where it can be added.
 - Settings → Appearance shares the chat wallpaper, color, and bubble
   transparency with the web UI.
