@@ -23,6 +23,11 @@ typedef void (*VoltCallEvent)(int, const char *, const char *);
 static VoltCallWebView *volt_call_webview;
 static void volt_ios_close_voice(void);
 
+static bool volt_ios_voice_supported(void) {
+	// Catalyst's WKWebView doesn't expose the WebRTC APIs available on iOS.
+	return !TARGET_OS_MACCATALYST;
+}
+
 @implementation VoltCallWebView
 
 - (void)emit:(NSString *)kind value:(NSString *)value {

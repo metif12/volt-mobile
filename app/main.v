@@ -628,11 +628,9 @@ fn on_event(id string) {
 			}
 		}
 		'call_start' {
-			$if android || ios {
-				if a.chat.can_call && a.chat.thread_id == 0 {
-					a.call = VoiceCall{ phase: .choosing }
-					volt_dismiss_keyboard()
-				}
+			if platform_voice_supported() && a.chat.can_call && a.chat.thread_id == 0 {
+				a.call = VoiceCall{ phase: .choosing }
+				volt_dismiss_keyboard()
 			}
 		}
 		'notification_settings' {

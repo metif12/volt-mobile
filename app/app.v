@@ -1173,7 +1173,7 @@ fn start_socket(mut a App) {
 		})
 	}
 	on_frame := fn [gen, c] (frame string) {
-		$if android || ios {
+		if platform_voice_supported() {
 			if signal := parse_voice_signal(frame) {
 				post(gen, fn [signal] (mut a App) {
 					receive_voice_signal(mut a, signal)

@@ -1076,7 +1076,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	} else {
 		tr('Text channel')
 	}
-	can_call := $if android || ios { a.chat.can_call && !in_thread } $else { false }
+	can_call := platform_voice_supported() && a.chat.can_call && !in_thread
 	panel_bg := chat_panel_color(a.appearance.saved.color)
 	out << ui2.Element{
 		...page_header(b.width, top, title, subtitle, true, !in_thread, can_call,

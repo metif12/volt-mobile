@@ -380,8 +380,19 @@ $if ios {
 fn C.volt_android_start_voice(generation int, script &char, action &char, argument &char)
 fn C.volt_android_voice_command(generation int, action &char, argument &char)
 fn C.volt_android_take_voice_event(generation &int, kind &&char) &char
+fn C.volt_ios_voice_supported() bool
 fn C.volt_ios_start_voice(generation int, html &char, action &char, argument &char, callback fn (int, &char, &char))
 fn C.volt_ios_voice_command(generation int, action &char, argument &char)
+
+fn platform_voice_supported() bool {
+	$if android {
+		return true
+	} $else $if ios {
+		return C.volt_ios_voice_supported()
+	} $else {
+		return false
+	}
+}
 
 fn ios_voice_event(generation int, kind &char, value &char) {
 	event := VoiceMediaEvent{
