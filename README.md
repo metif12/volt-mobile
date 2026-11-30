@@ -133,9 +133,9 @@ Either command accepts release notes as its final argument.
 
 Publishing requires the same signing certificate as the previous release. The
 script publishes both APKs with one version code and installs the nginx download
-routes on the deployment host when needed. It verifies the ARM download at
-`https://app.volt.im/apk`, the universal download at
-`https://app.volt.im/apk-universal`, and `https://app.volt.im/apk-version`.
+routes on the deployment host when needed. It checks `/apk` and
+`/apk-universal` on both `volt.im` and `app.volt.im` and verifies the
+published version at `https://app.volt.im/apk-version`.
 The app selects the download that matches the device's preferred architecture.
 
 Android uses the system editor, input method, scrolling and accessibility tree.

@@ -56,10 +56,13 @@ redirect_url() {
 }
 
 routes_ready() {
-	[[ "$(redirect_url "$origin/apk")" == "$assets/volt-release-arm.apk" &&
-		"$(redirect_url "$origin/apk-universal")" == "$assets/volt-release.apk" &&
-		"$(redirect_url -A 'Dalvik/2.1.0' "$origin/apk")" == "$assets/volt-release.apk" &&
-		"$(redirect_url -A 'Dalvik/2.1.0' "$origin/apk?abi=arm")" == "$assets/volt-release-arm.apk" ]]
+	local host
+	for host in "$origin" https://volt.im; do
+		[[ "$(redirect_url "$host/apk")" == "$assets/volt-release-arm.apk" &&
+			"$(redirect_url "$host/apk-universal")" == "$assets/volt-release.apk" &&
+			"$(redirect_url -A 'Dalvik/2.1.0' "$host/apk")" == "$assets/volt-release.apk" &&
+			"$(redirect_url -A 'Dalvik/2.1.0' "$host/apk?abi=arm")" == "$assets/volt-release-arm.apk" ]] || return 1
+	done
 }
 
 install_routes() {
