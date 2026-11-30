@@ -13,6 +13,7 @@ import x.json2
 const file_prefix = 'volt:file:v1:'
 const plain_file_prefix = 'plain:v1:'
 const max_image_bytes = 4 * 1024 * 1024
+const max_video_bytes = 20 * 1024 * 1024
 // Downloads are checked against more than the upload limit, as static/chat.js
 // does, so a slightly larger image from another client still shows.
 const max_download_bytes = 6 * 1024 * 1024
@@ -251,19 +252,19 @@ fn mark_image_acked(dir string, chat_id int, file_id int) {
 }
 
 // Encrypt DM files against the current epoch, including when it changes.
-fn (mut c Crypto) upload_chat_file(chat ChatItem, bytes []u8, ephemeral bool, music bool) !int {
+fn (mut c Crypto) upload_chat_file(chat ChatItem, bytes []u8, ephemeral bool, kind FileUploadKind) !int {
 	if !chat.is_dm {
 		mut encoded := base64.encode(bytes)
 		mut data := plain_file_prefix + encoded
 		unsafe { encoded.free() }
-		response := c.api.upload_file(chat.id, data, ephemeral, music)
+		response := c.api.upload_file(chat.id, data, ephemeral, kind)
 		unsafe { data.free() }
 		return response
 	}
 	for attempt := 0; attempt < 3; attempt++ {
 		key, epoch := c.current_key(chat)!
 		mut envelope := encrypt_file_data(bytes, key, epoch)!
-		response := c.api.upload_file(chat.id, envelope, ephemeral, music)
+		response := c.api.upload_file(chat.id, envelope, ephemeral, kind)
 		unsafe { envelope.free() }
 		return response or {
 			if err.code() == 409 {

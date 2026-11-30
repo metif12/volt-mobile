@@ -365,7 +365,7 @@ fn (mut c Crypto) send_music(chat ChatItem, track MusicTrack, reply int, mut sen
 		send.file_id = if chunked {
 			c.upload_music_chunks(chat, bytes, send.client_id)!
 		} else {
-			c.upload_chat_file(chat, bytes, true, true)!
+			c.upload_chat_file(chat, bytes, true, .music)!
 		}
 	}
 	ref := music_path(c.user_id, music_file_key(chat.id, send.file_id, chunked)) + '.ref'

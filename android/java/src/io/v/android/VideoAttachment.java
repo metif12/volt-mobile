@@ -25,16 +25,16 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 
 // The synthetic origin serves the verified encoder and its input from local files.
 public final class VideoAttachment {
-	static final int INPUT_TOO_LARGE = 3;
 	static final int TOO_LONG = 4;
 	static final int ENCODE_FAILED = 5;
 	static final int OUTPUT_TOO_LARGE = 6;
-	private static final int INPUT_LIMIT = 128 * 1024 * 1024;
+	private static final int MAX_VIDEO_BYTES = 20 * 1024 * 1024;
 	private static final String ORIGIN = "https://volt-video.invalid";
 	private static final String CODEC = VideoCodec.PATH;
 	private static final String ENCODER_PAGE = "<!doctype html>"
@@ -42,10 +42,10 @@ public final class VideoAttachment {
 		+ "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'\">"
 		+ "<script src='" + CODEC + "js'></script><script src='/video-encoder.js'></script>"
 		+ "<script>(async () => {"
-		+ " const res = await fetch('/source');"
-		+ " if (!res.ok) throw new Error('Video is unavailable');"
 		+ " const params = new URLSearchParams(location.search);"
-		+ " const result = await voltEncodeVideo(await res.blob(), undefined, {"
+		+ " const result = await voltEncodeVideo({size: Number(params.get('bytes'))}, undefined, {"
+		+ "   readSource: (position, length) => VoltVideo.readSource(position, length),"
+		+ "   outputLimit: Number(params.get('limit')),"
 		+ "   startMs: Number(params.get('start')), endMs: Number(params.get('end')),"
 		+ "   maxSide: Number(params.get('size')), crop: params.get('crop').split(',').map(Number)});"
 		+ " if (result.error) { VoltVideo.complete(result.error); return; }"
@@ -57,14 +57,17 @@ public final class VideoAttachment {
 	private final VActivity activity;
 	private final int request;
 	private final ByteArrayOutputStream output = new ByteArrayOutputStream();
+	private final byte[] sourceBuffer = new byte[64 * 1024];
 	private final Runnable timeout = new Runnable() {
 		public void run() { finish(ENCODE_FAILED, null); }
 	};
 	private File source;
+	private RandomAccessFile encoderSource;
 	private File wasm;
 	private VideoEditor editor;
 	private WebView web;
 	private volatile boolean finished;
+	private boolean outputTooLarge;
 
 	VideoAttachment(VActivity activity, int request) {
 		this.activity = activity;
@@ -88,16 +91,10 @@ public final class VideoAttachment {
 					FileOutputStream out = new FileOutputStream(file)) {
 				if (in == null) throw new IOException("Video is unavailable");
 				byte[] buffer = new byte[64 * 1024];
-				int total = 0;
 				for (int read; !finished && (read = in.read(buffer)) != -1;) {
-					total += read;
-					if (total > INPUT_LIMIT) {
-						failure = INPUT_TOO_LARGE;
-						break;
-					}
 					out.write(buffer, 0, read);
 				}
-				if (total == 0) failure = ENCODE_FAILED;
+				if (file.length() == 0) failure = ENCODE_FAILED;
 			}
 			if (!finished && failure == 0) duration = videoDuration(file);
 		} catch (IOException | RuntimeException e) {
@@ -180,6 +177,9 @@ public final class VideoAttachment {
 	private void startEncoder(VideoEditor.Selection selection) {
 		MAIN.removeCallbacks(timeout);
 		try {
+			synchronized (this) {
+				encoderSource = new RandomAccessFile(source, "r");
+			}
 			web = new WebView(activity);
 			web.getSettings().setJavaScriptEnabled(true);
 			web.getSettings().setAllowFileAccess(false);
@@ -201,9 +201,6 @@ public final class VideoAttachment {
 								return new WebResourceResponse("text/html", "utf-8",
 									new ByteArrayInputStream(ENCODER_PAGE.getBytes(StandardCharsets.UTF_8)));
 							}
-							if ("/source".equals(path)) {
-								return response("application/octet-stream", new FileInputStream(source));
-							}
 							if ("/video-encoder.js".equals(path) || (CODEC + "js").equals(path)) {
 								return response("application/javascript", activity.getAssets().open(path.substring(1)));
 							}
@@ -224,8 +221,9 @@ public final class VideoAttachment {
 			});
 			MAIN.postDelayed(timeout, 400_000);
 			web.loadUrl(ORIGIN + "/?start=" + selection.startMs + "&end=" + selection.endMs
-				+ "&size=" + selection.maxSide + "&crop=" + selection.crop);
-		} catch (RuntimeException e) {
+				+ "&size=" + selection.maxSide + "&crop=" + selection.crop + "&bytes=" + source.length()
+				+ "&limit=" + MAX_VIDEO_BYTES);
+		} catch (IOException | RuntimeException e) {
 			finish(ENCODE_FAILED, null);
 		}
 	}
@@ -235,17 +233,32 @@ public final class VideoAttachment {
 	}
 
 	@JavascriptInterface
+	public synchronized String readSource(long position, int length) {
+		if (finished || encoderSource == null || position < 0 || length <= 0) return null;
+		int count = Math.min(length, sourceBuffer.length);
+		try {
+			encoderSource.seek(position);
+			encoderSource.readFully(sourceBuffer, 0, count);
+			return Base64.encodeToString(sourceBuffer, 0, count, Base64.NO_WRAP);
+		} catch (IOException e) {
+			Log.w("VoltVideo", "Could not read video for compression", e);
+			return null;
+		}
+	}
+
+	@JavascriptInterface
 	public synchronized void append(String chunk) {
+		if (finished || outputTooLarge) return;
 		byte[] bytes = Base64.decode(chunk, Base64.DEFAULT);
-		if (output.size() + bytes.length <= VActivity.MAX_IMAGE_BYTES) output.write(bytes, 0, bytes.length);
+		if (bytes.length > MAX_VIDEO_BYTES - output.size()) outputTooLarge = true;
+		else output.write(bytes, 0, bytes.length);
 	}
 
 	@JavascriptInterface
 	public synchronized void complete(String error) {
 		int status;
 		switch (error) {
-			case "": status = 0; break;
-			case "video_input_limit": status = INPUT_TOO_LARGE; break;
+			case "": status = outputTooLarge ? OUTPUT_TOO_LARGE : 0; break;
 			case "video_duration_limit": status = TOO_LONG; break;
 			case "video_output_limit": status = OUTPUT_TOO_LARGE; break;
 			default: status = ENCODE_FAILED;
@@ -269,6 +282,14 @@ public final class VideoAttachment {
 		if (web != null) {
 			web.removeJavascriptInterface("VoltVideo");
 			web.destroy();
+		}
+		synchronized (this) {
+			if (encoderSource != null) {
+				try {
+					encoderSource.close();
+				} catch (IOException ignored) {}
+				encoderSource = null;
+			}
 		}
 		if (source != null) source.delete();
 		activity.videoPrepared(request, status, video);

@@ -374,7 +374,7 @@ fn (mut c Crypto) publish_voice_message(chat ChatItem, draft VoiceDraft, mut man
 		defer {
 			unsafe { bytes.free() }
 		}
-		id := c.upload_chat_file(chat, bytes, false, false)!
+	id := c.upload_chat_file(chat, bytes, false, .attachment)!
 		manifest = FileManifest{ ...manifest, id: id }
 	}
 	return c.send_with_bridge_text(chat, file_message_text(manifest), '[Voice message]',

@@ -314,6 +314,7 @@ const russian_text = {
 	'Text channel': 'Текстовый канал'
 	'The clipboard image is not PNG, JPEG, GIF or WebP': 'Изображение в буфере обмена должно быть в формате PNG, JPEG, GIF или WebP'
 	'The compressed video exceeds 4 MiB.': 'Размер сжатого видео превышает 4 МиБ.'
+	'The compressed video exceeds 20 MiB.': 'Размер сжатого видео превышает 20 МиБ.'
 	'the server did not store the file': 'сервер не сохранил файл'
 	'There is no image on the clipboard': 'В буфере обмена нет изображения'
 	'Thinking face': 'Задумчивое лицо'

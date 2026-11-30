@@ -171,7 +171,7 @@ fn (mut c Crypto) load_image(chat_id int, info FileInfo) ImageResult {
 	defer {
 		unsafe { bytes.free() }
 	}
-	if bytes.len > (if video { max_image_bytes } else { max_download_bytes }) {
+	if bytes.len > (if video { max_video_bytes } else { max_download_bytes }) {
 		return ImageResult{
 			status: .failed
 			error:  'attachment is too large'
@@ -479,7 +479,11 @@ fn send_image(mut a App, blurred bool) {
 
 // The uploader counts as having a copy. Persist it before posting the message.
 fn (mut c Crypto) send_media(chat ChatItem, bytes []u8, manifest FileManifest, client_id string, reply_to_id int) !MsgItem {
-	file_id := c.upload_chat_file(chat, bytes, manifest.ephemeral, false)!
+	if manifest.is_video && bytes.len > max_video_bytes {
+		return error('The compressed video exceeds 20 MiB.')
+	}
+	kind := if manifest.is_video && bytes.len > max_image_bytes { FileUploadKind.video } else { FileUploadKind.attachment }
+	file_id := c.upload_chat_file(chat, bytes, manifest.ephemeral, kind)!
 	dir := if manifest.is_video { videos_dir(c.user_id) } else { images_dir() }
 	write_private_file(os.join_path(dir, local_image_name(chat.id, file_id, manifest.mime)),
 		bytes) or { return error('could not keep a local copy: ${err.msg()}') }

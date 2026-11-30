@@ -311,6 +311,7 @@ const japanese_text = {
 	'Text channel': 'テキストチャンネル'
 	'The clipboard image is not PNG, JPEG, GIF or WebP': 'クリップボードの画像は PNG、JPEG、GIF、WebP のいずれかである必要があります'
 	'The compressed video exceeds 4 MiB.': '圧縮後の動画が4 MiB を超えています。'
+	'The compressed video exceeds 20 MiB.': '圧縮後の動画が20 MiB を超えています。'
 	'the server did not store the file': 'サーバーがファイルを保存できませんでした'
 	'There is no image on the clipboard': 'クリップボードに画像がありません'
 	'Thinking face': '考え中の顔'

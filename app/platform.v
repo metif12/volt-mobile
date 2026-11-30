@@ -222,7 +222,13 @@ fn platform_take_photo() ?PhotoResult {
 			3 { 'Choose a video up to 128 MiB.' }
 			4 { 'Choose a video up to 2 minutes long.' }
 			5 { 'Could not compress the video.' }
-			6 { 'The compressed video exceeds 4 MiB.' }
+			6 {
+				$if android {
+					'The compressed video exceeds 20 MiB.'
+				} $else {
+					'The compressed video exceeds 4 MiB.'
+				}
+			}
 			else { 'Could not read the selected photo' }
 		}
 		return PhotoResult{

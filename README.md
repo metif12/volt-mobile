@@ -56,8 +56,9 @@ ui2 must be linked into `~/.vmodules/ui2`.
 - On Android and iOS, use the composer picker to send a photo or video.
   Preview and trim the clip. Use **Crop** to adjust the frame, then set
   **Resolution** to **Auto** or cap the longest edge at 720, 480, or 320 pixels.
-  Volt accepts source videos up to 128 MiB
-  and compresses the selected clip (up to two minutes) to an MP4 up to 4 MiB.
+  Volt compresses the selected clip (up to two minutes) to an MP4 up to 20 MiB
+  on Android. On iOS, source videos can be up to 128 MiB and compressed clips
+  can be up to 4 MiB.
   Download a video once to keep a local copy and
   play it. In a private chat, downloading and saving the last participant’s
   copy immediately removes the server copy.
