@@ -29,6 +29,7 @@ fn parse_voice_signal(frame string) ?VoiceSignal {
 
 enum VoicePhase {
 	idle
+	choosing
 	preparing
 	outgoing
 	incoming
@@ -49,26 +50,29 @@ mut:
 	deadline   ui2.TimerId
 	publishing bool
 	delivery   chan bool
-	// The WebView reports `unavailable`, `off`, `local` or `remote`. Only one person shares video.
-	video        string
-	video_frame  string
-	notice       string
-	notice_timer ui2.TimerId
+	// The WebView reports `unavailable`, `off`, `local`, `remote` or `both`.
+	video          string
+	video_frame    string
+	camera_pending bool
+	notice         string
+	notice_timer   ui2.TimerId
 }
 
-const voice_video_in_use = 'Only one person can share video at a time'
+fn (call VoiceCall) local_camera_on() bool {
+	return call.video in ['local', 'both']
+}
 
 fn (call VoiceCall) shows_video() bool {
-	return call.phase != .idle && call.video in ['local', 'remote']
+	return call.phase != .idle && call.video in ['local', 'remote', 'both']
 }
 
 fn (call VoiceCall) can_toggle_camera() bool {
 	return call.phase in [.outgoing, .connecting, .connected]
-		&& call.video in ['off', 'local', 'remote']
+		&& call.video in ['off', 'local', 'remote', 'both']
 }
 
-fn start_voice_call(mut a App) {
-	if !a.chat.can_call || a.call.phase != .idle {
+fn start_voice_call(mut a App, camera bool) {
+	if !a.chat.can_call || a.call.phase != .choosing {
 		return
 	}
 	clear_voice_draft(mut a)
@@ -85,7 +89,7 @@ fn start_voice_call(mut a App) {
 	a.call_notice = ''
 	volt_dismiss_keyboard()
 	set_voice_deadline(mut a, 45, 'Could not open the microphone', '')
-	start_voice_media(mut a, 'offer', '')
+	start_voice_media(mut a, 'offer', '', camera)
 }
 
 fn receive_voice_signal(mut a App, signal VoiceSignal) {
@@ -94,7 +98,7 @@ fn receive_voice_signal(mut a App, signal VoiceSignal) {
 		if remaining <= 0 || a.call.id == signal.call_id {
 			return
 		}
-		if a.call.phase != .idle {
+		if a.call.phase !in [.idle, .choosing] {
 			platform_set_call_ring(signal.call_id, false)
 			spawn send_voice_terminal(a.api, VoiceCall{
 				id:      signal.call_id
@@ -147,12 +151,20 @@ fn receive_voice_signal(mut a App, signal VoiceSignal) {
 
 fn voice_action(mut a App, action string) {
 	match action {
+		'call_start_voice', 'call_start_video' {
+			start_voice_call(mut a, action == 'call_start_video')
+		}
+		'call_cancel', 'back' {
+			if a.call.phase == .choosing {
+				a.call = VoiceCall{}
+			}
+		}
 		'call_accept' {
 			if a.call.phase == .incoming {
 				platform_set_call_ring(a.call.id, false)
 				a.call.phase = .answering
 				set_voice_deadline(mut a, 25, 'Could not connect the call', 'reject')
-				start_voice_media(mut a, 'answer', a.call.offer)
+				start_voice_media(mut a, 'answer', a.call.offer, false)
 			}
 		}
 		'call_reject' {
@@ -170,10 +182,9 @@ fn voice_action(mut a App, action string) {
 			}
 		}
 		'call_camera' {
-			if a.call.video == 'remote' {
-				show_voice_notice(mut a, voice_video_in_use)
-			} else if a.call.can_toggle_camera() {
-				platform_voice_command(a.call.generation, 'camera', (a.call.video != 'local').str())
+			if a.call.can_toggle_camera() && !a.call.camera_pending {
+				a.call.camera_pending = true
+				platform_voice_command(a.call.generation, 'camera', (!a.call.local_camera_on()).str())
 			}
 		}
 		'call_close' {
@@ -185,7 +196,7 @@ fn voice_action(mut a App, action string) {
 
 fn voice_exit_signal(phase VoicePhase) string {
 	return match phase {
-		.idle, .preparing { '' }
+		.idle, .choosing, .preparing { '' }
 		.incoming, .answering { 'reject' }
 		else { 'hangup' }
 	}
@@ -276,11 +287,14 @@ fn voice_media_events(mut a App) {
 		event := platform_take_voice_event() or { break }
 		if event.kind.starts_with('transcript_') {
 			voice_transcript_event(mut a, event.generation, event.kind, event.value)
-			continue
+		} else {
+			handle_voice_media_event(mut a, event)
 		}
-		if event.generation != a.call.generation {
-			continue
-		}
+	}
+}
+
+fn handle_voice_media_event(mut a App, event VoiceMediaEvent) {
+	if event.generation == a.call.generation && a.call.generation != 0 {
 		match event.kind {
 			'description' {
 				match a.call.phase {
@@ -305,6 +319,9 @@ fn voice_media_events(mut a App) {
 			}
 			'video' {
 				a.call.video = event.value
+			}
+			'camera_done' {
+				a.call.camera_pending = false
 			}
 			'notice' {
 				show_voice_notice(mut a, event.value)
@@ -332,18 +349,20 @@ struct VoiceIceServer {
 struct VoiceMediaOptions {
 	sdp         string
 	ice_servers []VoiceIceServer
+	camera      bool
 }
 
-fn start_voice_media(mut a App, action string, sdp string) {
-	$if android {
+fn start_voice_media(mut a App, action string, sdp string, camera bool) {
+	$if android || ios {
 		api := a.api
 		session := a.session_gen
 		generation := a.call.generation
-		spawn fn [api, session, generation, action, sdp] () {
+		spawn fn [api, session, generation, action, sdp, camera] () {
 			servers := api.get[[]VoiceIceServer]('/call/ice') or { []VoiceIceServer{} }
 			options := json2.encode(VoiceMediaOptions{
 				sdp:         sdp
 				ice_servers: servers
+				camera:      camera
 			})
 			post(session, fn [generation, action, options] (mut a App) {
 				if a.call.generation == generation {
@@ -354,21 +373,47 @@ fn start_voice_media(mut a App, action string, sdp string) {
 	}
 }
 
+$if ios {
+	#include "@DIR/voice_call_ios.h"
+}
+
 fn C.volt_android_start_voice(generation int, script &char, action &char, argument &char)
 fn C.volt_android_voice_command(generation int, action &char, argument &char)
 fn C.volt_android_take_voice_event(generation &int, kind &&char) &char
+fn C.volt_ios_start_voice(generation int, html &char, action &char, argument &char, callback fn (int, &char, &char))
+fn C.volt_ios_voice_command(generation int, action &char, argument &char)
+
+fn ios_voice_event(generation int, kind &char, value &char) {
+	event := VoiceMediaEvent{
+		generation: generation
+		kind:       unsafe { cstring_to_vstring(kind) }
+		value:      unsafe { cstring_to_vstring(value) }
+	}
+	post(-1, fn [event] (mut a App) {
+		handle_voice_media_event(mut a, event)
+	})
+}
 
 fn platform_start_voice(generation int, action string, argument string) {
-	$if android {
+	$if android || ios {
+		page := $embed_file('voice_call.html').to_string()
 		script := $embed_file('../../static/voice_call.js').to_string()
-		C.volt_android_start_voice(generation, &char(script.str), &char(action.str),
-			&char(argument.str))
+		html := page + '<script>\n' + script + '\n</script>'
+		$if android {
+			C.volt_android_start_voice(generation, &char(html.str), &char(action.str),
+				&char(argument.str))
+		} $else {
+			C.volt_ios_start_voice(generation, &char(html.str), &char(action.str), &char(argument.str),
+				ios_voice_event)
+		}
 	}
 }
 
 fn platform_voice_command(generation int, action string, argument string) {
 	$if android {
 		C.volt_android_voice_command(generation, &char(action.str), &char(argument.str))
+	} $else $if ios {
+		C.volt_ios_voice_command(generation, &char(action.str), &char(argument.str))
 	}
 }
 
@@ -442,6 +487,18 @@ fn sync_voice_video(mut a App, b ui2.Rect, top f64) {
 }
 
 fn voice_call_view(call VoiceCall, notice string, b ui2.Rect, top f64, bottom f64) ui2.Element {
+	if call.phase == .choosing {
+		width := if b.width - 32 < 360 { b.width - 32 } else { 360.0 }
+		x := (b.width - width) / 2
+		y := (b.height - 180) / 2
+		return ui2.view('voice_call', b, box(c_nav, 0), [
+			ui2.view('call_panel', ui2.rect(x, y, width, 180), box(c_panel, 12), []ui2.Element{}),
+			primary_button('call_start_voice', tr('Start voice call'), ui2.rect(x + 16, y + 16, width - 32, 44), true),
+			primary_button('call_start_video', tr('Start video call'), ui2.rect(x + 16, y + 68, width - 32, 44), true),
+			ui2.button('call_cancel', tr('Cancel'), ui2.rect(x + 16, y + 120, width - 32, 44),
+				box(c_input, 8), centered(c_text, 16, true)),
+		])
+	}
 	panel := voice_call_layout(call, b, top, bottom).panel
 	width := panel.width
 	x := panel.x
@@ -454,7 +511,7 @@ fn voice_call_view(call VoiceCall, notice string, b ui2.Rect, top f64, bottom f6
 		.incoming { tr('Incoming call from {name}').replace('{name}', call.name) }
 		.answering, .connecting { tr('Connecting to {name}…').replace('{name}', call.name) }
 		.connected { tr('In call with {name}').replace('{name}', call.name) }
-		.idle { error_text(notice) }
+		.idle, .choosing { error_text(notice) }
 	}
 	mut button_y := y + 84
 	button_w := (width - 48) / 2
@@ -500,26 +557,20 @@ fn voice_call_view(call VoiceCall, notice string, b ui2.Rect, top f64, bottom f6
 			centered(c_text, 14, true))
 	}
 	if call.can_toggle_camera() {
-		sharing := call.video == 'local'
-		// While the other person's camera is on, the button explains that only one person can share.
-		blocked := call.video == 'remote'
+		sharing := call.local_camera_on()
 		bg := if sharing { c_text } else { c_input }
 		fg := if sharing {
 			c_nav
-		} else if blocked {
-			c_dim
 		} else {
 			c_text
 		}
-		children << ui2.Element{
-			...ui2.button('call_camera', if sharing { tr('Stop video') } else { tr('Start video') },
-				ui2.rect(x + 16, button_y + 56, width - 32, 44), box(bg, 8), centered(fg, 16, true))
-			accessibility_label: if blocked {
-				tr('Start video') + '. ' + tr(voice_video_in_use)
-			} else {
-				''
-			}
-		}
+		children << ui2.button('call_camera', if sharing {
+			tr('Stop video')
+		} else {
+			tr('Start video')
+		},
+			ui2.rect(x + 16, button_y + 56, width - 32, 44), box(bg, 8),
+			centered(if call.camera_pending { c_dim } else { fg }, 16, true))
 	}
 	return ui2.view('voice_call', b, box(if call.shows_video() { u32(0) } else { c_nav }, 0),
 		children)

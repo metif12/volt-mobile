@@ -25,7 +25,9 @@
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Volt uses on-device speech recognition to transcribe voice messages.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Volt uses your microphone to record voice messages.</string>
+	<string>Volt uses your microphone for calls and voice messages.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Volt uses your camera when you turn on video in a call.</string>
 	<key>MinimumOSVersion</key>
 	<string>15.0</string>
 	<key>UIApplicationSceneManifest</key>

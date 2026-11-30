@@ -154,6 +154,7 @@ fn go_back(mut a App) {
 		return
 	}
 	if a.call.phase != .idle {
+		voice_action(mut a, 'back')
 		return
 	}
 	if a.call_notice != '' {
@@ -627,8 +628,11 @@ fn on_event(id string) {
 			}
 		}
 		'call_start' {
-			$if android {
-				start_voice_call(mut a)
+			$if android || ios {
+				if a.chat.can_call && a.chat.thread_id == 0 {
+					a.call = VoiceCall{ phase: .choosing }
+					volt_dismiss_keyboard()
+				}
 			}
 		}
 		'notification_settings' {

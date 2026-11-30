@@ -1,2 +1,3 @@
 "NSSpeechRecognitionUsageDescription" = "Volt использует распознавание речи на устройстве для расшифровки голосовых сообщений.";
-"NSMicrophoneUsageDescription" = "Volt использует микрофон для записи голосовых сообщений.";
+"NSMicrophoneUsageDescription" = "Volt использует микрофон для звонков и голосовых сообщений.";
+"NSCameraUsageDescription" = "Volt использует камеру, когда вы включаете видео во время звонка.";

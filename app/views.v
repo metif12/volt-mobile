@@ -199,7 +199,7 @@ fn page_header(width f64, top f64, title string, subtitle string, navigation boo
 			ui2.rect(width - media_right - rename_right, y, 44, 44), action_bg, c_dim, 20, true)
 	}
 	if can_call {
-		children << icon_button('call_start', tr('Start voice call'), 'call', tr('Call'),
+		children << icon_button('call_start', tr('Call'), 'call', tr('Call'),
 			ui2.rect(width - 52, y, 44, 44), action_bg, c_dim, 20, true)
 	}
 	return ui2.view('header', ui2.rect(0, 0, width, top + header_h), box(c_bg, 0), children)
@@ -1076,7 +1076,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	} else {
 		tr('Text channel')
 	}
-	can_call := $if android { a.chat.can_call && !in_thread } $else { false }
+	can_call := $if android || ios { a.chat.can_call && !in_thread } $else { false }
 	panel_bg := chat_panel_color(a.appearance.saved.color)
 	out << ui2.Element{
 		...page_header(b.width, top, title, subtitle, true, !in_thread, can_call,

@@ -39,7 +39,7 @@ final class VoiceCall {
 		this.activity = activity;
 	}
 
-	void start(final int id, String script, final String action, final String argument) {
+	void start(final int id, String html, final String action, final String argument) {
 		close();
 		generation = id;
 		try {
@@ -60,13 +60,8 @@ final class VoiceCall {
 				public void onPageFinished(WebView webView, String url) {
 					if (started || view != webView || generation != id) return;
 					started = true;
-					webView.evaluateJavascript("const options = JSON.parse(" + JSONObject.quote(argument) + ");"
-						+ "window.call = create_volt_voice_call((kind, value = '') => VoltVoice.emit(kind, value),"
-						+ " options.ice_servers, { prefer_earpiece: true, video: true });"
-						+ "document.body.append(call.remote_video, call.local_video);"
-						+ ("offer".equals(action) ? "call.offer({ camera: options.camera === true })" : "call.answer(options.sdp)")
-						+ ".then(sdp => VoltVoice.emit('description', sdp))"
-						+ ".catch(err => VoltVoice.emit('error', err.message || 'Could not open call audio'));", null);
+					webView.evaluateJavascript("volt_start_call(" + JSONObject.quote(action)
+						+ "," + JSONObject.quote(argument) + ")", null);
 				}
 
 				@Override
@@ -120,12 +115,7 @@ final class VoiceCall {
 				}
 			});
 			activity.addContentView(view, new ViewGroup.LayoutParams(1, 1));
-			view.loadDataWithBaseURL(ORIGIN + "/", "<!doctype html><meta charset=utf-8>"
-				+ "<meta http-equiv=Content-Security-Policy content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'\">"
-				+ "<style>html,body{margin:0;overflow:hidden}video{position:fixed;inset:0;width:100%;height:100%;"
-				+ "object-fit:contain;background:#000}video[hidden]{display:none}video.local{transform:scaleX(-1)}</style>"
-				+ "<body><script>" + script
-				+ "\n</script>", "text/html", "UTF-8", null);
+			view.loadDataWithBaseURL(ORIGIN + "/", html, "text/html", "UTF-8", null);
 		} catch (RuntimeException ex) {
 			close();
 			report(id, "error", "Android System WebView could not start call audio");
@@ -179,22 +169,15 @@ final class VoiceCall {
 	void command(int id, String action, String argument) {
 		if (view == null || generation != id) return;
 		switch (action) {
-			case "apply_answer":
-				view.evaluateJavascript("call.apply_answer(" + JSONObject.quote(argument)
-					+ ").catch(() => VoltVoice.emit('error', 'Could not connect the call'))", null);
-				break;
-			case "mute":
-				view.evaluateJavascript("call.set_muted(" + ("true".equals(argument) ? "true" : "false") + ")", null);
-				break;
-			case "camera":
-				view.evaluateJavascript("call.set_camera(" + ("true".equals(argument) ? "true" : "false")
-					+ ").catch(err => VoltVoice.emit('notice', err.message))", null);
-				break;
 			case "video_frame":
 				placeVideo(argument);
 				break;
 			case "close":
 				close();
+				break;
+			default:
+				view.evaluateJavascript("volt_call_command(" + JSONObject.quote(action)
+					+ "," + JSONObject.quote(argument) + ")", null);
 				break;
 		}
 	}

@@ -259,6 +259,8 @@
 					SafariServices,
 					"-framework",
 					UniformTypeIdentifiers,
+					"-framework",
+					WebKit,
 					"-force_load",
 					"$(PROJECT_DIR)/../build/xcode/$(PLATFORM_NAME)/libvolt.a",
 				);
@@ -299,6 +301,8 @@
 					SafariServices,
 					"-framework",
 					UniformTypeIdentifiers,
+					"-framework",
+					WebKit,
 					"-force_load",
 					"$(PROJECT_DIR)/../build/xcode/$(PLATFORM_NAME)/libvolt.a",
 				);

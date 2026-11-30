@@ -15,7 +15,7 @@ fn test_voice_call_layout_places_the_webview_above_the_call_panel() {
 	unavailable := voice_call_layout(VoiceCall{ phase: .connected, video: 'unavailable' }, b, 24, 16)
 	assert unavailable.panel.height == 150
 
-	for video in ['local', 'remote'] {
+	for video in ['local', 'remote', 'both'] {
 		layout := voice_call_layout(VoiceCall{ phase: .connected, video: video }, b, 24, 16)
 		assert layout.panel == ui2.rect(20, 562, 360, 206)
 		assert layout.video == ui2.rect(0, 24, 400, 522)
@@ -23,8 +23,8 @@ fn test_voice_call_layout_places_the_webview_above_the_call_panel() {
 	}
 	noticed := voice_call_layout(VoiceCall{
 		phase:  .connected
-		video:  'remote'
-		notice: voice_video_in_use
+		video:  'both'
+		notice: 'Camera permission is required'
 	}, b, 24, 16)
 	assert noticed.panel.height == 242
 	assert noticed.video.y + noticed.video.height + 16 == noticed.panel.y
@@ -45,31 +45,48 @@ fn test_voice_call_camera_button_follows_the_video_state() {
 	assert local.len == 1 && local[0].text == 'Stop video'
 	remote := call_buttons(VoiceCall{ phase: .connected, video: 'remote' }).filter(it.id == 'call_camera')
 	assert remote.len == 1 && remote[0].text == 'Start video'
-	assert remote[0].accessibility_label == 'Start video. Only one person can share video at a time'
+	assert remote[0].accessibility_label == ''
+	both := call_buttons(VoiceCall{ phase: .connected, video: 'both' }).filter(it.id == 'call_camera')
+	assert both.len == 1 && both[0].text == 'Stop video'
 
 	view := voice_call_view(VoiceCall{ phase: .connected, video: 'remote' }, '', ui2.rect(0, 0,
 		400, 800), 24, 16)
 	assert view.box.bg == 0
 }
 
-fn test_voice_call_blocks_a_second_camera() {
+fn test_voice_call_options_and_independent_camera() {
 	mut a := app()
 	saved := a.call
 	defer {
-		volt_cancel_timer(a.call.notice_timer)
 		a.call = saved
 	}
+	options := call_buttons(VoiceCall{ phase: .choosing })
+	assert options.map(it.id) == ['call_start_voice', 'call_start_video', 'call_cancel']
+	a.call = VoiceCall{ phase: .choosing }
+	voice_action(mut a, 'call_cancel')
+	assert a.call.phase == .idle
+
 	a.call = VoiceCall{
-		phase: .connected
-		video: 'remote'
+		phase:      .connected
+		generation: 1
+		video:      'remote'
 	}
 	voice_action(mut a, 'call_camera')
-	assert a.call.notice == voice_video_in_use
-	assert a.call.video == 'remote'
+	assert a.call.camera_pending
+	handle_voice_media_event(mut a, VoiceMediaEvent{ generation: 1, kind: 'video', value: 'both' })
+	handle_voice_media_event(mut a, VoiceMediaEvent{ generation: 1, kind: 'camera_done' })
+	assert a.call.local_camera_on()
+	assert !a.call.camera_pending
+	voice_action(mut a, 'call_camera')
+	assert a.call.camera_pending
+	handle_voice_media_event(mut a, VoiceMediaEvent{ generation: 1, kind: 'video', value: 'remote' })
+	handle_voice_media_event(mut a, VoiceMediaEvent{ generation: 1, kind: 'camera_done' })
+	assert !a.call.local_camera_on()
+	assert a.call.shows_video()
 }
 
 fn test_video_call_text_is_translated() {
-	for text in ['Start video', 'Stop video', voice_video_in_use, 'Camera permission is required',
+	for text in ['Start video call', 'Start video', 'Stop video', 'Camera permission is required',
 		'Could not open the camera', 'The other person needs to update Volt to use video'] {
 		assert text in russian_text
 		assert text in japanese_text

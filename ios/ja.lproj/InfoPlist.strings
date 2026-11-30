@@ -1,2 +1,3 @@
 "NSSpeechRecognitionUsageDescription" = "Volt は端末上の音声認識を使って音声メッセージを文字起こしします。";
-"NSMicrophoneUsageDescription" = "Volt は音声メッセージの録音にマイクを使用します。";
+"NSMicrophoneUsageDescription" = "Volt は通話と音声メッセージの録音にマイクを使用します。";
+"NSCameraUsageDescription" = "Volt は通話中にビデオをオンにするとカメラを使用します。";

@@ -1,0 +1,64 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<style>
+	html, body { margin: 0; overflow: hidden; }
+	video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+	video[hidden] { display: none; }
+	video.local { transform: scaleX(-1); }
+	.remote:not([hidden]) + .local:not([hidden]) {
+		inset: 12px 12px auto auto;
+		width: min(32%, 160px);
+		height: min(35%, 160px);
+		background: #111;
+		border-radius: 10px;
+	}
+</style>
+<body>
+<script>
+	let call;
+	let emit;
+
+	async function volt_start_call(action, argument) {
+		emit = window.VoltVoice
+			? (kind, value = "") => VoltVoice.emit(kind, value)
+			: (kind, value = "") => webkit.messageHandlers.voltVoice.postMessage({ kind, value });
+		try {
+			const options = JSON.parse(argument);
+			call = create_volt_voice_call(emit, options.ice_servers, { prefer_earpiece: true, video: true });
+			document.body.append(call.remote_video, call.local_video);
+			const sdp = action === "offer" ? await call.offer({ camera: options.camera }) : await call.answer(options.sdp);
+			emit("description", sdp);
+		} catch (err) {
+			emit("error", err.message || "Could not open call audio");
+		}
+	}
+
+	async function volt_call_command(action, argument) {
+		switch (action) {
+			case "apply_answer":
+				try {
+					await call.apply_answer(argument);
+				} catch {
+					emit("error", "Could not connect the call");
+				}
+				break;
+			case "mute":
+				call.set_muted(argument === "true");
+				break;
+			case "camera":
+				try {
+					await call.set_camera(argument === "true");
+				} catch (err) {
+					emit("notice", err.message);
+				} finally {
+					emit("camera_done");
+				}
+				break;
+			case "close":
+				call?.close();
+				break;
+		}
+	}
+</script>
