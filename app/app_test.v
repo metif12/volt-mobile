@@ -79,11 +79,13 @@ fn test_message_deletion_matches_channel_and_dm_permissions() {
 	message := MsgItem{ id: 7, user_id: 3, state: .received }
 	channel := ChatItem{}
 	dm := ChatItem{ is_dm: true }
-	assert !channel.can_delete_message(message)
-	assert channel.can_delete_message(MsgItem{ ...message, state: .sent })
-	assert dm.can_delete_message(message)
-	assert !dm.can_delete_message(MsgItem{ ...message, is_deleted: true })
-	assert !dm.can_delete_message(MsgItem{ ...message, id: 0, state: .pending })
+	assert !channel.can_delete_message(message, false)
+	assert channel.can_delete_message(MsgItem{ ...message, state: .sent }, false)
+	assert dm.can_delete_message(message, false)
+	assert !dm.can_delete_message(MsgItem{ ...message, is_deleted: true }, false)
+	assert !dm.can_delete_message(MsgItem{ ...message, id: 0, state: .pending }, false)
+	assert channel.can_delete_message(message, true)
+	assert !channel.can_delete_message(MsgItem{ ...message, is_deleted: true }, true)
 }
 
 fn test_deleted_message_is_red_for_admin_and_absent_for_regular_user() {

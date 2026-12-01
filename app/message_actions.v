@@ -41,7 +41,7 @@ fn active_message_actions(a &App) []MessageAction {
 			enabled: !a.pin_pending[id]
 		}
 	}
-	if a.chat.can_delete_message(msg) {
+	if a.chat.can_delete_message(msg, a.is_admin) {
 		actions << MessageAction{ id: 'delete:${id}', label: tr('Delete message') }
 	}
 	return actions

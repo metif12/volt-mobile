@@ -10,8 +10,8 @@ mut:
 	failed  bool
 }
 
-fn (chat ChatItem) can_delete_message(msg MsgItem) bool {
-	return msg.id > 0 && !msg.is_deleted && (chat.is_dm || msg.state == .sent)
+fn (chat ChatItem) can_delete_message(msg MsgItem, is_admin bool) bool {
+	return msg.id > 0 && !msg.is_deleted && (is_admin || chat.is_dm || msg.state == .sent)
 }
 
 fn message_change_label(msg MsgItem) string {
@@ -33,7 +33,7 @@ fn begin_message_delete(mut a App, id int) {
 		return
 	}
 	i := message_index(a.msgs, id)
-	if i == a.msgs.len || a.msgs[i].id != id || !a.chat.can_delete_message(a.msgs[i]) {
+	if i == a.msgs.len || a.msgs[i].id != id || !a.chat.can_delete_message(a.msgs[i], a.is_admin) {
 		return
 	}
 	stop_composer_typing(mut a)
