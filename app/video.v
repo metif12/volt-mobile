@@ -35,7 +35,8 @@ fn video_attachment_button(mut a App, msg MsgItem, frame ui2.Rect) ui2.Element {
 }
 
 fn open_video_attachment(mut a App, message_id int) {
-	for msg in a.msgs {
+	items := if a.media.open { a.media.items } else { a.msgs }
+	for msg in items {
 		if msg.id != message_id || !msg.file.is_video_message() || msg.chat_id != a.chat.id {
 			continue
 		}

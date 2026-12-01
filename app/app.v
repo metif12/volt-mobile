@@ -1452,7 +1452,7 @@ fn (mut c Crypto) read_up_to(chat ChatItem) int {
 // msg_item makes a transcript entry from a message and its plaintext,
 // recognizing file messages.
 fn msg_item(m ApiMsg, text string) MsgItem {
-	file := parse_file_message(text) or { forwarded_image_file(text) }
+	file := parse_file_message(text) or { forwarded_media_file(text) }
 	return MsgItem{
 		bot_keyboard: message_bot_keyboard(m)
 		id:          m.id

@@ -4,10 +4,13 @@ import math
 import ui2
 import x.json2
 
+const media_page_size = 100
+
 struct ChatMedia {
 mut:
 	scope        int
 	open         bool
+	show_videos  bool
 	loading      bool
 	more         bool
 	before       int
@@ -30,7 +33,7 @@ mut:
 	locked     bool
 }
 
-struct ForwardedImage {
+struct ForwardedMedia {
 	sender string
 	text   string
 }
@@ -40,26 +43,26 @@ fn media_message_body(text string) string {
 	if !text.starts_with(prefix) {
 		return text
 	}
-	forward := json2.decode[ForwardedImage](text[prefix.len..]) or { return '' }
+	forward := json2.decode[ForwardedMedia](text[prefix.len..]) or { return '' }
 	if forward.sender == '' {
 		return ''
 	}
 	return forward.text
 }
 
-fn forwarded_image_file(text string) FileInfo {
+fn forwarded_media_file(text string) FileInfo {
 	if !text.starts_with('volt:forward:v1:') {
 		return FileInfo{}
 	}
 	file := parse_file_message(media_message_body(text)) or { return FileInfo{} }
-	return if file.shows_inline() { file } else { FileInfo{} }
+	return if file.shows_inline() || file.is_video_message() { file } else { FileInfo{} }
 }
 
 fn is_media_message(msg MsgItem) bool {
 	if msg.is_deleted || msg.id <= 0 {
 		return false
 	}
-	if msg.file.shows_inline() {
+	if msg.file.shows_inline() || msg.file.is_video_message() {
 		return true
 	}
 	link := media_message_body(msg.text).trim_space().trim('<>')
@@ -100,7 +103,7 @@ fn (mut c Crypto) fetch_chat_media(chat_id int, before int, cleared_id int) !Med
 			return error('invalid media cursor')
 		}
 		batch.cleared_id = page.cleared_id
-		for raw in page.messages {
+		for i, raw in page.messages {
 			if raw.chat_id != chat_id || raw.id <= page.cleared_id {
 				return error('invalid media history')
 			}
@@ -119,10 +122,15 @@ fn (mut c Crypto) fetch_chat_media(chat_id int, before int, cleared_id int) !Med
 			msg := msg_item(raw, text)
 			if is_media_message(msg) {
 				batch.items << msg
+				if batch.items.len == media_page_size {
+					// The history cursor can resume inside this page.
+					batch.before = if i + 1 < page.messages.len { raw.id } else { page.next_before }
+					return batch
+				}
 			}
 		}
 		batch.before = page.next_before
-		if batch.before == 0 || batch.items.len >= 24 {
+		if batch.before == 0 {
 			break
 		}
 	}
@@ -151,7 +159,7 @@ fn load_chat_media(mut a App) {
 			post(gen, fn [scope, chat_id] (mut a App) {
 				if media_matches(a, chat_id, scope) {
 					a.media.loading = false
-					a.media.error = 'Could not load images.'
+					a.media.error = 'Could not load media.'
 				}
 			})
 			return
@@ -305,39 +313,55 @@ fn select_media_message(mut a App, id int) bool {
 
 fn media_gallery(mut a App, b ui2.Rect, top f64) ui2.Element {
 	header := page_header(b.width, top, tr('Media'), '', true, false, false, false, false)
-	y := top + header_h
+	tabs_y := top + header_h
+	tab_w := (b.width - 2 * pad - 8) / 2
+	y := tabs_y + 48
 	height := math.max(0, b.height - y - a.bottom_inset)
-	id := 'media_scroll_${a.media.scope}'
+	videos := a.media.show_videos
+	id := 'media_scroll_${a.media.scope}_${videos}'
+	items := a.media.items.filter(it.file.is_video_message() == videos)
 	gap := 8.0
 	columns := int(math.clamp(math.floor((b.width - 2 * pad + gap) / 105), 2, 5))
 	size := math.max(1.0, (b.width - 2 * pad - (columns - 1) * gap) / columns)
 	stride := size + gap
-	rows := (a.media.items.len + columns - 1) / columns
+	rows := (items.len + columns - 1) / columns
 	notes_y := pad + rows * stride
 	mut children := []ui2.Element{}
 	mut first_item := 0
-	mut end := a.media.items.len
+	mut end := items.len
 	$if android || (macos && ui2_custom_rendering ?) {
 		scroll := volt_scroll_offset(id)
-		first_item = math.max(0, int((scroll - pad) / stride) - 1) * columns
+		first_item = math.min(end, math.max(0, int((scroll - pad) / stride) - 1) * columns)
 		end = math.min(end, (int((scroll + height) / stride) + 2) * columns)
 	}
 	for i in first_item .. end {
-		msg := a.media.items[i]
-		children << media_tile(mut a, msg, ui2.rect(pad + (i % columns) * stride,
-			pad + (i / columns) * stride, size, size))
+		msg := items[i]
+		frame := ui2.rect(pad + (i % columns) * stride, pad + (i / columns) * stride, size, size)
+		children << if videos {
+			media_video_tile(mut a, msg, frame)
+		} else {
+			media_tile(mut a, msg, frame)
+		}
 	}
 	note := if a.media.error != '' {
 		error_text(a.media.error)
 	} else if a.media.loading {
-		tr('Loading images…')
+		tr('Loading media…')
 	} else if a.media.locked {
 		tr('Some messages could not be decrypted.')
-	} else if a.media.items.len == 0 {
-		if a.media.more {
-			tr('No images found in this part of the chat.')
+	} else if items.len == 0 {
+		if videos {
+			if a.media.more {
+				tr('No videos in the loaded history.')
+			} else {
+				tr('No videos in this chat.')
+			}
 		} else {
-			tr('No images in this chat.')
+			if a.media.more {
+				tr('No images in the loaded history.')
+			} else {
+				tr('No images in this chat.')
+			}
 		}
 	} else {
 		''
@@ -349,7 +373,7 @@ fn media_gallery(mut a App, b ui2.Rect, top f64) ui2.Element {
 	}
 	if a.media.more && !a.media.loading {
 		children << link_button('media_older', if a.media.error == '' {
-			tr('Load older images')
+			tr('Load older')
 		} else {
 			tr('Try again')
 		}, ui2.rect(pad, next_y, b.width - 2 * pad, 44), c_accent)
@@ -358,7 +382,28 @@ fn media_gallery(mut a App, b ui2.Rect, top f64) ui2.Element {
 	children << scroll_extent(next_y + pad)
 	return ui2.view('media_gallery', b, box(c_bg, 0), [
 		header,
+		media_tab('media_images', tr('Images'), ui2.rect(pad, tabs_y + 6, tab_w, 36), !videos),
+		media_tab('media_videos', tr('Videos'), ui2.rect(pad + tab_w + 8, tabs_y + 6, tab_w, 36), videos),
 		ui2.scroll(id, ui2.rect(0, y, b.width, height), c_bg, children),
+	])
+}
+
+fn media_tab(id string, title string, frame ui2.Rect, selected bool) ui2.Element {
+	return ui2.button(id, title, frame, bordered_box(c_input, 8, if selected {
+		c_accent
+	} else {
+		c_line
+	}),
+		centered(if selected { c_accent } else { c_text }, 14, selected))
+}
+
+fn media_video_tile(mut a App, msg MsgItem, frame ui2.Rect) ui2.Element {
+	name := if msg.file.name == '' { tr('Video') } else { msg.file.name }
+	return ui2.view('media_video_tile:${msg.id}', frame, bordered_box(c_input, 8, c_line), [
+		label(name, ui2.rect(4, 4, frame.width - 8, frame.height - 72), centered(c_text, 12, false)),
+		video_attachment_button(mut a, msg, ui2.rect(4, frame.height - 67, frame.width - 8, 32)),
+		link_button('media_jump:${msg.id}', tr('Show in chat'), ui2.rect(4, frame.height - 35,
+			frame.width - 8, 32), c_accent),
 	])
 }
 
@@ -368,20 +413,15 @@ fn media_tile(mut a App, msg MsgItem, frame ui2.Rect) ui2.Element {
 	mut name := note
 	if msg.file.shows_inline() {
 		name = if msg.file.name != '' { msg.file.name } else { tr('Image') }
-		if msg.file.blurred {
-			note = tr('Blurred image')
-		} else {
-			// Keep previews separate from showing the original in the transcript.
-			st := image_state(mut a, msg.chat_id, msg.file)
-			if st.status == .ready {
-				children << ui2.image('', st.path, ui2.rect(0, 0, frame.width, frame.height))
-			}
-			note = match st.status {
-				.loading { tr('Loading image…') }
-				.removed { tr('Image no longer available') }
-				.failed { tr('Preview unavailable') }
-				.ready { '' }
-			}
+		st := image_state(mut a, msg.chat_id, msg.file)
+		if st.status == .ready {
+			children << ui2.image('', st.path, ui2.rect(0, 0, frame.width, frame.height))
+		}
+		note = match st.status {
+			.loading { tr('Loading image…') }
+			.removed { tr('Image no longer available') }
+			.failed { tr('Preview unavailable') }
+			.ready { '' }
 		}
 	}
 	if note != '' {

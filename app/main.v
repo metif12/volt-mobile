@@ -355,9 +355,13 @@ fn on_event(id string) {
 		match id {
 			'back' { reset_chat_media(mut a) }
 			'media_older' { load_chat_media(mut a) }
+			'media_images' { a.media.show_videos = false }
+			'media_videos' { a.media.show_videos = true }
 			else {
 				if id.starts_with('media_jump:') {
 					jump_from_media(mut a, id.all_after(':').int())
+				} else if id.starts_with('video:') {
+					open_video_attachment(mut a, id.all_after(':').int())
 				}
 			}
 		}

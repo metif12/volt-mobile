@@ -2,14 +2,22 @@ module main
 
 import x.json2
 
-fn test_media_history_filters_images_and_uses_the_forwards_message_id() {
+fn test_media_history_classifies_images_and_videos_and_uses_the_forwards_message_id() {
 	msg := ApiMsg{ id: 21, chat_id: 4, user: 'Alice' }
 	photo := 'volt:file:v1:{"id":7,"is_image":true,"name":"photo.png"}'
 	blurred := 'volt:file:v1:{"id":8,"blurred":true,"name":"hidden.png"}'
+	video := 'volt:file:v1:{"id":10,"is_video":true,"mime":"video/mp4","name":"clip.mp4"}'
+	forwarded_video := 'volt:forward:v1:' + json2.encode(ForwardedMedia{ sender: 'Bob', text: video })
 	pdf := 'volt:file:v1:{"id":9,"name":"notes.pdf"}'
-	forwarded := 'volt:forward:v1:' + json2.encode(ForwardedImage{ sender: 'Bob', text: blurred })
+	forwarded := 'volt:forward:v1:' + json2.encode(ForwardedMedia{ sender: 'Bob', text: blurred })
 	assert is_media_message(msg_item(msg, photo))
 	assert is_media_message(msg_item(msg, blurred))
+	assert is_media_message(msg_item(msg, video))
+	assert msg_item(msg, video).file.is_video_message()
+	assert !msg_item(msg, video).file.shows_inline()
+	assert is_media_message(msg_item(msg, forwarded_video))
+	assert msg_item(msg, forwarded_video).file.is_video_message()
+	assert msg_item(msg, forwarded_video).id == msg.id
 	assert !is_media_message(msg_item(msg, pdf))
 	assert !is_media_message(msg_item(msg, 'A link: https://example.com/photo.png'))
 	assert is_media_message(msg_item(msg, '<https://example.com/photo.jpg?key=123>'))
