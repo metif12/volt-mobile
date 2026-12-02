@@ -146,22 +146,29 @@ static int volt_android_voice_message(int id, const char *action, const char *pa
 	return result;
 }
 
-static int volt_android_music(const char *action, const char *path, int position) {
+static bool volt_android_import_music(const char *path, const char *source) {
 	jobject activity = NULL;
 	int attached = 0;
 	JNIEnv *env = volt_android_env(&activity, &attached);
-	if (env == NULL) return 0;
+	if (env == NULL) return false;
 	jclass cls = (*env)->GetObjectClass(env, activity);
-	jmethodID method = (*env)->GetMethodID(env, cls, "musicCommand",
-		"(Ljava/lang/String;Ljava/lang/String;I)I");
-	jstring jaction = (*env)->NewStringUTF(env, action);
-	jstring jpath = (*env)->NewStringUTF(env, path);
-	int result = (*env)->CallIntMethod(env, activity, method, jaction, jpath, position);
+	jmethodID method = (*env)->GetMethodID(env, cls, "importMusic",
+		"(Ljava/lang/String;Ljava/lang/String;)Z");
+	jstring jpath = volt_jstring(env, path);
+	jstring jsource = volt_jstring(env, source);
+	jboolean result = JNI_FALSE;
+	if (method != NULL && jpath != NULL && jsource != NULL) {
+		result = (*env)->CallBooleanMethod(env, activity, method, jpath, jsource);
+	}
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionClear(env);
+		result = JNI_FALSE;
+	}
+	(*env)->DeleteLocalRef(env, jsource);
 	(*env)->DeleteLocalRef(env, jpath);
-	(*env)->DeleteLocalRef(env, jaction);
 	(*env)->DeleteLocalRef(env, cls);
 	volt_android_release_env(env, activity, attached);
-	return result;
+	return result == JNI_TRUE;
 }
 
 // volt_android_clipboard_has_image asks VActivity whether the clipboard

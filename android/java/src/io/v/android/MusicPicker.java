@@ -11,7 +11,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
-// The system document picker for importing MP3s; ui2 plays them.
+// Copies MP3 imports from the system document picker and Android Sharesheet.
 final class MusicPicker {
 	static final int PICK_MUSIC = 43;
 	private static final int LIMIT = 20 * 1024 * 1024;
@@ -37,14 +37,18 @@ final class MusicPicker {
 	}
 
 	void picked(int result, Intent data) {
-		final String path = pickPath;
+		String path = pickPath;
 		pickPath = null;
 		if (path == null) return;
-		final Uri uri = data != null ? data.getData() : null;
+		Uri uri = data != null ? data.getData() : null;
 		if (result != Activity.RESULT_OK || uri == null) {
 			finishPick(path, result == Activity.RESULT_OK ? "error" : "cancelled");
 			return;
 		}
+		importTrack(uri, path);
+	}
+
+	void importTrack(final Uri uri, final String path) {
 		new Thread(new Runnable() {
 			@Override
 			public void run() {

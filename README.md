@@ -53,6 +53,9 @@ ui2 must be linked into `~/.vmodules/ui2`.
   showing one (`POST /api/chats/:id/files/:file/seen`), once per image.
 - Paste images with Cmd+V (Ctrl+V) in a chat, or with the **Image** button
   (**Paste** on Android) when the clipboard holds an image. The limit is 4 MB.
+- On Android, open a downloaded MP3 in Telegram and select **Share File** →
+  **Volt**. Volt opens **Music** and imports the track into your local library.
+  The limit is 20 MiB per track.
 - On Android and iOS, use the composer picker to send a photo or video.
   Preview and trim the clip. Use **Crop** to adjust the frame, then set
   **Resolution** to **Auto** or cap the longest edge at 720, 480, or 320 pixels.

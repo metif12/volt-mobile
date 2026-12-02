@@ -228,6 +228,7 @@ const japanese_text = {
 	'Now playing': '再生中'
 	'View profile': 'プロフィールを表示'
 	'Import an MP3 to start your music library.': 'MP3を取り込んでライブラリに追加できます。'
+	'In Telegram, open an MP3 and choose Share File → Volt.': 'TelegramでMP3を開き、「ファイルを共有」→「Volt」を選びます。'
 	'Save MP3': 'MP3を保存'
 	'Saving MP3…': 'MP3を保存中…'
 	'Play': '再生'

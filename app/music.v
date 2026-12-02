@@ -13,7 +13,7 @@ $if ios {
 	#include "@DIR/music_ios.h"
 }
 
-fn C.volt_android_music(action &char, path &char, position int) int
+fn C.volt_android_import_music(path &char, source &char) bool
 fn C.volt_ios_music(action &char, path &char, position int) int
 
 const music_limit = 20 * 1024 * 1024
@@ -72,6 +72,7 @@ mut:
 	repeat_loaded  bool
 	tracks         []MusicTrack
 	origin         Screen
+	share_to_chat  bool
 	picking        string
 	busy           bool
 	status         string
@@ -95,10 +96,10 @@ fn music_available() bool {
 	}
 }
 
-// Opens the platform's document picker; playback and tags go through ui2.
-fn music_pick_native(path string) bool {
+// An empty source opens the document picker. Android also accepts a shared URI.
+fn music_import_native(path string, source string) bool {
 	$if android {
-		return C.volt_android_music(c'pick', &char(path.str), 0) == 1
+		return C.volt_android_import_music(&char(path.str), &char(source.str))
 	} $else $if ios {
 		return C.volt_ios_music(c'pick', &char(path.str), 0) == 1
 	} $else {
@@ -241,7 +242,12 @@ fn open_music_library(mut a App) {
 	if !music_available() || a.user_id <= 0 || a.screen !in [.home, .chat] {
 		return
 	}
+	show_music_library(mut a, a.screen == .chat)
+}
+
+fn show_music_library(mut a App, share_to_chat bool) {
 	a.music.origin = a.screen
+	a.music.share_to_chat = share_to_chat
 	a.music.status = ''
 	a.music.sharing = MusicSend{}
 	load_music_library(mut a)
@@ -253,29 +259,34 @@ fn pick_music(mut a App) {
 	if a.screen != .music || a.music.picking != '' || a.music.busy {
 		return
 	}
+	start_music_import(mut a, '')
+}
+
+fn start_music_import(mut a App, source string) {
 	path := music_path(a.user_id, rand.uuid_v4())
+	failure := if source == '' { 'Could not open the music picker' } else { 'Could not import track' }
 	os.mkdir_all(os.dir(path)) or {
-		a.music.status = 'Could not open the music picker'
+		a.music.status = failure
 		return
 	}
-	if !music_pick_native(path) {
-		a.music.status = 'Could not open the music picker'
+	if !music_import_native(path, source) {
+		a.music.status = failure
 		return
 	}
 	a.music.picking = path
 	a.music.status = ''
-	poll_music_pick(a.session_gen)
+	poll_music_pick(a.session_gen, path)
 }
 
-fn poll_music_pick(gen int) {
-	volt_after(0.35, fn [gen] () {
+fn poll_music_pick(gen int, path string) {
+	volt_after(0.35, fn [gen, path] () {
 		mut a := app()
-		if a.session_gen != gen || a.music.picking == '' {
+		result := os.read_file(path + '.result') or {
+			poll_music_pick(gen, path)
 			return
 		}
-		path := a.music.picking
-		result := os.read_file(path + '.result') or {
-			poll_music_pick(gen)
+		if a.session_gen != gen || a.music.picking != path {
+			discard_music_import(path)
 			return
 		}
 		a.music.picking = ''
@@ -312,7 +323,7 @@ fn poll_music_pick(gen int) {
 }
 
 fn share_music(mut a App, id string) {
-	if a.screen != .music || a.music.origin != .chat || !music_share_available(a.chat)
+	if a.screen != .music || !a.music.share_to_chat || !music_share_available(a.chat)
 		|| !thread_can_send(a) || a.music.busy || a.music.picking != '' {
 		return
 	}
@@ -342,7 +353,7 @@ fn share_music(mut a App, id string) {
 			a.music.busy = false
 			a.music.sharing = MusicSend{}
 			a.music.local_tracks[music_file_key(chat.id, msg.file.id, msg.file.chunked)] = track
-			if a.screen == .music && a.music.origin == .chat && a.chat.id == chat.id {
+			if a.screen == .music && a.music.share_to_chat && a.chat.id == chat.id {
 				a.screen = .chat
 				if a.reply_to_id == reply {
 					a.reply_to_id = 0

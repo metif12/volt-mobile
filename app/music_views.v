@@ -116,7 +116,7 @@ fn music_profile_view(mut a App, b ui2.Rect) ui2.Element {
 }
 
 fn music_library_view(a &App, b ui2.Rect, top f64) []ui2.Element {
-	sharing := a.music.origin == .chat
+	sharing := a.music.share_to_chat
 	busy := a.music.busy || a.music.picking != ''
 	title := if sharing { tr('Share music') } else { tr('Music') }
 	header := page_header(b.width, top, title, '', true, false, false, false, false)
@@ -124,8 +124,15 @@ fn music_library_view(a &App, b ui2.Rect, top f64) []ui2.Element {
 	row_w := b.width - 2 * pad
 	mut rows := []ui2.Element{}
 	if a.music.tracks.len == 0 {
-		rows << label(tr('Import an MP3 to start your music library.'), ui2.rect(12, 48, row_w - 24, 52),
-			centered(c_dim, 14, false))
+		empty_text := $if android {
+			tr('In Telegram, open an MP3 and choose Share File → Volt.')
+		} $else {
+			tr('Import an MP3 to start your music library.')
+		}
+		rows << label(empty_text, ui2.rect(12, 48, row_w - 24, 52), ui2.TextStyle{
+			...centered(c_dim, 14, false)
+			lines: 2
+		})
 	}
 	for i, track in a.music.tracks {
 		track_id := track.id

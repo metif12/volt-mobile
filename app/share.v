@@ -4,6 +4,7 @@ enum ShareKind {
 	text
 	photo
 	video
+	music
 }
 
 struct IncomingShare {
@@ -26,6 +27,7 @@ fn take_incoming_share() ?IncomingShare {
 			'text' { ShareKind.text }
 			'photo' { ShareKind.photo }
 			'video' { ShareKind.video }
+			'music' { ShareKind.music }
 			else { return none }
 		}
 		return IncomingShare{
@@ -38,9 +40,15 @@ fn take_incoming_share() ?IncomingShare {
 }
 
 fn update_share_destination(mut a App) {
-	if share := take_incoming_share() {
-		a.incoming_share = share
+	for {
+		share := take_incoming_share() or { break }
+		if share.kind == .music {
+			a.shared_music_uris << share.payload
+		} else {
+			a.incoming_share = share
+		}
 	}
+	import_shared_music(mut a)
 	if a.incoming_share.payload == '' || a.screen !in [.chat, .settings]
 		|| a.call.phase != .idle || a.call_notice != '' || a.voice_draft.id != 0
 		|| a.voice_transcript.id != 0 || a.image_viewer.path != '' || a.media.open
@@ -55,6 +63,28 @@ fn update_share_destination(mut a App) {
 		}
 	}
 	go_back(mut a)
+}
+
+fn import_shared_music(mut a App) {
+	if a.shared_music_uris.len == 0 || a.user_id <= 0 || a.busy
+		|| a.screen !in [.home, .chat, .settings, .music] || a.music.busy || a.music.picking != ''
+		|| a.call.phase != .idle || a.call_notice != '' || a.voice_draft.id != 0
+		|| a.voice_transcript.id != 0 || a.image_viewer.path != '' || a.media.open
+		|| a.music.profile.user_id != 0 || a.stickers.open || a.history_search.open
+		|| a.rename_contact.open || a.reaction_target != 0 || a.photo_pick.request != 0
+		|| a.pending_image.bytes.len > 0 || a.message_edit.message.id != 0
+		|| a.message_delete.message.id != 0 || a.message_actions_target != 0 {
+		return
+	}
+	if a.screen != .music {
+		if a.screen == .chat && a.composer_seed == '' {
+			a.composer_seed = volt_text('composer')
+		}
+		show_music_library(mut a, false)
+	}
+	source := a.shared_music_uris[0]
+	a.shared_music_uris.delete(0)
+	start_music_import(mut a, source)
 }
 
 fn open_selected_chat(mut a App, chat ChatItem) {

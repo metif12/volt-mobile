@@ -231,6 +231,7 @@ const russian_text = {
 	'Now playing': 'Сейчас играет'
 	'View profile': 'Открыть профиль'
 	'Import an MP3 to start your music library.': 'Импортируйте MP3, чтобы добавить музыку в медиатеку.'
+	'In Telegram, open an MP3 and choose Share File → Volt.': 'Откройте MP3 в Telegram и выберите «Поделиться файлом» → Volt.'
 	'Save MP3': 'Сохранить MP3'
 	'Saving MP3…': 'Сохранение MP3…'
 	'Play': 'Воспроизвести'

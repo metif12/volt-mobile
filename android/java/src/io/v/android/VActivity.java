@@ -42,6 +42,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 
@@ -98,7 +99,7 @@ public class VActivity extends Activity {
 	private ClipboardManager clipboard;
 	private int photoRequest;
 	private int photoPngLimit;
-	private byte[] pendingShare;
+	private final ArrayDeque<byte[]> pendingShares = new ArrayDeque<>();
 	private boolean workspaceOpened;
 	private final VoiceTranscription transcription = new VoiceTranscription(this);
 	private VideoAttachment videoAttachment;
@@ -169,10 +170,12 @@ public class VActivity extends Activity {
 				CharSequence value = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
 				if (value == null && item != null) value = item.getText();
 				if (value != null && !value.toString().trim().isEmpty()) payload = "text:" + value;
-			} else if (type != null && (type.startsWith("image/") || type.startsWith("video/"))) {
+			} else if (type != null) {
+				String kind = type.startsWith("image/") ? "photo" : type.startsWith("video/") ? "video"
+					: type.startsWith("audio/") ? "music" : null;
 				Object stream = intent.getParcelableExtra(Intent.EXTRA_STREAM);
 				Uri uri = stream instanceof Uri ? (Uri) stream : item == null ? null : item.getUri();
-				if (canReadSharedUri(uri)) payload = (type.startsWith("video/") ? "video:" : "photo:") + uri;
+				if (kind != null && canReadSharedUri(uri)) payload = kind + ":" + uri;
 			}
 		} catch (RuntimeException ignored) {
 			// An exported activity can receive malformed extras.
@@ -182,14 +185,12 @@ public class VActivity extends Activity {
 				Toast.LENGTH_SHORT).show();
 			return;
 		}
-		pendingShare = payload.getBytes(StandardCharsets.UTF_8);
+		pendingShares.addLast(payload.getBytes(StandardCharsets.UTF_8));
 		voltViews.requestFrame();
 	}
 
 	public byte[] takeShare() {
-		byte[] share = pendingShare;
-		pendingShare = null;
-		return share;
+		return pendingShares.pollFirst();
 	}
 
 	private boolean canReadSharedUri(Uri uri) {
@@ -277,8 +278,12 @@ public class VActivity extends Activity {
 		transcription.downloadModel(id);
 	}
 
-	public int musicCommand(String action, String path, int position) {
-		return "pick".equals(action) && music.pick(path) ? 1 : 0;
+	public boolean importMusic(String path, String source) {
+		if (source.isEmpty()) return music.pick(path);
+		Uri uri = Uri.parse(source);
+		if (!canReadSharedUri(uri)) return false;
+		music.importTrack(uri, path);
+		return true;
 	}
 
 	public int voiceMessageCommand(int id, String action, String path) {

@@ -309,6 +309,7 @@ mut:
 	// Android Sharesheet content and drafts kept while choosing a target.
 	composer_seed      string
 	incoming_share     IncomingShare
+	shared_music_uris  []string
 	share_saved_drafts map[int]string
 
 	// Platform
