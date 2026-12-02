@@ -564,6 +564,7 @@ fn enter_home(mut a App) {
 	load_wallpaper(mut a)
 	load_sticker_packs(mut a)
 	start_socket(mut a)
+	spawn watch_image_recoveries(a.session_gen, a.crypto())
 }
 
 // A read or write runs at a time so a late read cannot undo a settings change.

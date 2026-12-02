@@ -724,6 +724,9 @@ fn on_event(id string) {
 				open_image(mut a, id.all_after(':'))
 			} else if id.starts_with('image_reveal:') {
 				a.revealed_images[id.all_after(':').int()] = true
+			} else if id.starts_with('image_recover:') {
+				target := id.all_after(':')
+				recover_image(mut a, target.all_before(':').int(), target.all_after(':').int())
 			} else if id.starts_with('image_retry:') {
 				parts := id.split(':')
 				if parts.len == 3 {

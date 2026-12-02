@@ -753,7 +753,10 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 		mut body_h := 0.0
 		if m.file.shows_inline() {
 			image_w, image_h = image_display_size(m.file.width, m.file.height, inner_limit)
-			if m.file.blurred {
+			if !chat.is_saved && app().images[image_key(m.chat_id, m.file.id)].status == .removed {
+				image_w = math.min(inner_limit, image_max_w)
+				image_h = 128.0
+			} else if m.file.blurred {
 				image_w = math.max(image_w, math.min(inner_limit, 122.0))
 				image_h = math.max(image_h, 44.0)
 			}
@@ -854,6 +857,9 @@ fn image_message(mut a App, m MsgItem, frame ui2.Rect) ui2.Element {
 		])
 		return ui2.with_action(thumbnail, 'image_open:${image_key(m.chat_id, m.file.id)}')
 	}
+	if st.status == .removed && !a.chat.is_saved {
+		return image_recovery_placeholder(m, frame, st)
+	}
 	note := match st.status {
 		.loading { tr('Loading image…') }
 		.removed { tr('Image no longer available') }
@@ -873,6 +879,27 @@ fn image_message(mut a App, m MsgItem, frame ui2.Rect) ui2.Element {
 			inner)
 	}
 	return ui2.view('', frame, box(c_panel, 8), inner)
+}
+
+fn image_recovery_placeholder(m MsgItem, frame ui2.Rect, st ImageState) ui2.Element {
+	width := frame.width - 16
+	button_color := if st.recovering { c_dim } else { c_accent }
+	mut children := [
+		label(tr('Image was delivered and removed from the server. No copy on this device.'),
+			ui2.rect(8, 4, width, 50), ui2.TextStyle{ ...centered(c_dim, 13, false), lines: 3 }),
+		ui2.Element{
+			...ui2.button('image_recover:${m.chat_id}:${m.file.id}', tr('Download image to this device'),
+				ui2.rect(8, 55, width, 38), box(c_input, 8),
+				ui2.TextStyle{ ...centered(button_color, 13, false), lines: 2 })
+			enabled: !st.recovering
+		},
+	]
+	if st.recovering || st.error != '' {
+		status := if st.recovering { 'Waiting for a device with a copy…' } else { st.error }
+		children << label(tr(status), ui2.rect(8, 94, width, 30),
+			ui2.TextStyle{ ...centered(c_dim, 12, false), lines: 2 })
+	}
+	return ui2.view('', frame, box(c_panel, 8), children)
 }
 
 // Use the same path as the read receipt in static/chat.js.

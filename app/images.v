@@ -24,6 +24,7 @@ struct ImageState {
 	error  string
 	acked  bool
 	acking bool
+	recovering bool
 	// After a failed acknowledgement, when to try again (ms).
 	ack_after i64
 }
@@ -108,29 +109,36 @@ fn pump_images(mut a App) {
 }
 
 fn image_loaded(mut a App, job ImageJob, res ImageResult) {
-	a.images[image_key(job.chat_id, job.info.id)] = ImageState{
+	key := image_key(job.chat_id, job.info.id)
+	was_removed := a.images[key].status == .removed
+	a.images[key] = ImageState{
 		status: res.status
 		path:   res.path
 		error:  res.error
 		acked:  res.acked
 	}
-	// Once available, lay out the row using the image's actual dimensions.
-	if res.status == .ready && res.width > 0 && res.height > 0 {
-		for i, m in a.msgs {
-			if m.chat_id == job.chat_id && m.file.id == job.info.id {
-				if m.file.width == res.width && m.file.height == res.height {
-					continue
+	// Reflow when a recovery button appears or the image dimensions change.
+	has_dimensions := res.status == .ready && res.width > 0 && res.height > 0
+	if !has_dimensions && was_removed == (res.status == .removed) {
+		return
+	}
+	for i, m in a.msgs {
+		if m.chat_id != job.chat_id || m.file.id != job.info.id {
+			continue
+		}
+		dimensions_changed := has_dimensions && (m.file.width != res.width || m.file.height != res.height)
+		if dimensions_changed {
+			a.msgs[i] = MsgItem{
+				...m
+				file: FileInfo{
+					...m.file
+					width:  res.width
+					height: res.height
 				}
-				a.msgs[i] = MsgItem{
-					...m
-					file: FileInfo{
-						...m.file
-						width:  res.width
-						height: res.height
-					}
-				}
-				a.transcript_layout.invalidate_from(i)
 			}
+		}
+		if dimensions_changed || was_removed != (res.status == .removed) {
+			a.transcript_layout.invalidate_from(i)
 		}
 	}
 }
@@ -162,6 +170,11 @@ fn (mut c Crypto) load_image(chat_id int, info FileInfo) ImageResult {
 	defer {
 		unsafe { envelope.free() }
 	}
+	return c.save_downloaded_image(dir, chat_id, info, envelope, acked)
+}
+
+fn (mut c Crypto) save_downloaded_image(dir string, chat_id int, info FileInfo, envelope string, acked bool) ImageResult {
+	video := info.is_video_message()
 	mut bytes := c.decode_chat_file(chat_id, envelope) or {
 		return ImageResult{
 			status: .failed
