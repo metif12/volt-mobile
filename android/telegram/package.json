@@ -1,0 +1,10 @@
+{
+  "name": "volt-telegram-music",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mtcute/web": "0.32.8",
+    "esbuild": "0.28.2"
+  }
+}

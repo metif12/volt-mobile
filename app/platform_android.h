@@ -171,6 +171,26 @@ static bool volt_android_import_music(const char *path, const char *source) {
 	return result == JNI_TRUE;
 }
 
+static bool volt_android_telegram_music(const char *directory) {
+	jobject activity = NULL;
+	int attached = 0;
+	JNIEnv *env = volt_android_env(&activity, &attached);
+	if (env == NULL) return false;
+	jclass cls = (*env)->GetObjectClass(env, activity);
+	jmethodID method = (*env)->GetMethodID(env, cls, "openTelegramMusic", "(Ljava/lang/String;)Z");
+	jstring path = volt_jstring(env, directory);
+	jboolean result = method != NULL && path != NULL
+		? (*env)->CallBooleanMethod(env, activity, method, path) : JNI_FALSE;
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionClear(env);
+		result = JNI_FALSE;
+	}
+	(*env)->DeleteLocalRef(env, path);
+	(*env)->DeleteLocalRef(env, cls);
+	volt_android_release_env(env, activity, attached);
+	return result == JNI_TRUE;
+}
+
 // volt_android_clipboard_has_image asks VActivity whether the clipboard
 // holds an image.
 static int volt_android_clipboard_has_image(void) {

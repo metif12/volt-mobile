@@ -31,6 +31,8 @@ struct MusicTrack {
 	chat_id     int
 	file_id     int
 	chunked     bool @[omitempty]
+	format      string @[omitempty]
+	size        u64 @[omitempty]
 }
 
 struct MusicActivity {
@@ -130,6 +132,18 @@ fn music_path(user_id int, id string) string {
 	return os.join_path(music_dir(user_id), id + '.mp3')
 }
 
+fn music_audio_path(user_id int, track MusicTrack) string {
+	return if track.format == '' { music_path(user_id, track.id) } else { os.join_path(music_dir(user_id), '${track.id}.${track.format}') }
+}
+
+fn valid_local_music_format(format string) bool {
+	return format in ['mp3', 'm4a', 'aac', 'flac', 'ogg', 'opus', 'wav', 'amr', 'webm']
+}
+
+fn (track MusicTrack) can_share() bool {
+	return track.format in ['', 'mp3'] && track.size <= music_limit
+}
+
 fn music_file_key(chat_id int, file_id int, chunked bool) string {
 	return '${chat_id}_${file_id}' + if chunked { '_c' } else { '' }
 }
@@ -146,7 +160,9 @@ fn read_music_track(user_id int, id string) ?MusicTrack {
 	path := music_path(user_id, id)
 	raw := os.read_file(path + '.json') or { return none }
 	track := json2.decode[MusicTrack](raw) or { return none }
-	if track.id != id || track.duration_ms <= 0 || !os.is_file(path) {
+	if track.id != id || track.duration_ms <= 0
+		|| (track.format != '' && !valid_local_music_format(track.format))
+		|| !os.is_file(music_audio_path(user_id, track)) {
 		return none
 	}
 	return track
@@ -194,11 +210,23 @@ fn save_music_track(path string, name string, chat_id int, file_id int, chunked 
 	tags := ui2.audio_metadata(path, path + '.jpg', music_cover_size) or {
 		return error('Choose a valid MP3 file')
 	}
-	safe_name := music_text(os.file_name(name))
-	title := music_text(tags.title)
-	track := MusicTrack{
-		id:          os.file_name(path).trim_string_right('.mp3')
-		name:        if safe_name == '' { 'Track.mp3' } else { safe_name }
+	track := complete_music_track(MusicTrack{
+		id:      os.file_name(path).trim_string_right('.mp3')
+		name:    name
+		chat_id: chat_id
+		file_id: file_id
+		chunked: chunked
+	}, tags)
+	write_private_file(path + '.json', json2.encode(track).bytes())!
+	return track
+}
+
+fn complete_music_track(track MusicTrack, tags ui2.AudioMetadata) MusicTrack {
+	safe_name := music_text(os.file_name(track.name))
+	title := music_text(if tags.title != '' { tags.title } else { track.title })
+	return MusicTrack{
+		...track
+		name:        if safe_name == '' { if track.format == '' { 'Track.mp3' } else { 'Track.${track.format}' } } else { safe_name }
 		title:       if title != '' {
 			title
 		} else if safe_name.trim_string_right(os.file_ext(safe_name)) != '' {
@@ -206,14 +234,9 @@ fn save_music_track(path string, name string, chat_id int, file_id int, chunked 
 		} else {
 			'Track'
 		}
-		artist:      music_text(tags.artist)
+		artist:      music_text(if tags.artist != '' { tags.artist } else { track.artist })
 		duration_ms: tags.duration_ms
-		chat_id:     chat_id
-		file_id:     file_id
-		chunked:     chunked
 	}
-	write_private_file(path + '.json', json2.encode(track).bytes())!
-	return track
 }
 
 fn discard_music_import(path string) {
@@ -328,6 +351,9 @@ fn share_music(mut a App, id string) {
 		return
 	}
 	track := read_music_track(a.user_id, id) or { return }
+	if !track.can_share() {
+		return
+	}
 	a.music.busy = true
 	a.music.status = ''
 	if a.music.sharing.track_id != id {
@@ -366,6 +392,9 @@ fn share_music(mut a App, id string) {
 
 fn (mut c Crypto) send_music(chat ChatItem, track MusicTrack, reply int, mut send MusicSend) !MsgItem {
 	path := music_path(c.user_id, track.id)
+	if os.file_size(path) > music_limit {
+		return error('Track is too large')
+	}
 	mut bytes := os.read_bytes(path)!
 	defer { unsafe { bytes.free() } }
 	if bytes.len > music_limit {
@@ -641,7 +670,7 @@ fn start_music_track(mut a App, index int) bool {
 		previous: tr('Previous track')
 		close:    tr('Close player')
 	)
-	if !ui2.audio_play(music_path(a.user_id, track.id)) {
+	if !ui2.audio_play(music_audio_path(a.user_id, track)) {
 		return false
 	}
 	changed := a.music.track.id != track.id

@@ -56,6 +56,10 @@ ui2 must be linked into `~/.vmodules/ui2`.
 - On Android, open a downloaded MP3 in Telegram and select **Share File** →
   **Volt**. Volt opens **Music** and imports the track into your local library.
   The limit is 20 MiB per track.
+- **Music → Import Telegram channel** on Android imports the music in a channel's
+  history. Enter your Telegram API ID and hash from my.telegram.org/apps and sign
+  in, then select a channel or paste its link. Volt connects directly to Telegram
+  and saves the tracks on this device. A repeat import skips files already saved.
 - On Android and iOS, use the composer picker to send a photo or video.
   Preview and trim the clip. Use **Crop** to adjust the frame, then set
   **Resolution** to **Auto** or cap the longest edge at 720, 480, or 320 pixels.
@@ -99,7 +103,7 @@ password, so the app reopens without the slow derivation.
 ## Android
 
 Needs V, [vab](https://github.com/vlang/vab) (`v install vab && v ~/.vmodules/vab`),
-CMake, JDK 17 and the Android SDK with an NDK (Android Studio's SDK is found
+CMake, JDK 17, Node.js with npm, and the Android SDK with an NDK (Android Studio's SDK is found
 automatically). Release builds also need `cwebp` from libwebp.
 
 Android transcribes English and Russian voice messages on-device and
@@ -132,7 +136,9 @@ APKs at `mobile/android/build/volt-release.apk` and
 `mobile/android/build/volt-release-universal.apk`. To publish an already built
 pair, run `./deployapk.sh --apk mobile/android/build/volt-release.apk`. The
 script looks for the universal APK alongside it, or accepts its path with
-`--universal-apk FILE`.
+`--universal-apk FILE`. For APKs that include Telegram channel import, keep the
+generated `telegram-music.js` alongside the ARM APK when publishing. Volt
+downloads and verifies this release asset when the importer is first opened.
 Either command accepts release notes as its final argument.
 
 Publishing requires the same signing certificate as the previous release. The

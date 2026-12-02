@@ -540,6 +540,9 @@ fn on_event(id string) {
 		'pick_music' {
 			pick_music(mut a)
 		}
+		'import_telegram_music' {
+			open_telegram_music_import(mut a)
+		}
 		'music_toggle' {
 			toggle_music(mut a)
 		}

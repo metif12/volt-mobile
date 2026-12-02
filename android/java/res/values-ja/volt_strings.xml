@@ -34,4 +34,6 @@
 	<string name="video_crop_done">完了</string>
 	<string name="video_crop_reset">切り抜きをリセット</string>
 	<string name="video_crop_hint">枠の辺や角をドラッグしてください。</string>
+	<string name="telegram_music_loading">Telegramからの取り込みを準備中…</string>
+	<string name="telegram_music_unavailable">Telegramからの取り込みを読み込めませんでした。閉じて再試行してください。</string>
 </resources>

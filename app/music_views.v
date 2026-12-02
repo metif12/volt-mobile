@@ -122,23 +122,49 @@ fn music_library_view(a &App, b ui2.Rect, top f64) []ui2.Element {
 	header := page_header(b.width, top, title, '', true, false, false, false, false)
 	bar_y := top + header_h + pad
 	row_w := b.width - 2 * pad
+	mut list_y := bar_y + 52
+	mut views := [
+		header,
+		primary_button('pick_music', if busy { tr('Working…') } else { tr('Import MP3') },
+			ui2.rect(pad, bar_y, row_w, 44), !busy),
+	]
+	$if android {
+		views << secondary_button('import_telegram_music', tr('Import Telegram channel'),
+			ui2.rect(pad, list_y, row_w, 44), !busy)
+		list_y += 52
+	}
+	if a.music.status != '' {
+		views << label(tr(a.music.status), ui2.rect(pad, list_y, row_w, 34),
+			ui2.TextStyle{ color: c_danger, size: 13, lines: 2 })
+		list_y += 38
+	}
+	scroll_id := 'music_library'
+	list_h := math.max(0.0, b.height - list_y - a.bottom_inset)
+	track_height := 64.0
 	mut rows := []ui2.Element{}
 	if a.music.tracks.len == 0 {
-		empty_text := $if android {
-			tr('In Telegram, open an MP3 and choose Share File → Volt.')
-		} $else {
-			tr('Import an MP3 to start your music library.')
-		}
-		rows << label(empty_text, ui2.rect(12, 48, row_w - 24, 52), ui2.TextStyle{
+		rows << label(tr('Your music library is empty.'), ui2.rect(12, 48, row_w - 24, 52), ui2.TextStyle{
 			...centered(c_dim, 14, false)
 			lines: 2
 		})
 	}
-	for i, track in a.music.tracks {
+	mut first := 0
+	mut end := a.music.tracks.len
+	$if android || (macos && ui2_custom_rendering ?) {
+		if end > 0 {
+			layout := ui2.virtual_list_fixed(end, track_height, 0) or { panic(err) }
+			range := layout.range(list_h, volt_scroll_offset(scroll_id), 4)
+			first, end = range.start, range.end
+			rows << scroll_extent(range.total)
+		}
+	}
+	for i in first .. end {
+		track := a.music.tracks[i]
 		track_id := track.id
 		play_or_pause := if a.music.track.id == track_id && a.music.playing { 'Ⅱ' } else { '▶' }
-		play_w := row_w - if sharing { 76.0 } else { 0.0 }
-		y := f64(i) * 64
+		can_share := sharing && track.can_share()
+		play_w := row_w - if can_share { 76.0 } else { 0.0 }
+		y := f64(i) * track_height
 		rows << ui2.Element{
 			...ui2.button_view('music_play:${track_id}', ui2.rect(0, y, play_w, 58),
 				bordered_box(c_panel, 10, c_line), [
@@ -155,24 +181,12 @@ fn music_library_view(a &App, b ui2.Rect, top f64) []ui2.Element {
 				])
 			accessibility_label: '${if play_or_pause == 'Ⅱ' { tr('Pause') } else { tr('Play') }} ${track.title}'
 		}
-		if sharing {
+		if can_share {
 			rows << secondary_button('music_share:${track_id}', tr('Share'), ui2.rect(play_w + 6, y + 7,
 				70, 44), !busy)
 		}
 	}
-	mut list_y := bar_y + 52
-	mut views := [
-		header,
-		primary_button('pick_music', if busy { tr('Working…') } else { tr('Import MP3') },
-			ui2.rect(pad, bar_y, row_w, 44), !busy),
-	]
-	if a.music.status != '' {
-		views << label(tr(a.music.status), ui2.rect(pad, list_y, row_w, 34),
-			ui2.TextStyle{ color: c_danger, size: 13, lines: 2 })
-		list_y += 38
-	}
-	views << ui2.scroll('music_library', ui2.rect(pad, list_y, row_w,
-		math.max(0.0, b.height - list_y - a.bottom_inset)), c_bg, rows)
+	views << ui2.scroll(scroll_id, ui2.rect(pad, list_y, row_w, list_h), c_bg, rows)
 	return views
 }
 

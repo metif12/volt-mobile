@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src wss://*.web.telegram.org; base-uri 'none'; form-action 'none'">
+<title>Import Telegram channel</title>
+<style>
+	:root { color-scheme: dark; font: 16px system-ui, sans-serif; background: #14161c; color: #f0f1f4 }
+	[hidden] { display: none !important }
+	body { margin: 0 auto; max-width: 31rem; padding: 1rem }
+	header { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-bottom: 1.5rem }
+	h1 { font-size: 1.2rem; margin: 0 }
+	form { display: grid; gap: .8rem; margin: 1rem 0 }
+	label { display: grid; gap: .35rem }
+	button, input, select { font: inherit; color: inherit; background: #242835; border: 1px solid #3e4558; border-radius: 8px; padding: .65rem; min-height: 44px; box-sizing: border-box; min-width: 0 }
+	button { font-weight: 600 }
+	button[type=submit] { background: #315994; border-color: #315994 }
+	button:disabled { opacity: .55 }
+	#status, #summary { color: #c1c9d9; min-height: 1.4em; margin: 1rem 0 }
+	#setup { width: 100% }
+</style>
+<script src="/telegram-music.js" defer></script>
+</head>
+<body>
+<header><h1 data-text="heading"></h1><button id="close" data-text="close"></button></header>
+<section id="authorization">
+<p data-text="intro"></p>
+<form id="sign-in">
+	<label><span data-text="apiId"></span><input id="api-id" inputmode="numeric" pattern="[0-9]+" required></label>
+	<label><span data-text="apiHash"></span><input id="api-hash" type="password" pattern="[a-fA-F0-9]{32}" autocapitalize="off" spellcheck="false" autocomplete="off" required></label>
+	<label><span data-text="phone"></span><input id="phone" type="tel" autocomplete="off" maxlength="30" placeholder="+1 555 555 0100" required></label>
+	<button type="submit" data-text="signIn"></button>
+</form>
+<button id="setup" data-text="setup"></button>
+</section>
+<form id="challenge" hidden>
+	<label><span id="challenge-label"></span><input id="answer" autocomplete="off" required></label>
+	<button type="submit" data-text="continue"></button>
+</form>
+<form id="channels" hidden>
+	<label><span data-text="channel"></span><select id="channel"><option value="" data-text="chooseChannel"></option></select></label>
+	<label><span data-text="channelLink"></span><input id="link" placeholder="t.me/channel" autocapitalize="off" spellcheck="false" maxlength="240"></label>
+	<button type="submit" data-text="import"></button>
+	<button type="button" id="stop" data-text="stop" hidden></button>
+</form>
+<p id="status" role="status" aria-live="polite"></p>
+<p id="summary" hidden></p>
+</body>
+</html>

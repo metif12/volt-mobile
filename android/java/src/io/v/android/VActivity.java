@@ -105,6 +105,7 @@ public class VActivity extends Activity {
 	private VideoAttachment videoAttachment;
 	private final VoiceMessageAudio voiceMessages = new VoiceMessageAudio(this);
 	private final MusicPicker music = new MusicPicker(this);
+	private TelegramMusic telegramMusic;
 	private final VoiceCall voiceCall = new VoiceCall(this);
 	private final ApkUpdate apkUpdate = new ApkUpdate(this);
 	private static final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -286,6 +287,18 @@ public class VActivity extends Activity {
 		return true;
 	}
 
+	public boolean openTelegramMusic(String directory) {
+		if (isFinishing() || isDestroyed() || telegramMusic != null) return false;
+		TelegramMusic importer = new TelegramMusic(this, directory);
+		if (!importer.open()) return false;
+		telegramMusic = importer;
+		return true;
+	}
+
+	void telegramMusicClosed(TelegramMusic importer) {
+		if (telegramMusic == importer) telegramMusic = null;
+	}
+
 	public int voiceMessageCommand(int id, String action, String path) {
 		return voiceMessages.command(id, action, path);
 	}
@@ -300,6 +313,7 @@ public class VActivity extends Activity {
 
 	@Override
 	protected void onDestroy() {
+		if (telegramMusic != null) telegramMusic.close();
 		apkUpdate.close();
 		transcription.destroy();
 		voiceMessages.destroy();

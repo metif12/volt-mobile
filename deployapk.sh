@@ -44,8 +44,10 @@ release_dir=$(mktemp -d "${TMPDIR:-/tmp}/volt-apk-deploy.XXXXXX")
 source_dir="$release_dir/source"
 shared_apk="$repo/mobile/android/build/volt-release.apk"
 shared_universal="$repo/mobile/android/build/volt-release-universal.apk"
+shared_telegram="$repo/mobile/android/build/telegram-music.js"
 staged_apk=
 staged_universal=
+staged_telegram=
 cleanup() {
 	if [[ -f "$source_dir/.git" ]]; then
 		git worktree remove --force "$source_dir"
@@ -55,6 +57,9 @@ cleanup() {
 	fi
 	if [[ -n "$staged_universal" ]]; then
 		rm -f "$staged_universal"
+	fi
+	if [[ -n "$staged_telegram" ]]; then
+		rm -f "$staged_telegram"
 	fi
 	rm -rf "$release_dir"
 }
@@ -86,10 +91,13 @@ check_release_apk_size "$universal" universal
 mkdir -p "$(dirname -- "$shared_apk")"
 staged_apk=$(mktemp "$shared_apk.XXXXXX")
 staged_universal=$(mktemp "$shared_universal.XXXXXX")
+staged_telegram=$(mktemp "$shared_telegram.XXXXXX")
 cp -p "$apk" "$staged_apk"
 cp -p "$universal" "$staged_universal"
+cp -p "$(dirname -- "$apk")/telegram-music.js" "$staged_telegram"
 mv -f "$staged_apk" "$shared_apk"
 mv -f "$staged_universal" "$shared_universal"
+mv -f "$staged_telegram" "$shared_telegram"
 echo "Updated $shared_apk"
 echo "Updated $shared_universal"
 "$source_dir/mobile/android/publish.sh" "$apk" "$notes" "$universal"

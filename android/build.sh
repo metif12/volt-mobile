@@ -12,7 +12,8 @@
 #
 # Needs V, vab (`v install vab && v ~/.vmodules/vab`), CMake, a JDK 17, and the
 # Android SDK with an NDK, build-tools and a platform (Android Studio's SDK at
-# ~/Library/Android/sdk is found automatically). Release builds also need cwebp.
+# ~/Library/Android/sdk is found automatically), and Node.js with npm.
+# Release builds also need cwebp.
 set -euo pipefail
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -115,6 +116,8 @@ staged_apk="$package_inputs/$(basename -- "$output")"
 java_overrides="$package_inputs/java"
 video_assets="$package_inputs/video-assets"
 emote_assets="$package_inputs/emote-assets"
+telegram_assets="$package_inputs/telegram-assets"
+telegram_engine="$package_inputs/telegram-music.js"
 transcription="$package_inputs/transcription"
 cp -R "$script_dir/java" "$java_overrides"
 # Backport screen-off playback support in the staged copy of ui2's player.
@@ -135,6 +138,10 @@ for emote in "$script_dir"/../../static/img/emotes/*.webp; do
 done
 sed '/^#/d' "$app_dir/isrg_roots.pem" > "$java_overrides/res/raw/volt_isrg_root.pem"
 "$script_dir/../../scripts/prepare-video-codec.sh" "$video_assets" --android
+"$script_dir/telegram/build.sh" "$telegram_assets/telegram-music" "$telegram_engine"
+if [[ "$mode" != release* ]]; then
+	cp "$telegram_engine" "$telegram_assets/telegram-music/"
+fi
 "$script_dir/transcription/build.sh" "$transcription" "$archs"
 "${vab_command[@]}" \
 	--name "Volt" \
@@ -149,6 +156,7 @@ sed '/^#/d' "$app_dir/isrg_roots.pem" > "$java_overrides/res/raw/volt_isrg_root.
 	--libs "$transcription/libs" \
 	--assets "$video_assets" \
 	--assets "$emote_assets" \
+	--assets "$telegram_assets" \
 	--archs "$archs" \
 	"${v_flags[@]}" \
 	${extra[@]+"${extra[@]}"} \
@@ -159,6 +167,7 @@ sed '/^#/d' "$app_dir/isrg_roots.pem" > "$java_overrides/res/raw/volt_isrg_root.
 "$script_dir/check-jni.sh" "$staged_apk" "$java_overrides"
 if [[ "$mode" == release* ]]; then
 	check_release_apk_size "$staged_apk" "$variant"
+	mv -f "$telegram_engine" "$out_dir/telegram-music.js"
 fi
 mv -f "$staged_apk" "$output"
 echo "Built $output"

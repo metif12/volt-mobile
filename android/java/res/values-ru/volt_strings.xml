@@ -34,4 +34,6 @@
 	<string name="video_crop_done">Готово</string>
 	<string name="video_crop_reset">Сбросить кадрирование</string>
 	<string name="video_crop_hint">Перетащите края или углы рамки.</string>
+	<string name="telegram_music_loading">Подготовка импорта из Telegram…</string>
+	<string name="telegram_music_unavailable">Не удалось загрузить импорт из Telegram. Закройте окно и попробуйте снова.</string>
 </resources>

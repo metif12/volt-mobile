@@ -16,10 +16,28 @@ arm="$release_dir/volt-release-arm.apk"
 # Keep the original asset name universal so a release remains installable
 # through the old /apk redirect until nginx switches to the new routes.
 all_arches="$release_dir/volt-release.apk"
+telegram_name=telegram-music.js
+telegram_digest_path=assets/telegram-music/sha256
 cp "$apk" "$arm"
 cp "$universal" "$all_arches"
 check_release_apk_size "$arm" arm
 check_release_apk_size "$all_arches" universal
+
+extra_assets=()
+telegram_digest=$(unzip -p "$arm" "$telegram_digest_path" 2>/dev/null || true)
+[[ "$telegram_digest" == "$(unzip -p "$all_arches" "$telegram_digest_path" 2>/dev/null || true)" ]] || {
+	echo 'The APKs must use the same Telegram importer runtime' >&2
+	exit 1
+}
+if [[ -n "$telegram_digest" ]]; then
+	engine="$(dirname -- "$apk")/$telegram_name"
+	[[ -f "$engine" && "$(openssl dgst -sha256 -binary "$engine" | openssl base64 -A)" == "$telegram_digest" ]] || {
+		echo "Missing or mismatched Telegram importer runtime: $engine" >&2
+		exit 1
+	}
+	cp "$engine" "$release_dir/$telegram_name"
+	extra_assets+=("$release_dir/$telegram_name")
+fi
 
 sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Library/Android/sdk}}"
 if [[ ! -d "$sdk" && -z "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}" ]]; then
@@ -94,15 +112,25 @@ if [[ "$version" == "$current_version" ]]; then
 	cmp -s "$all_arches" "$release_dir/current.apk" &&
 		gh release download "android-$version" --repo "$repo" --pattern volt-release-arm.apk --output "$release_dir/current-arm.apk" &&
 		cmp -s "$arm" "$release_dir/current-arm.apk" || { echo 'A different APK is already published for this versionCode' >&2; exit 1; }
+	if [[ -n "$telegram_digest" ]]; then
+		gh release download "android-$version" --repo "$repo" --pattern "$telegram_name" --output "$release_dir/current.js"
+		cmp -s "$engine" "$release_dir/current.js" || { echo 'A different Telegram importer runtime is published' >&2; exit 1; }
+	fi
 else
 	printf '%s\n' "$version" > "$release_dir/apk-version.txt"
 	gh release create "android-$version" --repo "$repo" --latest \
 		--title "Volt for Android · $(date -u +%F)" --notes "$notes" \
-		"$arm" "$all_arches" "$release_dir/apk-version.txt"
+		"$arm" "$all_arches" "$release_dir/apk-version.txt" ${extra_assets[@]+"${extra_assets[@]}"}
 fi
 
 if ! routes_ready; then
 	install_routes
+fi
+
+if [[ -n "$telegram_digest" ]]; then
+	telegram_url="https://github.com/$repo/releases/download/android-$version/$telegram_name"
+	curl -fsSL --retry 3 --max-time 60 "$telegram_url" -o "$release_dir/live.js"
+	cmp -s "$release_dir/$telegram_name" "$release_dir/live.js"
 fi
 
 # Confirm the installed app can see the new version and download this exact APK.
