@@ -5,6 +5,7 @@ import { channelReference, importChannel } from "./import.js";
 import { translations } from "./translations.js";
 
 const bridge = window.VoltMusic;
+const { apiId, apiHash } = JSON.parse(bridge.configuration());
 const language = bridge.language();
 const locale = translations[language] || translations.en;
 const text = (key) => locale[key] || translations.en[key];
@@ -52,20 +53,11 @@ challenge.addEventListener("submit", (event) => {
 	done(value);
 });
 
-field("setup").addEventListener("click", () => bridge.openApiSettings());
-
 signIn.addEventListener("submit", async (event) => {
 	event.preventDefault();
 	if (client || closing) return;
-	const apiId = Number(field("api-id").value);
-	const apiHash = field("api-hash").value.trim().toLowerCase();
 	const phone = field("phone").value.trim();
-	if (!Number.isSafeInteger(apiId) || apiId <= 0 || apiId > 2147483647 || !/^[a-f0-9]{32}$/.test(apiHash)) {
-		status(text("invalidApi"));
-		return;
-	}
 	authorization.hidden = true;
-	field("api-hash").value = "";
 	status(text("connecting"));
 	try {
 		client = new BaseTelegramClient({
@@ -95,7 +87,9 @@ signIn.addEventListener("submit", async (event) => {
 		client = null;
 		challenge.hidden = true;
 		authorization.hidden = false;
-		status(text(error.message === "email_required" ? "emailRequired" : "signInFailed"));
+		if (error.message === "email_required") status(text("emailRequired"));
+		else if (error.text === "API_ID_INVALID" || error.text === "API_ID_PUBLISHED_FLOOD") status(text("appSignInUnavailable"));
+		else status(text("signInFailed"));
 	}
 });
 

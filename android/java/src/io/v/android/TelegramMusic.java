@@ -29,7 +29,8 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 // The WebView serves the local importer and connects to Telegram over MTProto.
-// No Telegram credentials or session keys pass through the Java bridge.
+// It receives Volt's application settings from the APK. User sign-in and
+// session keys stay in the WebView.
 final class TelegramMusic {
 	private static final String ORIGIN = "https://telegram-music.volt.invalid";
 	private static final String ASSETS = "telegram-music/";
@@ -68,28 +69,32 @@ final class TelegramMusic {
 			dialog.show();
 			dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
 			new Thread(new Runnable() {
-				@Override public void run() {
-					try {
-						final byte[] script = loadEngine();
-						activity.runOnUiThread(new Runnable() {
-							@Override public void run() {
-								if (!closed) showImporter(script);
-							}
-						});
-					} catch (Exception e) {
-						activity.runOnUiThread(new Runnable() {
-							@Override public void run() {
-								if (!closed) showMessage(R.string.telegram_music_unavailable);
-							}
-						});
-					}
-				}
+				@Override public void run() { prepareImporter(); }
 			}, "Volt Telegram importer").start();
 			return true;
 		} catch (RuntimeException e) {
 			close();
 			return false;
 		}
+	}
+
+	private void prepareImporter() {
+		String config = "";
+		byte[] engine = null;
+		try (InputStream input = activity.getAssets().open(ASSETS + "config.json")) {
+			config = new String(read(input, 128), StandardCharsets.US_ASCII);
+			engine = loadEngine();
+		} catch (Exception ignored) {}
+		final String configuration = config;
+		final byte[] script = engine;
+		activity.runOnUiThread(new Runnable() {
+			@Override public void run() {
+				if (closed) return;
+				if (configuration.isEmpty()) showMessage(R.string.telegram_music_unconfigured);
+				else if (script == null) showMessage(R.string.telegram_music_unavailable);
+				else showImporter(script, configuration);
+			}
+		});
 	}
 
 	private void showMessage(int text) {
@@ -100,7 +105,7 @@ final class TelegramMusic {
 		dialog.setContentView(message);
 	}
 
-	private void showImporter(final byte[] script) {
+	private void showImporter(final byte[] script, String configuration) {
 		try {
 			view = new WebView(activity);
 			view.setBackgroundColor(Color.rgb(20, 22, 28));
@@ -109,7 +114,7 @@ final class TelegramMusic {
 			view.getSettings().setAllowContentAccess(false);
 			view.getSettings().setSaveFormData(false);
 			view.getSettings().setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-			view.addJavascriptInterface(new Bridge(), "VoltMusic");
+			view.addJavascriptInterface(new Bridge(configuration), "VoltMusic");
 			view.setWebViewClient(new WebViewClient() {
 				@Override public boolean shouldOverrideUrlLoading(WebView webView, WebResourceRequest request) {
 					return true;
@@ -295,6 +300,12 @@ final class TelegramMusic {
 	}
 
 	private final class Bridge {
+		private final String configuration;
+
+		Bridge(String configuration) { this.configuration = configuration; }
+
+		@JavascriptInterface public String configuration() { return configuration; }
+
 		@JavascriptInterface public String language() {
 			return VoltLanguage.resources(activity).getResources().getConfiguration().getLocales().get(0).getLanguage();
 		}
@@ -302,12 +313,6 @@ final class TelegramMusic {
 		@JavascriptInterface public void close() {
 			activity.runOnUiThread(new Runnable() {
 				@Override public void run() { TelegramMusic.this.close(); }
-			});
-		}
-
-		@JavascriptInterface public void openApiSettings() {
-			activity.runOnUiThread(new Runnable() {
-				@Override public void run() { activity.openBrowser("https://my.telegram.org/apps", false); }
 			});
 		}
 

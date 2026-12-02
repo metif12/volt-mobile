@@ -18,6 +18,7 @@ arm="$release_dir/volt-release-arm.apk"
 all_arches="$release_dir/volt-release.apk"
 telegram_name=telegram-music.js
 telegram_digest_path=assets/telegram-music/sha256
+telegram_config_path=assets/telegram-music/config.json
 cp "$apk" "$arm"
 cp "$universal" "$all_arches"
 check_release_apk_size "$arm" arm
@@ -30,6 +31,11 @@ telegram_digest=$(unzip -p "$arm" "$telegram_digest_path" 2>/dev/null || true)
 	exit 1
 }
 if [[ -n "$telegram_digest" ]]; then
+	telegram_config=$(unzip -p "$arm" "$telegram_config_path" 2>/dev/null || true)
+	[[ "$telegram_config" == "$(unzip -p "$all_arches" "$telegram_config_path" 2>/dev/null || true)" ]] || {
+		echo 'The APKs must use the same Telegram application configuration' >&2
+		exit 1
+	}
 	engine="$(dirname -- "$apk")/$telegram_name"
 	[[ -f "$engine" && "$(openssl dgst -sha256 -binary "$engine" | openssl base64 -A)" == "$telegram_digest" ]] || {
 		echo "Missing or mismatched Telegram importer runtime: $engine" >&2

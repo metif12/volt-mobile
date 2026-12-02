@@ -28,4 +28,5 @@
 	<string name="video_crop_hint">Drag the edges or corners to crop.</string>
 	<string name="telegram_music_loading">Preparing Telegram import…</string>
 	<string name="telegram_music_unavailable">Could not load the Telegram importer. Close it and try again.</string>
+	<string name="telegram_music_unconfigured">Telegram import is unavailable in this build.</string>
 </resources>

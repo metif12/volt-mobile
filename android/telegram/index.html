@@ -18,7 +18,6 @@
 	button[type=submit] { background: #315994; border-color: #315994 }
 	button:disabled { opacity: .55 }
 	#status, #summary { color: #c1c9d9; min-height: 1.4em; margin: 1rem 0 }
-	#setup { width: 100% }
 </style>
 <script src="/telegram-music.js" defer></script>
 </head>
@@ -27,12 +26,9 @@
 <section id="authorization">
 <p data-text="intro"></p>
 <form id="sign-in">
-	<label><span data-text="apiId"></span><input id="api-id" inputmode="numeric" pattern="[0-9]+" required></label>
-	<label><span data-text="apiHash"></span><input id="api-hash" type="password" pattern="[a-fA-F0-9]{32}" autocapitalize="off" spellcheck="false" autocomplete="off" required></label>
 	<label><span data-text="phone"></span><input id="phone" type="tel" autocomplete="off" maxlength="30" placeholder="+1 555 555 0100" required></label>
 	<button type="submit" data-text="signIn"></button>
 </form>
-<button id="setup" data-text="setup"></button>
 </section>
 <form id="challenge" hidden>
 	<label><span id="challenge-label"></span><input id="answer" autocomplete="off" required></label>
