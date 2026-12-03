@@ -30,6 +30,48 @@ fn test_multiline_quote_and_code_preserve_literal_markers() {
 	assert lines.map(it.quoted) == [false, false, false, false, true, true, true]
 }
 
+fn test_emphasis_keeps_styles_on_wrapped_quote_text_and_links() {
+	url := 'https://example.com/bold*link-that-needs-wrapping'
+	text_style := style(c_text, text_size, false)
+	lines := wrap_message_text('> ~~**New *plan***~~ **${url}**.', text_style, 115, true, {})
+	assert lines.all(it.quoted)
+	assert lines.map(it.text).join('').replace(' ', '') == 'Newplan${url}.'
+	mut linked := ''
+	for i, line in lines {
+		for element in message_line_elements(line, i.str(), ui2.rect(0, 0, 115, line.height),
+			text_style) {
+			if element.accessibility_role == 'link' {
+				assert element.action_id == 'open_message_link:${url}'
+				assert element.children[0].text_style.bold
+				linked += element.children[0].text
+			} else if element.text.trim_space() == 'plan' {
+				assert element.text_style.bold && element.text_style.italic
+				assert element.text_style.strikethrough
+			} else if element.text.trim_space() == 'New' {
+				assert element.text_style.bold && !element.text_style.italic
+				assert element.text_style.strikethrough
+			}
+		}
+	}
+	assert linked == url
+}
+
+fn test_unformatted_markers_stay_literal_in_code_urls_and_arithmetic() {
+	text := '\`~~literal~~ **code**\` 2 * 3 * 4 https://example.com/a*b*c?label=~~raw~~ **dangling'
+	plain, formats := message_emphasis(text.runes())
+	assert plain.string() == text
+	assert formats.len == 0
+}
+
+fn test_attachment_filename_retains_emphasis_markers() {
+	file := FileInfo{ id: 1, name: '**draft**.txt', mime: 'text/plain' }
+	msg := MsgItem{ id: 42, file: file, text: file_row_text(file) }
+	mut a := App{}
+	a.transcript_layout.update([msg], 350, false, a.chat, a.emotes)
+	assert a.transcript_layout.rows[0].lines[0].text.contains('**draft**.txt')
+	assert a.transcript_layout.rows[0].lines[0].spans.len == 0
+}
+
 fn test_message_links_keep_query_and_balanced_punctuation() {
 	text := 'Вот (HTTPS://example.com/wiki/A_(B)?q=hello%20world&x=1#top), <https://[::1]/😀> and https://example.org/end.'
 	runes := text.runes()

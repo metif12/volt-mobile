@@ -5,20 +5,44 @@ import math
 const inline_emote_size = 22.0
 const standalone_emote_size = 100.0
 
-fn message_spans(text []rune, allow_links bool, emotes map[string]bool, width f64, standalone bool) ([]rune, []MessageSpan) {
+struct MessageSpanBuilder {
+mut:
+	runes       []rune
+	spans       []MessageSpan
+	plain_start int
+	format      u8
+}
+
+fn (mut b MessageSpanBuilder) flush_text() {
+	if b.format != 0 && b.plain_start < b.runes.len {
+		b.spans << MessageSpan{ start: b.plain_start, end: b.runes.len, format: b.format }
+	}
+	b.plain_start = b.runes.len
+}
+
+fn (mut b MessageSpanBuilder) append_span(span MessageSpan, length int) {
+	b.flush_text()
+	b.plain_start += length
+	b.spans << MessageSpan{ ...span, start: b.runes.len, end: b.plain_start, format: b.format }
+}
+
+fn message_spans(text []rune, formats []u8, allow_links bool, emotes map[string]bool, width f64, standalone bool) ([]rune, []MessageSpan) {
 	links := if allow_links || emotes.len > 0 { message_links(text) } else { []MessageLink{} }
-	mut runes := []rune{cap: text.len}
-	mut spans := []MessageSpan{}
+	mut body := MessageSpanBuilder{ runes: []rune{cap: text.len} }
 	mut i := 0
 	mut next_link := 0
 	mut code_end := 0
 	for i < text.len {
+		if formats.len > 0 && body.format != formats[i] {
+			body.flush_text()
+			body.format = formats[i]
+		}
 		if next_link < links.len && i == links[next_link].start {
 			link := links[next_link]
 			if allow_links {
-				spans << MessageSpan{ start: runes.len, end: runes.len + link.end - i, url: link.url }
+				body.append_span(MessageSpan{ url: link.url }, link.end - i)
 			}
-			runes << text[i..link.end]
+			body.runes << text[i..link.end]
 			i = link.end
 			next_link++
 			continue
@@ -30,21 +54,19 @@ fn message_spans(text []rune, allow_links bool, emotes map[string]bool, width f6
 				if token := message_sticker_token(text, i) {
 					if sticker_image_missing(token.id) {
 						// The pack was deleted: show the shortcode, as the web does.
-						runes << ':${token.name}:'.runes()
+						body.runes << ':${token.name}:'.runes()
 					} else {
 						limit := if standalone && i == 0 && token.end == text.len {
 							standalone_emote_size
 						} else {
 							inline_emote_size
 						}
-						spans << MessageSpan{
-							start:   runes.len
-							end:     runes.len + 1
+						body.append_span(MessageSpan{
 							emote:   token.name
 							sticker: token.id
 							size:    math.min(width, limit)
-						}
-						runes << `\uFFFC`
+						}, 1)
+						body.runes << `\uFFFC`
 					}
 					i = token.end
 					continue
@@ -59,26 +81,25 @@ fn message_spans(text []rune, allow_links bool, emotes map[string]bool, width f6
 						} else {
 							inline_emote_size
 						}
-						spans << MessageSpan{
-							start: runes.len
-							end:   runes.len + 1
+						body.append_span(MessageSpan{
 							emote: name
 							size:  math.min(width, limit)
-						}
+						}, 1)
 						// One rune reserves an indivisible slot for the image.
-						runes << `\uFFFC`
+						body.runes << `\uFFFC`
 					} else {
-						runes << text[i..end + 1]
+						body.runes << text[i..end + 1]
 					}
 					i = end + 1
 					continue
 				}
 			}
 		}
-		runes << text[i]
+		body.runes << text[i]
 		i++
 	}
-	return runes, spans
+	body.flush_text()
+	return body.runes, body.spans
 }
 
 fn message_emote_end(text []rune, start int) int {

@@ -33,21 +33,41 @@ fn composer_rows(text []rune, width f64, text_style ui2.TextStyle) []ComposerRow
 }
 
 struct TextWidths {
-	text   []rune
-	style  ui2.TextStyle
-	inline map[int]f64
+	text  []rune
+	style ui2.TextStyle
+	spans []MessageSpan
 }
 
 fn (t TextWidths) measure(from int, to int) f64 {
-	if t.inline.len == 0 {
+	if t.spans.len == 0 || from == to {
 		return volt_measure_text_width(t.text[from..to].string(), t.style)
+	}
+	mut lo := 0
+	mut hi := t.spans.len
+	for lo < hi {
+		mid := lo + (hi - lo) / 2
+		if t.spans[mid].end <= from {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
 	}
 	mut segment_start := from
 	mut width := 0.0
-	for index in from .. to {
-		inline_width := t.inline[index] or { continue }
-		width += volt_measure_text_width(t.text[segment_start..index].string(), t.style) + inline_width
-		segment_start = index + 1
+	for span in t.spans[lo..] {
+		if span.start >= to {
+			break
+		}
+		span_start := math.max(from, span.start)
+		span_end := math.min(to, span.end)
+		width += volt_measure_text_width(t.text[segment_start..span_start].string(), t.style)
+		width += if span.emote != '' {
+			span.size
+		} else {
+			volt_measure_text_width(t.text[span_start..span_end].string(), message_text_style(t.style,
+				span.format))
+		}
+		segment_start = span_end
 	}
 	return width + volt_measure_text_width(t.text[segment_start..to].string(), t.style)
 }

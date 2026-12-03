@@ -771,9 +771,14 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 			body_h = voice_message_h
 		} else {
 			text_style := style(c_text, text_size, false)
-			catalog := if m.file.id == 0 && !m.decrypt_failed { emotes } else { map[string]bool{} }
-			lines = wrap_message_text(display_message_text(m, app().active_language), text_style,
-				math.max(1.0, inner_limit - 2), m.id > 0 && m.file.id == 0 && !m.is_deleted, catalog)
+			text := display_message_text(m, app().active_language)
+			text_width := math.max(1.0, inner_limit - 2)
+			if m.file.id > 0 {
+				lines = wrap_plain_message_text(text, text_style, text_width)
+			} else {
+				catalog := if m.decrypt_failed { map[string]bool{} } else { emotes }
+				lines = wrap_message_text(text, text_style, text_width, m.id > 0 && !m.is_deleted, catalog)
+			}
 			mut line_width := 0.0
 			for line in lines {
 				line_width = math.max(line_width, line.width)

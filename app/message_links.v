@@ -12,10 +12,11 @@ struct MessageLink {
 }
 
 struct MessageSpan {
-	start int
-	end   int
-	url   string
-	emote string
+	start  int
+	end    int
+	url    string
+	emote  string
+	format u8
 	// A pack sticker's id; emote then holds its shortcode.
 	sticker int
 	size    f64
@@ -145,9 +146,15 @@ fn wrap_message_block(text string, text_style ui2.TextStyle, width f64, allow_li
 }
 
 fn wrap_message_content(text string, text_style ui2.TextStyle, width f64, allow_links bool, emotes map[string]bool, standalone bool) []MessageLine {
+	has_emphasis := text.contains('*') || text.contains('~~')
 	if (allow_links && text.contains('://')) || (emotes.len > 0 && text.contains(':'))
-		|| text.contains('<s:') {
-		runes, spans := message_spans(text.runes(), allow_links, emotes, width, standalone)
+		|| text.contains('<s:') || has_emphasis {
+		plain, formats := if has_emphasis {
+			message_emphasis(text.runes())
+		} else {
+			text.runes(), []u8{}
+		}
+		runes, spans := message_spans(plain, formats, allow_links, emotes, width, standalone && formats.len == 0)
 		if spans.len > 0 {
 			return wrap_message_spans(runes, spans, text_style, width)
 		}
@@ -165,16 +172,10 @@ fn wrap_plain_message_text(text string, text_style ui2.TextStyle, width f64) []M
 }
 
 fn wrap_message_spans(runes []rune, spans []MessageSpan, text_style ui2.TextStyle, width f64) []MessageLine {
-	mut inline := map[int]f64{}
-	for span in spans {
-		if span.emote != '' {
-			inline[span.start] = span.size
-		}
-	}
 	widths := TextWidths{
-		text:   runes
-		style:  text_style
-		inline: inline
+		text:  runes
+		style: text_style
+		spans: spans.filter(it.emote != '' || it.format != 0)
 	}
 	mut lines := []MessageLine{}
 	mut next_span := 0
@@ -242,16 +243,22 @@ fn message_line_elements(line MessageLine, key string, frame ui2.Rect, text_styl
 				accessibility_label: ':${span.emote}:'
 			}
 		} else {
-			link_w := math.min(frame.width - span.x, math.ceil(span.end_x - span.x) + 1)
-			link_text := runes[span.start..span.end].string()
-			elements << ui2.Element{
-				...ui2.button_view('message_link:${key}:${i}', ui2.rect(span_x,
-					frame.y, link_w, frame.height), ui2.BoxStyle{ transparent: true }, [
-					label(link_text, ui2.rect(0, 0, link_w, frame.height), link_style),
-				])
-				action_id:           'open_message_link:${span.url}'
-				accessibility_role:  'link'
-				accessibility_label: span.url
+			span_width := math.min(frame.width - span.x, math.ceil(span.end_x - span.x) + 1)
+			span_text := runes[span.start..span.end].string()
+			if span.url == '' {
+				elements << label(span_text, ui2.rect(span_x, frame.y, span_width, frame.height),
+					message_text_style(text_style, span.format))
+			} else {
+				elements << ui2.Element{
+					...ui2.button_view('message_link:${key}:${i}', ui2.rect(span_x,
+						frame.y, span_width, frame.height), ui2.BoxStyle{ transparent: true }, [
+						label(span_text, ui2.rect(0, 0, span_width, frame.height),
+							message_text_style(link_style, span.format)),
+					])
+					action_id:           'open_message_link:${span.url}'
+					accessibility_role:  'link'
+					accessibility_label: span.url
+				}
 			}
 		}
 		x = span.end_x
