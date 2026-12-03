@@ -26,7 +26,7 @@ fn test_inline_emotes_wrap_as_images_and_preserve_links_and_literal_shortcodes()
 		'4head': true
 	}
 	url := 'https://example.com/:hehe:/path'
-	text := 'Привет :hehe::4head: :unknown: \`:hehe:\` ${url}'
+	text := 'Привет :hehe::4head: :unknown: `:hehe:` ${url}'
 	text_style := style(c_text, text_size, false)
 	lines := wrap_message_text(text, text_style, 95, true, catalog)
 	mut images := []string{}
