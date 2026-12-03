@@ -19,7 +19,7 @@ fn editable_message_text(text string) bool {
 
 fn (m MsgItem) can_edit() bool {
 	return m.id > 0 && m.state == .sent && !m.is_deleted && !m.decrypt_failed
-		&& m.file.id == 0 && editable_message_text(m.text)
+		&& m.file.id == 0 && m.call_duration_ms == 0 && editable_message_text(m.text)
 }
 
 fn begin_message_edit(mut a App, id int) {

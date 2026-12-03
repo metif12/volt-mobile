@@ -103,6 +103,7 @@ struct ApiMsg {
 	time        i64
 	chat_id     int
 	text        string
+	call_duration_ms i64
 	is_dm       bool
 	server_id   int
 	client_id   string // The sender's id for it, echoed back to the sender.

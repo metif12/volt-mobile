@@ -116,6 +116,7 @@ struct MsgItem {
 	time           i64
 	chat_id        int
 	text           string   // decrypted, ready to show
+	call_duration_ms i64
 	file           FileInfo // set (id > 0) for a file message
 	client_id      string   // set while this device sends it; id is 0 until then
 	state          SendState
@@ -1455,6 +1456,7 @@ fn (mut c Crypto) read_up_to(chat ChatItem) int {
 // recognizing file messages.
 fn msg_item(m ApiMsg, text string) MsgItem {
 	file := parse_file_message(text) or { forwarded_media_file(text) }
+	body := if m.call_duration_ms > 0 { text.replace_once('Call ended', tr('Call ended')) } else { text }
 	return MsgItem{
 		bot_keyboard: message_bot_keyboard(m)
 		id:          m.id
@@ -1462,7 +1464,8 @@ fn msg_item(m ApiMsg, text string) MsgItem {
 		user_id:     m.user_id
 		time:        m.time
 		chat_id:     m.chat_id
-		text:        if file.id > 0 { file_row_text(file) } else { text }
+		text:        if file.id > 0 { file_row_text(file) } else { body }
+		call_duration_ms: m.call_duration_ms
 		file:        if m.is_deleted { FileInfo{} } else { file }
 		client_id:   m.client_id
 		reply_to_id: m.reply_to_id

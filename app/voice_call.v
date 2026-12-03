@@ -302,11 +302,19 @@ fn finish_voice_call(mut a App, message string, signal string) {
 	}
 }
 
+struct VoiceCallRequest {
+	call_type   string
+	call_id     string
+	description string
+	connected   bool
+}
+
 fn (api Api) voice_signal(call VoiceCall, kind string, description string) ! {
-	api.request('POST', '/chats/${call.chat_id}/call', json2.encode({
-		'call_type':   kind
-		'call_id':     call.id
-		'description': description
+	api.request('POST', '/chats/${call.chat_id}/call', json2.encode(VoiceCallRequest{
+		call_type:   kind
+		call_id:     call.id
+		description: description
+		connected:   call.phase == .connected
 	}))!
 }
 
@@ -318,17 +326,21 @@ fn send_voice_terminal(api Api, call VoiceCall, signal string) {
 	api.voice_signal(call, signal, '') or {}
 }
 
-fn publish_voice_description(mut a App, kind string, description string) {
+fn publish_voice_signal(mut a App, kind string, description string) {
+	previous := a.call
 	a.call.publishing = true
 	a.call.delivery = chan bool{cap: 1}
 	call := a.call
 	api := a.api
 	gen := a.session_gen
-	spawn fn [gen, api, call, kind, description] () {
+	spawn fn [gen, api, previous, call, kind, description] () {
+		if previous.publishing {
+			_ := <-previous.delivery
+		}
 		mut failure := ''
 		api.voice_signal(call, kind, description) or { failure = err.msg() }
 		call.delivery <- true
-		if failure != '' {
+		if failure != '' && kind != 'connected' {
 			post(gen, fn [call, failure] (mut a App) {
 				if a.call.id == call.id {
 					finish_voice_call(mut a, failure, voice_exit_signal(a.call.phase))
@@ -357,12 +369,12 @@ fn handle_voice_media_event(mut a App, event VoiceMediaEvent) {
 					.preparing {
 						a.call.phase = .outgoing
 						set_voice_deadline(mut a, voice_ring_seconds, 'No answer', 'hangup')
-						publish_voice_description(mut a, 'ring', event.value)
+						publish_voice_signal(mut a, 'ring', event.value)
 					}
 					.answering {
 						a.call.phase = .connecting
 						set_voice_deadline(mut a, 25, 'Could not connect the call', 'hangup')
-						publish_voice_description(mut a, 'accept', event.value)
+						publish_voice_signal(mut a, 'accept', event.value)
 					}
 					else {}
 				}
@@ -371,6 +383,7 @@ fn handle_voice_media_event(mut a App, event VoiceMediaEvent) {
 				if a.call.phase == .connecting {
 					volt_cancel_timer(a.call.deadline)
 					a.call.phase = .connected
+					publish_voice_signal(mut a, 'connected', '')
 					update_call_speaker(mut a.call, true)
 				}
 			}
