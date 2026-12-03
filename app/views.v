@@ -1037,12 +1037,21 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 		ty += voice_message_h
 	} else {
 		text_color := if m.state == .failed { c_dim } else { c_text }
+		mut quote_y := 0.0
 		for i, line in row.lines {
+			indent := if line.quoted { message_quote_indent } else { 0.0 }
+			if line.quoted && (i == 0 || !row.lines[i - 1].quoted) {
+				quote_y = ty
+			}
 			if line.text != '' {
-				content << message_line_elements(line, '${key}:${i}', ui2.rect(bubble_pad_x,
-					ty, w, line.height), style(text_color, text_size, false))
+				content << message_line_elements(line, '${key}:${i}', ui2.rect(bubble_pad_x + indent,
+					ty, w - indent, line.height), style(text_color, text_size, false))
 			}
 			ty += line.height
+			if line.quoted && (i + 1 == row.lines.len || !row.lines[i + 1].quoted) {
+				content << ui2.view('', ui2.rect(bubble_pad_x, quote_y, 3, ty - quote_y),
+					box(c_dim, 1.5), [])
+			}
 		}
 		if row.lines.len == 0 {
 			ty += line_h

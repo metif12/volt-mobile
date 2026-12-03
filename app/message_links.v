@@ -32,9 +32,11 @@ struct MessageLine {
 	spans  []MessageLineSpan
 	width  f64
 	height f64 = line_h
+	quoted bool
 }
 
 const https_prefix = 'https://'
+const message_quote_indent = 11.0
 
 fn valid_message_link(url string) bool {
 	parsed := urllib.parse(url) or { return false }
@@ -88,9 +90,64 @@ fn trim_message_link(url string) string {
 }
 
 fn wrap_message_text(text string, text_style ui2.TextStyle, width f64, allow_links bool, emotes map[string]bool) []MessageLine {
+	if !text.contains('> ') {
+		return wrap_message_content(text, text_style, width, allow_links, emotes, true)
+	}
+	runes := text.replace('\r\n', '\n').replace('\r', '\n').runes()
+	mut lines := []MessageLine{}
+	mut block := []string{}
+	mut quoted := false
+	mut quote_rest := false
+	mut code_end := 0
+	for line_start := 0; line_start <= runes.len; {
+		mut line_end := line_start
+		for line_end < runes.len && runes[line_end] != `\n` {
+			line_end++
+		}
+		line := runes[line_start..line_end].string()
+		mut prefix := 0
+		if !quote_rest && line_start >= code_end {
+			if line.starts_with('>>> ') {
+				prefix = 4
+				quote_rest = true
+			} else if line.starts_with('> ') {
+				prefix = 2
+			}
+		}
+		line_quoted := quote_rest || prefix > 0 || (quoted && line_start < code_end)
+		if line_quoted != quoted && block.len > 0 {
+			lines << wrap_message_block(block.join('\n'), text_style, width, allow_links, emotes, quoted)
+			block.clear()
+		}
+		quoted = line_quoted
+		block << line[prefix..]
+		// A matching code span can cover quote-like lines later in the message.
+		for i := math.max(line_start, code_end); !quote_rest && i < line_end; i++ {
+			if runes[i] == `\`` {
+				code_end = message_code_end(runes, i)
+				i = code_end - 1
+			}
+		}
+		line_start = line_end + 1
+	}
+	lines << wrap_message_block(block.join('\n'), text_style, width, allow_links, emotes, quoted)
+	return lines
+}
+
+fn wrap_message_block(text string, text_style ui2.TextStyle, width f64, allow_links bool, emotes map[string]bool, quoted bool) []MessageLine {
+	indent := if quoted { message_quote_indent } else { 0.0 }
+	lines := wrap_message_content(text, text_style, math.max(1.0, width - indent), allow_links,
+		emotes, false)
+	if !quoted {
+		return lines
+	}
+	return lines.map(MessageLine{ ...it, quoted: true, width: it.width + indent })
+}
+
+fn wrap_message_content(text string, text_style ui2.TextStyle, width f64, allow_links bool, emotes map[string]bool, standalone bool) []MessageLine {
 	if (allow_links && text.contains('://')) || (emotes.len > 0 && text.contains(':'))
 		|| text.contains('<s:') {
-		runes, spans := message_spans(text.runes(), allow_links, emotes, width)
+		runes, spans := message_spans(text.runes(), allow_links, emotes, width, standalone)
 		if spans.len > 0 {
 			return wrap_message_spans(runes, spans, text_style, width)
 		}

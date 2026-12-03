@@ -5,7 +5,7 @@ import math
 const inline_emote_size = 22.0
 const standalone_emote_size = 100.0
 
-fn message_spans(text []rune, allow_links bool, emotes map[string]bool, width f64) ([]rune, []MessageSpan) {
+fn message_spans(text []rune, allow_links bool, emotes map[string]bool, width f64, standalone bool) ([]rune, []MessageSpan) {
 	links := if allow_links || emotes.len > 0 { message_links(text) } else { []MessageLink{} }
 	mut runes := []rune{cap: text.len}
 	mut spans := []MessageSpan{}
@@ -32,7 +32,7 @@ fn message_spans(text []rune, allow_links bool, emotes map[string]bool, width f6
 						// The pack was deleted: show the shortcode, as the web does.
 						runes << ':${token.name}:'.runes()
 					} else {
-						limit := if i == 0 && token.end == text.len {
+						limit := if standalone && i == 0 && token.end == text.len {
 							standalone_emote_size
 						} else {
 							inline_emote_size
@@ -54,7 +54,7 @@ fn message_spans(text []rune, allow_links bool, emotes map[string]bool, width f6
 				if end > 0 {
 					name := text[i + 1..end].string()
 					if emotes[name] && !discord_emote_shortcode(text, i, end) {
-						limit := if i == 0 && end + 1 == text.len {
+						limit := if standalone && i == 0 && end + 1 == text.len {
 							standalone_emote_size
 						} else {
 							inline_emote_size
