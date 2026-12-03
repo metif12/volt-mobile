@@ -26,7 +26,7 @@
 			: (kind, value = "") => webkit.messageHandlers.voltVoice.postMessage({ kind, value });
 		try {
 			const options = JSON.parse(argument);
-			call = create_volt_voice_call(emit, options.ice_servers, { prefer_earpiece: true, video: true });
+			call = create_volt_voice_call(emit, options.ice_servers, { native_audio_routing: true, video: true });
 			document.body.append(call.remote_video, call.local_video);
 			const sdp = action === "offer" ? await call.offer({ camera: options.camera }) : await call.answer(options.sdp);
 			emit("description", sdp);

@@ -13,7 +13,7 @@ fn test_voice_call_layout_places_the_webview_above_the_call_panel() {
 	assert voice_video_frame(voice) == ''
 
 	unavailable := voice_call_layout(VoiceCall{ phase: .connected, video: 'unavailable' }, b, 24, 16)
-	assert unavailable.panel.height == 150
+	assert unavailable.panel.height == 206
 
 	for video in ['local', 'remote', 'both'] {
 		layout := voice_call_layout(VoiceCall{ phase: .connected, video: video }, b, 24, 16)
@@ -83,6 +83,43 @@ fn test_voice_call_options_and_independent_camera() {
 	handle_voice_media_event(mut a, VoiceMediaEvent{ generation: 1, kind: 'camera_done' })
 	assert !a.call.local_camera_on()
 	assert a.call.shows_video()
+}
+
+fn test_voice_call_speaker_choice_survives_video_changes() {
+	mut a := app()
+	saved := a.call
+	saved_language := a.active_language
+	defer {
+		a.call = saved
+		a.active_language = saved_language
+	}
+	a.active_language = .english
+	assert !call_buttons(VoiceCall{ phase: .incoming }).any(it.id == 'call_speaker')
+	a.call = VoiceCall{
+		phase:      .connecting
+		generation: 2
+	}
+	handle_voice_media_event(mut a, VoiceMediaEvent{ generation: 2, kind: 'connected' })
+	handle_voice_media_event(mut a, VoiceMediaEvent{ generation: 2, kind: 'speaker_done', value: 'false' })
+	assert !a.call.speaker_on
+	assert call_buttons(a.call).filter(it.id == 'call_speaker')[0].accessibility_label == 'Turn speaker on'
+	handle_voice_media_event(mut a, VoiceMediaEvent{ generation: 2, kind: 'video', value: 'remote' })
+	assert a.call.speaker_pending && a.call.speaker_request
+	handle_voice_media_event(mut a, VoiceMediaEvent{ generation: 2, kind: 'speaker_done', value: 'true' })
+	assert a.call.speaker_on
+	assert call_buttons(a.call).filter(it.id == 'call_speaker')[0].accessibility_label == 'Turn speaker off'
+	voice_action(mut a, 'call_speaker')
+	assert a.call.speaker_pending && !a.call.speaker_request
+	handle_voice_media_event(mut a, VoiceMediaEvent{ generation: 2, kind: 'speaker_done', value: 'false' })
+	handle_voice_media_event(mut a, VoiceMediaEvent{ generation: 2, kind: 'video', value: 'off' })
+	handle_voice_media_event(mut a, VoiceMediaEvent{ generation: 2, kind: 'video', value: 'local' })
+	assert !a.call.speaker_pending
+	assert !a.call.speaker_on
+	voice_action(mut a, 'call_speaker')
+	handle_voice_media_event(mut a, VoiceMediaEvent{ generation: 2, kind: 'speaker_done', value: 'true' })
+	handle_voice_media_event(mut a, VoiceMediaEvent{ generation: 2, kind: 'video', value: 'off' })
+	assert !a.call.speaker_pending
+	assert a.call.speaker_on
 }
 
 fn test_video_call_text_is_translated() {

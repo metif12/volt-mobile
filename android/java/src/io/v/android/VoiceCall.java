@@ -3,7 +3,10 @@ package im.volt.android;
 import android.Manifest;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
 import android.net.Uri;
+import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -34,6 +37,7 @@ final class VoiceCall {
 	private PermissionRequest microphone;
 	private PermissionRequest camera;
 	private int generation;
+	private boolean speakerOverride;
 
 	VoiceCall(VActivity activity) {
 		this.activity = activity;
@@ -172,6 +176,10 @@ final class VoiceCall {
 			case "video_frame":
 				placeVideo(argument);
 				break;
+			case "speaker":
+				boolean enabled = Boolean.parseBoolean(argument);
+				report(id, "speaker_done", setSpeaker(enabled) ? argument : "");
+				break;
 			case "close":
 				close();
 				break;
@@ -179,6 +187,33 @@ final class VoiceCall {
 				view.evaluateJavascript("volt_call_command(" + JSONObject.quote(action)
 					+ "," + JSONObject.quote(argument) + ")", null);
 				break;
+		}
+	}
+
+	private boolean setSpeaker(boolean enabled) {
+		AudioManager audio = activity.getSystemService(AudioManager.class);
+		if (audio == null) return false;
+		try {
+			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+				if (enabled) {
+					AudioDeviceInfo speaker = null;
+					for (AudioDeviceInfo device : audio.getAvailableCommunicationDevices()) {
+						if (device.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+							speaker = device;
+							break;
+						}
+					}
+					if (speaker == null || !audio.setCommunicationDevice(speaker)) return false;
+				} else {
+					audio.clearCommunicationDevice();
+				}
+			} else {
+				audio.setSpeakerphoneOn(enabled);
+			}
+			speakerOverride = enabled;
+			return true;
+		} catch (RuntimeException ex) {
+			return false;
 		}
 	}
 
@@ -191,6 +226,10 @@ final class VoiceCall {
 
 	private void close() {
 		generation = 0;
+		if (speakerOverride) {
+			setSpeaker(false);
+			speakerOverride = false;
+		}
 		if (microphone != null) {
 			microphone.deny();
 			microphone = null;

@@ -1,3 +1,4 @@
+#import <AVFoundation/AVFoundation.h>
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
 
@@ -15,9 +16,11 @@ typedef void (*VoltCallEvent)(int, const char *, const char *);
 	NSDictionary *options;
 	int generation;
 	VoltCallEvent event;
+	BOOL speakerOverride;
 }
 - (void)close;
 - (void)command:(NSString *)action argument:(NSString *)argument;
+- (void)setSpeaker:(BOOL)enabled;
 @end
 
 static VoltCallWebView *volt_call_webview;
@@ -111,6 +114,28 @@ static bool volt_ios_voice_supported(void) {
 		}];
 }
 
+- (void)setSpeaker:(BOOL)enabled {
+	AVAudioSession *session = AVAudioSession.sharedInstance;
+	AVAudioSessionCategoryOptions options = session.categoryOptions;
+	// WebKit can use VideoChat, whose default output is the speaker.
+	if (![session.category isEqualToString:AVAudioSessionCategoryPlayAndRecord]
+		|| [session.mode isEqualToString:AVAudioSessionModeVideoChat]
+		|| (options & AVAudioSessionCategoryOptionDefaultToSpeaker)) {
+		if (![session setCategory:AVAudioSessionCategoryPlayAndRecord mode:AVAudioSessionModeVoiceChat
+			options:(options & ~AVAudioSessionCategoryOptionDefaultToSpeaker) error:nil]) {
+			[self emit:@"speaker_done" value:@""];
+			return;
+		}
+	}
+	AVAudioSessionPortOverride route = enabled ? AVAudioSessionPortOverrideSpeaker : AVAudioSessionPortOverrideNone;
+	if ([session overrideOutputAudioPort:route error:nil]) {
+		speakerOverride = enabled;
+		[self emit:@"speaker_done" value:enabled ? @"true" : @"false"];
+	} else {
+		[self emit:@"speaker_done" value:@""];
+	}
+}
+
 - (void)backgrounded:(NSNotification *)notification {
 	[self emit:@"error" value:@"Call ended when Volt left the foreground"];
 	volt_ios_close_voice();
@@ -118,6 +143,9 @@ static bool volt_ios_voice_supported(void) {
 
 - (void)close {
 	[[NSNotificationCenter defaultCenter] removeObserver:self];
+	if (speakerOverride) {
+		[AVAudioSession.sharedInstance overrideOutputAudioPort:AVAudioSessionPortOverrideNone error:nil];
+	}
 	[view.configuration.userContentController removeScriptMessageHandlerForName:@"voltVoice"];
 	view.navigationDelegate = nil;
 	view.UIDelegate = nil;
@@ -187,6 +215,8 @@ static void volt_ios_voice_command(int generation, const char *action, const cha
 	if (!call || call->generation != generation) return;
 	if (strcmp(action, "close") == 0) {
 		volt_ios_close_voice();
+	} else if (strcmp(action, "speaker") == 0) {
+		[call setSpeaker:strcmp(argument, "true") == 0];
 	} else if (strcmp(action, "video_frame") == 0) {
 		double x, y, width, height;
 		if (sscanf(argument, "%lf,%lf,%lf,%lf", &x, &y, &width, &height) == 4) {

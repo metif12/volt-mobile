@@ -51,11 +51,15 @@ mut:
 	publishing bool
 	delivery   chan bool
 	// The WebView reports `unavailable`, `off`, `local`, `remote` or `both`.
-	video          string
-	video_frame    string
-	camera_pending bool
-	notice         string
-	notice_timer   ui2.TimerId
+	video           string
+	video_frame     string
+	camera_pending  bool
+	speaker_choice  ?bool
+	speaker_on      bool
+	speaker_request bool
+	speaker_pending bool
+	notice          string
+	notice_timer    ui2.TimerId
 }
 
 fn (call VoiceCall) local_camera_on() bool {
@@ -69,6 +73,22 @@ fn (call VoiceCall) shows_video() bool {
 fn (call VoiceCall) can_toggle_camera() bool {
 	return call.phase in [.outgoing, .connecting, .connected]
 		&& call.video in ['off', 'local', 'remote', 'both']
+}
+
+fn (call VoiceCall) wants_speaker() bool {
+	return call.speaker_choice or { call.shows_video() }
+}
+
+fn update_call_speaker(mut call VoiceCall, force bool) {
+	if call.phase != .connected || call.speaker_pending {
+		return
+	}
+	enable := call.wants_speaker()
+	if force || enable != call.speaker_on {
+		call.speaker_request = enable
+		call.speaker_pending = true
+		platform_voice_command(call.generation, 'speaker', enable.str())
+	}
 }
 
 fn start_voice_call(mut a App, camera bool) {
@@ -185,6 +205,12 @@ fn voice_action(mut a App, action string) {
 			if a.call.can_toggle_camera() && !a.call.camera_pending {
 				a.call.camera_pending = true
 				platform_voice_command(a.call.generation, 'camera', (!a.call.local_camera_on()).str())
+			}
+		}
+		'call_speaker' {
+			if a.call.phase == .connected && !a.call.speaker_pending {
+				a.call.speaker_choice = !a.call.speaker_on
+				update_call_speaker(mut a.call, false)
 			}
 		}
 		'call_close' {
@@ -315,13 +341,26 @@ fn handle_voice_media_event(mut a App, event VoiceMediaEvent) {
 				if a.call.phase == .connecting {
 					volt_cancel_timer(a.call.deadline)
 					a.call.phase = .connected
+					update_call_speaker(mut a.call, true)
 				}
 			}
 			'video' {
 				a.call.video = event.value
+				update_call_speaker(mut a.call, false)
 			}
 			'camera_done' {
 				a.call.camera_pending = false
+			}
+			'speaker_done' {
+				a.call.speaker_pending = false
+				if event.value == '' {
+					show_voice_notice(mut a, 'Could not switch call audio')
+				} else {
+					a.call.speaker_on = event.value == 'true'
+				}
+				if a.call.wants_speaker() != a.call.speaker_request {
+					update_call_speaker(mut a.call, false)
+				}
 			}
 			'notice' {
 				show_voice_notice(mut a, event.value)
@@ -460,7 +499,7 @@ fn voice_call_layout(call VoiceCall, b ui2.Rect, top f64, bottom f64) VoiceCallL
 	if call.notice != '' {
 		height += 36
 	}
-	if call.can_toggle_camera() {
+	if call.can_toggle_camera() || call.phase == .connected {
 		height += 56
 	}
 	x := (b.width - width) / 2
@@ -580,8 +619,33 @@ fn voice_call_view(call VoiceCall, notice string, b ui2.Rect, top f64, bottom f6
 		} else {
 			tr('Start video')
 		},
-			ui2.rect(x + 16, button_y + 56, width - 32, 44), box(bg, 8),
+			ui2.rect(x + 16, button_y + 56, if connected { button_w } else { width - 32 }, 44), box(bg, 8),
 			centered(if call.camera_pending { c_dim } else { fg }, 16, true))
+	}
+	if connected {
+		frame := if call.can_toggle_camera() {
+			ui2.rect(x + 32 + button_w, button_y + 56, button_w, 44)
+		} else {
+			ui2.rect(x + 16, button_y + 56, width - 32, 44)
+		}
+		button := ui2.button('call_speaker', tr('Speaker'), frame,
+			box(if call.speaker_on { c_text } else { c_input }, 8),
+			centered(if call.speaker_pending {
+				c_dim
+			} else if call.speaker_on {
+				c_nav
+			} else {
+				c_text
+			},
+				16, true))
+		children << ui2.Element{
+			...button
+			accessibility_label: if call.speaker_on {
+				tr('Turn speaker off')
+			} else {
+				tr('Turn speaker on')
+			}
+		}
 	}
 	return ui2.view('voice_call', b, box(if call.shows_video() { u32(0) } else { c_nav }, 0),
 		children)
