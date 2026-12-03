@@ -1,8 +1,11 @@
 --- a/uikit/ui_ios.v
 +++ b/uikit/ui_ios.v
-@@ -447,9 +447,20 @@
- }
- 
+@@ -444,13 +444,52 @@
+ 		return macos.msg_id_f64(macos.get_class('UIFont'), 'boldSystemFontOfSize:', size)
+ 	}
+ 	return macos.msg_id_f64(macos.get_class('UIFont'), 'systemFontOfSize:', size)
++}
++
 +fn styled_font(size f64, bold bool, family string) macos.Id {
 +	if family != '' {
 +		face := macos.msg_id_id_f64(macos.get_class('UIFont'), 'fontWithName:size:',
@@ -14,63 +17,126 @@
 +	return font(size, bold)
 +}
 +
++// UIFontDescriptorSymbolicTraits bits.
++const font_trait_italic = u64(1)
++const font_trait_bold = u64(2)
++
++// style_font is styled_font with the style's italic and bold traits applied.
++fn style_font(style TextStyle) macos.Id {
++	f := styled_font(style.size, style.bold, style.font_family)
++	traits := (if style.italic { font_trait_italic } else { u64(0) }) | (if style.bold {
++		font_trait_bold
++	} else {
++		u64(0)
++	})
++	if traits == 0 {
++		return f
++	}
++	descriptor := macos.msg_id(f, 'fontDescriptor')
++	current := macos.msg_u64(descriptor, 'symbolicTraits') & 0xffffffff
++	if current & traits == traits {
++		return f
++	}
++	styled := macos.msg_id_u64(descriptor, 'fontDescriptorWithSymbolicTraits:', current | traits)
++	if styled == unsafe { nil } {
++		return f
++	}
++	// Size 0 keeps the descriptor's size.
++	return macos.msg_id_id_f64(macos.get_class('UIFont'), 'fontWithDescriptor:size:', styled, 0)
+ }
+ 
  // ios_measure_text_width measures text in the font labels are given; a UILabel
  // draws its text with no inset.
  fn ios_measure_text_width(text string, style TextStyle) f64 {
  	attrs := macos.msg_id2(macos.get_class('NSDictionary'), 'dictionaryWithObject:forKey:',
 -		font(style.size, style.bold), macos.nsstring('NSFont'))
-+		styled_font(style.size, style.bold, style.font_family), macos.nsstring('NSFont'))
++		style_font(style), macos.nsstring('NSFont'))
  	attributed := macos.msg_id2(macos.alloc('NSAttributedString'), 'initWithString:attributes:',
  		macos.nsstring(text), attrs)
-@@ -902,5 +913,5 @@
+ 	width := macos.msg_point(attributed, 'size').x
+@@ -901,7 +940,7 @@
+ 	return scroll
  }
  
 -fn new_label_view(frame Rect, t string, text_hex u32, size f64, bold bool, align int, lines int, valign VAlign, boxed bool) View {
-+fn new_label_view(frame Rect, t string, text_hex u32, size f64, bold bool, family string, align int, lines int, valign VAlign, boxed bool) View {
++fn new_label_view(frame Rect, t string, style TextStyle, align int, lines int, valign VAlign, boxed bool) View {
  	inner := if boxed {
  		Rect{
-@@ -913,5 +924,5 @@
+ 			width:  frame.width
+@@ -912,14 +951,13 @@
+ 	}
  	lbl := macos.msg_id_rect(macos.alloc('UILabel'), 'initWithFrame:', native_rect(inner))
  	if !boxed {
 -		update_label_view(lbl, frame, t, text_hex, size, bold, align, lines, valign, boxed)
-+		update_label_view(lbl, frame, t, text_hex, size, bold, family, align, lines, valign, boxed)
++		update_label_view(lbl, frame, t, style, align, lines, valign, boxed)
  		return lbl
  	}
-@@ -919,5 +930,5 @@
+ 	container := macos.msg_id_rect(macos.alloc('UIView'), 'initWithFrame:', native_rect(frame))
  	macos.msg_void1(container, 'addSubview:', lbl)
  	macos.release(lbl)
 -	update_label_view(container, frame, t, text_hex, size, bold, align, lines, valign,
-+	update_label_view(container, frame, t, text_hex, size, bold, family, align, lines, valign,
- 		boxed)
+-		boxed)
++	update_label_view(container, frame, t, style, align, lines, valign, boxed)
  	return container
-@@ -940,10 +951,10 @@
+ }
+ 
+@@ -939,12 +977,32 @@
+ 	return View(macos.msg_id_u64(subviews, 'objectAtIndex:', 0))
  }
  
 -fn update_label_view(view View, frame Rect, t string, text_hex u32, size f64, bold bool, align int, lines int, valign VAlign, boxed bool) {
-+fn update_label_view(view View, frame Rect, t string, text_hex u32, size f64, bold bool, family string, align int, lines int, valign VAlign, boxed bool) {
++fn update_label_view(view View, frame Rect, t string, style TextStyle, align int, lines int, valign VAlign, boxed bool) {
  	macos.msg_void_rect(view, 'setFrame:', native_rect(frame))
  	lbl := if boxed { label_text_view(view) } else { view }
- 	macos.msg_void1(lbl, 'setText:', macos.nsstring(t))
- 	macos.msg_void1(lbl, 'setTextColor:', ios.color(text_hex))
+-	macos.msg_void1(lbl, 'setText:', macos.nsstring(t))
+-	macos.msg_void1(lbl, 'setTextColor:', ios.color(text_hex))
 -	macos.msg_void1(lbl, 'setFont:', font(size, bold))
-+	macos.msg_void1(lbl, 'setFont:', styled_font(size, bold, family))
++	text_font := style_font(style)
++	text_color := ios.color(style.color)
++	macos.msg_void1(lbl, 'setTextColor:', text_color)
++	macos.msg_void1(lbl, 'setFont:', text_font)
++	if style.underline || style.strikethrough {
++		attrs := macos.msg_id(macos.get_class('NSMutableDictionary'), 'dictionary')
++		macos.msg_void2(attrs, 'setObject:forKey:', text_font, macos.nsstring('NSFont'))
++		macos.msg_void2(attrs, 'setObject:forKey:', text_color, macos.nsstring('NSColor'))
++		single := macos.msg_id_u64(macos.get_class('NSNumber'), 'numberWithInteger:', 1)
++		if style.underline {
++			macos.msg_void2(attrs, 'setObject:forKey:', single, macos.nsstring('NSUnderline'))
++		}
++		if style.strikethrough {
++			macos.msg_void2(attrs, 'setObject:forKey:', single, macos.nsstring('NSStrikethrough'))
++		}
++		attributed := macos.msg_id2(macos.alloc('NSAttributedString'), 'initWithString:attributes:',
++			macos.nsstring(t), attrs)
++		macos.msg_void1(lbl, 'setAttributedText:', attributed)
++		macos.release(attributed)
++	} else {
++		// Plain text also drops an earlier attributed string's decorations.
++		macos.msg_void1(lbl, 'setText:', macos.nsstring(t))
++	}
  	macos.msg_void_i64(lbl, 'setTextAlignment:', i64(align))
  	budget := label_line_budget(lines)
-@@ -1060,5 +1071,5 @@
+ 	macos.msg_void_i64(lbl, 'setNumberOfLines:', i64(budget))
+@@ -1059,7 +1117,7 @@
+ 	macos.msg_void_rect(view, 'setFrame:', native_rect(el.frame))
  	set_box_background(view, el.box)
  	macos.msg_void1(view, 'setTextColor:', ios.color(el.text_style.color))
 -	macos.msg_void1(view, 'setFont:', font(el.text_style.size, el.text_style.bold))
 +	macos.msg_void1(view, 'setFont:', styled_font(el.text_style.size, el.text_style.bold, el.text_style.font_family))
  	macos.msg_void_bool(view, 'setEditable:', !el.readonly && el.enabled)
  	macos.msg_void_bool(view, 'setSelectable:', true)
-@@ -1071,5 +1082,5 @@
+ 	macos.msg_void_bool(view, 'setScrollEnabled:', !el.disable_scroll)
+@@ -1070,7 +1128,7 @@
+ }
  
  fn new_dropdown_view(el Element) View {
 -	view := new_button_view(el.frame, el.text, el.box, el.text_style.color, el.text_style.size, el.text_style.bold, el.text_style.lines)
 +	view := new_button_view(el.frame, el.text, el.box, el.text_style.color, el.text_style.size, el.text_style.bold, el.text_style.font_family, el.text_style.lines)
  	update_dropdown_view(view, el, true)
  	return view
-@@ -1086,14 +1097,14 @@
+ }
+@@ -1085,22 +1143,22 @@
+ 	native_configure_dropdown(view, el.menu)
  }
  
 -fn new_button_view(frame Rect, title string, box BoxStyle, text_hex u32, size f64, bold bool, lines int) View {
@@ -88,42 +154,50 @@
 +fn update_button_view(btn View, frame Rect, title string, box BoxStyle, text_hex u32, size f64, bold bool, family string, lines int) {
  	macos.msg_void_rect(btn, 'setFrame:', native_rect(frame))
  	macos.msg_void2(btn, 'setTitle:forState:', macos.nsstring(title), macos.Id(usize(0)))
-@@ -1101,5 +1112,5 @@
+ 	macos.msg_void2(btn, 'setTitleColor:forState:', ios.color(text_hex), macos.Id(usize(0)))
  	set_box_background(btn, box)
  	title_label := macos.msg_id(btn, 'titleLabel')
 -	macos.msg_void1(title_label, 'setFont:', font(size, bold))
 +	macos.msg_void1(title_label, 'setFont:', styled_font(size, bold, family))
  	set_corner_radius(btn, box.radius)
  	macos.msg_void_i64(title_label, 'setNumberOfLines:', i64(lines))
-@@ -1114,5 +1125,5 @@
+ 	macos.msg_void_i64(title_label, 'setTextAlignment:', 1)
+@@ -1113,13 +1171,13 @@
+ }
  
  fn new_checkbox_view(el Element) View {
 -	view := new_button_view(el.frame, checkbox_title(el), el.box, el.text_style.color, el.text_style.size, el.text_style.bold, el.text_style.lines)
 +	view := new_button_view(el.frame, checkbox_title(el), el.box, el.text_style.color, el.text_style.size, el.text_style.bold, el.text_style.font_family, el.text_style.lines)
  	update_checkbox_view(view, el)
  	return view
-@@ -1120,5 +1131,5 @@
+ }
  
  fn update_checkbox_view(view View, el Element) {
 -	update_button_view(view, el.frame, checkbox_title(el), el.box, el.text_style.color, el.text_style.size, el.text_style.bold, el.text_style.lines)
 +	update_button_view(view, el.frame, checkbox_title(el), el.box, el.text_style.color, el.text_style.size, el.text_style.bold, el.text_style.font_family, el.text_style.lines)
  	macos.msg_void_i64(view, 'setContentHorizontalAlignment:', 1)
  }
-@@ -1139,5 +1150,5 @@
+ 
+@@ -1138,7 +1196,7 @@
+ }
  
  fn new_toggle_button_view(el Element) View {
 -	view := new_button_view(el.frame, el.text, el.box, el.text_style.color, el.text_style.size, el.text_style.bold, el.text_style.lines)
 +	view := new_button_view(el.frame, el.text, el.box, el.text_style.color, el.text_style.size, el.text_style.bold, el.text_style.font_family, el.text_style.lines)
  	update_toggle_button_view(view, el)
  	return view
-@@ -1147,5 +1158,5 @@
+ }
+@@ -1146,7 +1204,7 @@
+ fn update_toggle_button_view(view View, el Element) {
  	box := if el.checked { el.toggle_down_box } else { el.box }
  	style := if el.checked { el.toggle_down_text_style } else { el.text_style }
 -	update_button_view(view, el.frame, el.text, box, style.color, style.size, style.bold, style.lines)
 +	update_button_view(view, el.frame, el.text, box, style.color, style.size, style.bold, style.font_family, style.lines)
  	macos.msg_void_bool(view, 'setSelected:', el.checked)
  }
-@@ -1208,15 +1219,15 @@
+ 
+@@ -1207,17 +1265,17 @@
+ 	return value
  }
  
 -fn new_text_field_view(frame Rect, placeholder string, t string, box BoxStyle, text_hex u32, size f64, keyboard int, secure bool) View {
@@ -143,11 +217,13 @@
 +	macos.msg_void1(field, 'setFont:', styled_font(size, false, family))
  	macos.msg_void1(field, 'setPlaceholder:', macos.nsstring(placeholder))
  	if declared_text_changed && macos.utf8_string(macos.msg_id(field, 'text')) != t {
-@@ -1434,9 +1445,9 @@
+ 		macos.msg_void1(field, 'setText:', macos.nsstring(t))
+@@ -1433,19 +1491,19 @@
+ 		.view, .opengl { new_native_view(el.frame, el.box, el.button_behavior) }
  		.scroll { new_scroll_view(el.frame, el.box) }
  		.label {
 -			new_label_view(el.frame, el.text, el.text_style.color, el.text_style.size, el.text_style.bold, align_value(el.text_style.align), el.text_style.lines, el.text_style.valign, label_needs_container(el))
-+			new_label_view(el.frame, el.text, el.text_style.color, el.text_style.size, el.text_style.bold, el.text_style.font_family, align_value(el.text_style.align), el.text_style.lines, el.text_style.valign, label_needs_container(el))
++			new_label_view(el.frame, el.text, el.text_style, align_value(el.text_style.align), el.text_style.lines, el.text_style.valign, label_needs_container(el))
  		}
  		.image { new_image_view(el.frame, el.image_path, el.rotation, el.text_style.color) }
  		.button {
@@ -155,7 +231,8 @@
 +			new_button_view(el.frame, el.text, el.box, el.text_style.color, el.text_style.size, el.text_style.bold, el.text_style.font_family, el.text_style.lines)
  		}
  		.checkbox { new_checkbox_view(el) }
-@@ -1445,6 +1456,6 @@
+ 		.switch_control { new_switch_control_view(el) }
+ 		.toggle_button { new_toggle_button_view(el) }
  		.dropdown { new_dropdown_view(el) }
  		.text_field {
 -			field := new_text_field_view(el.frame, el.placeholder, el.text, el.box, el.text_style.color, el.text_style.size, el.keyboard, el.secure)
@@ -164,24 +241,28 @@
 +			update_text_field_view(field, el.frame, el.placeholder, el.text, el.box, el.text_style.color, el.text_style.size, el.text_style.font_family, el.keyboard, el.secure, el.autocorrect, true, el.padding_left, el.readonly, el.enabled)
  			field
  		}
-@@ -1468,5 +1479,5 @@
+ 		.text_area { new_text_area_view(el) }
+@@ -1467,20 +1525,20 @@
+ 			set_corner_radius(native, el.box.radius)
  		}
  		.label {
 -			update_label_view(native, el.frame, el.text, el.text_style.color, el.text_style.size, el.text_style.bold, align_value(el.text_style.align), el.text_style.lines, el.text_style.valign, label_needs_container(el))
-+			update_label_view(native, el.frame, el.text, el.text_style.color, el.text_style.size, el.text_style.bold, el.text_style.font_family, align_value(el.text_style.align), el.text_style.lines, el.text_style.valign, label_needs_container(el))
++			update_label_view(native, el.frame, el.text, el.text_style, align_value(el.text_style.align), el.text_style.lines, el.text_style.valign, label_needs_container(el))
  		}
  		.image {
-@@ -1474,5 +1485,5 @@
+ 			update_image_view(native, el.frame, el.image_path, el.rotation, el.text_style.color)
  		}
  		.button {
 -			update_button_view(native, el.frame, el.text, el.box, el.text_style.color, el.text_style.size, el.text_style.bold, el.text_style.lines)
 +			update_button_view(native, el.frame, el.text, el.box, el.text_style.color, el.text_style.size, el.text_style.bold, el.text_style.font_family, el.text_style.lines)
  		}
  		.checkbox { update_checkbox_view(native, el) }
-@@ -1481,5 +1492,5 @@
+ 		.switch_control { update_switch_control_view(native, el) }
+ 		.toggle_button { update_toggle_button_view(native, el) }
  		.dropdown { update_dropdown_view(native, el, declared_text_changed) }
  		.text_field {
 -			update_text_field_view(native, el.frame, el.placeholder, el.text, el.box, el.text_style.color, el.text_style.size, el.keyboard, el.secure, el.autocorrect, declared_text_changed, el.padding_left, el.readonly, el.enabled)
 +			update_text_field_view(native, el.frame, el.placeholder, el.text, el.box, el.text_style.color, el.text_style.size, el.text_style.font_family, el.keyboard, el.secure, el.autocorrect, declared_text_changed, el.padding_left, el.readonly, el.enabled)
  		}
  		.text_area { update_text_area_view(native, el, declared_text_changed) }
+ 		.slider { update_slider_view(native, el) }
