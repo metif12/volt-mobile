@@ -21,6 +21,14 @@ ui2 must be linked into `~/.vmodules/ui2`.
 - Direct messages and server channels, unread counts, online state.
 - Search chat history from the chat header and tap a result to open the
   original message. Volt decrypts encrypted history on the device.
+- On Android, emoji in messages, reactions and the composer are drawn with
+  the image set in `static/img/emoji/` on the server instead of the device
+  font. The set is 72 px or larger PNGs named by code point (`1f601.png`,
+  `2764-fe0f.png`; names with or without `fe0f` both work) and an
+  `index.txt` listing them (`ls *.png > index.txt`). The app downloads the
+  list once a day and each image the first time it shows it. Emoji missing
+  from the set, and every emoji when there's no `index.txt`, use the system
+  font. Replacing the set clears the cached images.
 - Custom sticker packs, shared with the web client. Messages show pack
   stickers (`<s:name:id>`), with images cached in `stickers/` in the data
   directory. The composer's sticker picker lists installed packs above the

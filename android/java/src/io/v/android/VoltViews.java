@@ -101,6 +101,18 @@ final class VoltViews {
 				if (r - l != oldR - oldL || b - t != oldB - oldT) requestFrame();
 			}
 		});
+		VoltEmoji.init(activity, new Runnable() {
+			@Override public void run() { refreshEmoji(); }
+		});
+	}
+
+	// A new emoji image set: configure every text view again.
+	private void refreshEmoji() {
+		for (Mounted item : mounted.values()) {
+			item.signature = "";
+			if (item.view instanceof NativeField) ((NativeField)item.view).applyEmoji();
+		}
+		requestFrame();
 	}
 
 	void setResumed(boolean resumed) {
@@ -370,7 +382,10 @@ final class VoltViews {
 				int lines = node.getInt("lines");
 				text.setMaxLines(lines > 0 ? lines : Integer.MAX_VALUE);
 				text.setEllipsize(TextUtils.TruncateAt.END);
-				if (!TextUtils.equals(text.getText(), node.getString("text"))) text.setText(node.getString("text"));
+				String value = node.getString("text");
+				if (!TextUtils.equals(text.getText(), value) || item.signature.isEmpty()) {
+					text.setText(VoltEmoji.wrap(value, text));
+				}
 			}
 		}
 
@@ -628,11 +643,12 @@ final class VoltViews {
 
 	private final class NativeField extends EditText {
 		private final boolean composer;
+		private final boolean secure;
 
 		NativeField(String id, boolean multiline, JSONObject node) throws JSONException {
 			super(activity);
 			composer = id.equals("composer");
-			boolean secure = node.getBoolean("secure");
+			secure = node.getBoolean("secure");
 			setSingleLine(!multiline);
 			setInputType(InputType.TYPE_CLASS_TEXT
 				| (secure ? InputType.TYPE_TEXT_VARIATION_PASSWORD : 0)
@@ -643,6 +659,12 @@ final class VoltViews {
 			setImeOptions(multiline ? EditorInfo.IME_FLAG_NO_ENTER_ACTION
 				: id.equals("login_user") ? EditorInfo.IME_ACTION_NEXT : EditorInfo.IME_ACTION_DONE);
 			setText(node.getString("text"));
+			applyEmoji();
+			addTextChangedListener(new TextWatcher() {
+				@Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+				@Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+				@Override public void afterTextChanged(Editable text) { applyEmoji(); }
+			});
 			final String submit = node.getString("submit");
 			if (!submit.isEmpty()) {
 				setOnEditorActionListener(new TextView.OnEditorActionListener() {
@@ -662,6 +684,11 @@ final class VoltViews {
 					}
 				});
 			}
+		}
+
+		void applyEmoji() {
+			// Passwords show their masking characters only.
+			if (!secure) VoltEmoji.apply(getText(), this);
 		}
 
 		@Override public boolean onTextContextMenuItem(int action) {
