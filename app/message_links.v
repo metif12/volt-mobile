@@ -17,6 +17,7 @@ struct MessageSpan {
 	url    string
 	emote  string
 	format u8
+	color  u32
 	// A pack sticker's id; emote then holds its shortcode.
 	sticker int
 	size    f64
@@ -190,7 +191,7 @@ fn wrap_message_inline(text string, text_style ui2.TextStyle, width f64, allow_l
 		}
 		runes, spans := message_spans(plain, formats, allow_links, emotes, width, standalone && formats.len == 0)
 		if spans.len > 0 {
-			return wrap_message_spans(runes, spans, text_style, width)
+			return wrap_message_spans(runes, spans, text_style, width, false)
 		}
 		// Stickers from deleted packs became their shortcodes.
 		return wrap_plain_message_text(runes.string(), text_style, width)
@@ -205,11 +206,12 @@ fn wrap_plain_message_text(text string, text_style ui2.TextStyle, width f64) []M
 	})
 }
 
-fn wrap_message_spans(runes []rune, spans []MessageSpan, text_style ui2.TextStyle, width f64) []MessageLine {
+fn wrap_message_spans(runes []rune, spans []MessageSpan, text_style ui2.TextStyle, width f64, preserve_spaces bool) []MessageLine {
 	widths := TextWidths{
-		text:  runes
-		style: text_style
-		spans: spans.filter(it.emote != '' || it.format != 0)
+		text:            runes
+		style:           text_style
+		spans:           spans.filter(it.emote != '' || it.format != 0)
+		preserve_spaces: preserve_spaces
 	}
 	mut lines := []MessageLine{}
 	mut next_span := 0
@@ -280,7 +282,11 @@ fn message_line_elements(line MessageLine, key string, frame ui2.Rect, text_styl
 			span_width := math.min(frame.width - span.x, math.ceil(span.end_x - span.x) + 1)
 			span_text := runes[span.start..span.end].string()
 			if span.url == '' {
-				span_style := message_text_style(text_style, span.format)
+				span_style := if span.color != 0 {
+					ui2.TextStyle{ ...text_style, color: span.color }
+				} else {
+					message_text_style(text_style, span.format)
+				}
 				span_frame := ui2.rect(span_x, frame.y, span_width, frame.height)
 				if span.format & message_code != 0 {
 					elements << ui2.view('', span_frame, box(c_panel, 3), [

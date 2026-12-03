@@ -68,10 +68,11 @@ fn message_code_ranges(text []rune) []MessageCodeRange {
 	return ranges
 }
 
-fn message_code_block_body(code []rune) string {
+fn message_code_block_body(code []rune) (string, string) {
 	mut body_start := 0
 	mut end := code.len
 	mut info_end := 0
+	mut language := ''
 	for info_end < end && code[info_end] in [` `, `\t`] {
 		info_end++
 	}
@@ -87,6 +88,7 @@ fn message_code_block_body(code []rune) string {
 		info_end++
 	}
 	if info_end < end && code[info_end] == `\n` {
+		language = code[..info_end].string().trim_space().to_lower()
 		body_start = info_end + 1
 	}
 	mut fence_indent := end
@@ -96,24 +98,22 @@ fn message_code_block_body(code []rune) string {
 	if fence_indent > body_start && code[fence_indent - 1] == `\n` {
 		end = fence_indent - 1
 	}
-	return code[body_start..end].string()
+	return code[body_start..end].string(), language
 }
 
 fn wrap_message_code_block(body []rune, text_style ui2.TextStyle, width f64) []MessageLine {
-	code := message_code_block_body(body).replace('\t', '    ').runes()
-	widths := TextWidths{
-		text:            code
-		style:           message_text_style(text_style, message_code)
-		preserve_spaces: true
-	}
-	rows := wrapped_text_rows(widths, math.max(1.0, width - 2 * message_code_padding))
-	mut lines := []MessageLine{cap: rows.len}
-	for i, row in rows {
-		lines << MessageLine{
-			text:              code[row.start..row.end].string()
-			width:             widths.measure(row.start, row.end) + 2 * message_code_padding
+	source, language := message_code_block_body(body)
+	code := source.replace('\t', '    ')
+	code_style := message_text_style(text_style, message_code)
+	spans := message_code_spans(code, language, code_style)
+	mut lines := wrap_message_spans(code.runes(), spans, code_style,
+		math.max(1.0, width - 2 * message_code_padding), true)
+	for i, line in lines {
+		lines[i] = MessageLine{
+			...line
+			width:             line.width + 2 * message_code_padding
 			code_block:        true
-			code_block_height: if i == 0 { rows.len * line_h } else { 0.0 }
+			code_block_height: if i == 0 { lines.len * line_h } else { 0.0 }
 		}
 	}
 	return lines

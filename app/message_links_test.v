@@ -33,7 +33,7 @@ fn test_multiline_quote_and_code_preserve_literal_markers() {
 
 fn test_code_blocks_keep_indentation_blank_lines_and_literal_markup() {
 	text_style := style(c_text, text_size, false)
-	text := 'Before\n```c++\n    **literal**\n\n    https://example.com\n```\nAfter'
+	text := 'Before\n```unknown-language\n    **literal**\n\n    https://example.com\n```\nAfter'
 	lines := wrap_message_text(text, text_style, 280, true, {})
 	assert lines.map(it.text) == ['Before', '    **literal**', '', '    https://example.com', 'After']
 	assert lines.map(it.code_block) == [false, true, true, true, false]
@@ -60,6 +60,26 @@ fn test_inline_code_keeps_url_literal_and_text_after_it_linked() {
 	assert lines[0].spans[1].url == url
 	elements := message_line_elements(lines[0], 'inline_code', ui2.rect(0, 0, 700, line_h), text_style)
 	assert elements[0].children[0].text_style.font_family == interface_font_family('monospace', false)
+}
+
+fn test_tagged_code_colors_language_tokens_and_keeps_code_text() {
+	text_style := style(c_text, text_size, false)
+	for language, source in {
+		'Go': 'func main() { println(42) }'
+		'c':  'int main(void) { return 42; }'
+		'v':  'fn main() { println(42) }'
+		'py': 'return 42'
+	} {
+		lines := wrap_message_text('```${language}\n${source}\n```', text_style, 500, true, {})
+		assert lines.len == 1 && lines[0].text == source
+		assert lines[0].spans.len >= 2
+		assert lines[0].spans.all(it.color != 0 && it.url == '')
+	}
+	palette := ui2.code_editor_theme(true)
+	assert message_code_spans('#include <stdio.h>', 'c', text_style)[0].color == palette.attribute
+	assert message_code_spans("var := r'\\d+'", 'v', text_style).map(it.start).sorted() ==
+		message_code_spans("var := r'\\d+'", 'v', text_style).map(it.start)
+	assert message_code_spans('func main() {}', 'unknown-language', text_style).len == 0
 }
 
 fn test_emphasis_keeps_styles_on_wrapped_quote_text_and_links() {
