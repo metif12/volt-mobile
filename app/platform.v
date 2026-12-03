@@ -31,6 +31,8 @@ fn C.volt_ios_install_paste_command(cb fn ()) int
 fn C.volt_ios_take_paste() int
 fn C.volt_android_cancel_chat_notification(chat_id int)
 fn C.volt_android_cancel_all_notifications()
+fn C.volt_android_toggle_nice_emoji()
+fn C.volt_android_nice_emoji_state() int
 fn C.volt_android_set_connection_service(run int, session int)
 fn C.volt_android_open_notification_settings()
 fn C.volt_android_open_battery_settings()
@@ -271,6 +273,27 @@ fn platform_has_notifications() bool {
 fn platform_seen_chat(chat_id int) {
 	$if android {
 		C.volt_android_cancel_chat_notification(chat_id)
+	}
+}
+
+// Android draws emoji from the downloaded nice emoji pack while this is on.
+const nice_emoji_off = -1
+const nice_emoji_failed = -2
+const nice_emoji_ready = 100
+
+fn platform_toggle_nice_emoji() {
+	$if android {
+		C.volt_android_toggle_nice_emoji()
+	}
+}
+
+// platform_nice_emoji_state is nice_emoji_off, nice_emoji_failed, the percent
+// of the pack prepared, or nice_emoji_ready.
+fn platform_nice_emoji_state() int {
+	$if android {
+		return C.volt_android_nice_emoji_state()
+	} $else {
+		return nice_emoji_off
 	}
 }
 

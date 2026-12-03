@@ -11,19 +11,17 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.text.Spannable;
 import android.text.SpannableString;
+import android.text.TextUtils;
 import android.text.style.ReplacementSpan;
 import android.util.LruCache;
 import android.view.View;
 import android.widget.TextView;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.ref.WeakReference;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -34,19 +32,27 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import javax.net.ssl.HttpsURLConnection;
 
-// Draws emoji with the image set published at /static/img/emoji/ instead of the
-// device font, so every Android version shows the same emoji. index.txt lists
-// the available images by their code points (e.g. 1f601, 2764-fe0f). Without
-// it, or for an emoji the set lacks, the system font draws the emoji.
+// Draws emoji with the optional "nice emoji" pack instead of the device font,
+// so every Android version shows the same emoji. The pack is a zip of WebP
+// images named by code point (1f601.webp, 2764-fe0f.webp), built by
+// scripts/build-nice-emoji.sh and downloaded when the setting is turned on.
+// Emoji the pack lacks use the system font.
 final class VoltEmoji {
-	private static final String ORIGIN = "https://app.volt.im/static/img/emoji/";
-	private static final long MANIFEST_MAX_AGE_MS = 24L * 60 * 60 * 1000;
+	private static final String PACK = "nice-emoji-1";
+	private static final String PACK_URL = "https://app.volt.im/static/emoji/" + PACK + ".zip";
+	private static final long PACK_SIZE = 9_821_506L;
+	private static final String PACK_SHA256 = "132e49ba99d7e9853f7082d1f85d3b791bcfa80cceaaf8a5250ea85fdc8a611a";
+	private static final String PREFS = "volt_emoji";
+	private static final String PREF_ENABLED = "nice";
 	private static final long RETRY_MS = 60_000;
-	private static final int MAX_MANIFEST_BYTES = 1024 * 1024;
-	private static final int MAX_IMAGE_BYTES = 256 * 1024;
+
+	static final int STATE_OFF = -1;
+	static final int STATE_FAILED = -2;
+	static final int STATE_READY = 100;
 
 	private static final Handler main = new Handler(Looper.getMainLooper());
 	private static final ExecutorService loader = Executors.newFixedThreadPool(2);
+	private static final ExecutorService installer = Executors.newSingleThreadExecutor();
 	private static final LruCache<String, Bitmap> bitmaps = new LruCache<String, Bitmap>(4 * 1024 * 1024) {
 		@Override protected int sizeOf(String key, Bitmap image) {
 			return image.getAllocationByteCount();
@@ -54,76 +60,209 @@ final class VoltEmoji {
 	};
 	private static final HashMap<String, ArrayList<WeakReference<View>>> waiting = new HashMap<>();
 	private static final HashMap<String, Long> failed = new HashMap<>();
-	private static volatile Set<String> available = Collections.emptySet();
-	private static File dir;
+	private static Set<String> available = Collections.emptySet();
+	private static volatile int state = STATE_OFF;
+	private static volatile int request;
+	private static Context app;
+	private static File root;
 	private static Runnable onChange;
+	private static Runnable onProgress;
 
 	private VoltEmoji() {}
 
-	// Call on the main thread. changed runs when a new image set becomes available.
-	static void init(Context context, Runnable changed) {
+	// Call on the main thread. changed runs when the emoji images change, and
+	// progress when the setting's state does.
+	static void init(Context context, Runnable changed, Runnable progress) {
 		onChange = changed;
-		if (dir != null) return;
-		dir = new File(context.getFilesDir(), "emoji");
-		dir.mkdirs();
-		loader.execute(new Runnable() {
-			@Override public void run() { loadManifest(); }
+		onProgress = progress;
+		if (app != null) return;
+		app = context.getApplicationContext();
+		root = app.getNoBackupFilesDir();
+		if (prefs().getBoolean(PREF_ENABLED, false)) start(++request);
+	}
+
+	private static android.content.SharedPreferences prefs() {
+		return app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+	}
+
+	static int state() {
+		return state;
+	}
+
+	// Main thread only.
+	static void toggle() {
+		if (app == null) return;
+		boolean on = !prefs().getBoolean(PREF_ENABLED, false);
+		prefs().edit().putBoolean(PREF_ENABLED, on).apply();
+		final int id = ++request;
+		if (on) {
+			start(id);
+		} else {
+			state = STATE_OFF;
+			publish(Collections.<String>emptySet());
+			if (onProgress != null) onProgress.run();
+			// Free the space; turning the setting on again downloads the pack.
+			installer.execute(new Runnable() {
+				@Override public void run() { if (id == request) delete(new File(root, PACK)); }
+			});
+		}
+	}
+
+	private static void start(final int id) {
+		state = 0;
+		if (onProgress != null) onProgress.run();
+		installer.execute(new Runnable() {
+			@Override public void run() { install(id); }
 		});
 	}
 
-	private static void loadManifest() {
-		File index = new File(dir, "index.txt");
-		byte[] cached = read(index);
-		if (cached != null) publish(parse(cached));
-		if (cached != null && System.currentTimeMillis() - index.lastModified() < MANIFEST_MAX_AGE_MS) return;
-		byte[] fresh;
+	private static void install(final int id) {
+		if (id != request) return;
+		File pack = new File(root, PACK);
+		File complete = new File(pack, ".complete");
 		try {
-			fresh = download("index.txt", MAX_MANIFEST_BYTES);
+			if (!complete.isFile()) {
+				File archive = new File(root, PACK + ".zip.part");
+				File staging = new File(root, PACK + ".tmp");
+				try {
+					delete(staging);
+					download(archive, id);
+					extract(archive, staging, id);
+					if (!new File(staging, ".complete").createNewFile()) throw new IOException("Cannot mark pack");
+					delete(pack);
+					if (!staging.renameTo(pack)) throw new IOException("Cannot install pack");
+				} finally {
+					archive.delete();
+					delete(staging);
+				}
+			}
+			final HashSet<String> names = new HashSet<>();
+			String[] files = pack.list();
+			if (files != null) {
+				for (String file : files) {
+					if (file.endsWith(".webp")) names.add(file.substring(0, file.length() - 5));
+				}
+			}
+			if (names.isEmpty()) {
+				delete(pack);
+				throw new IOException("No emoji images in pack");
+			}
+			main.post(new Runnable() {
+				@Override public void run() {
+					if (id != request) return;
+					state = STATE_READY;
+					publish(names);
+					if (onProgress != null) onProgress.run();
+				}
+			});
 		} catch (IOException e) {
-			return;
+			if (id != request) return;
+			android.util.Log.w("VoltEmoji", "Nice emoji unavailable", e);
+			main.post(new Runnable() {
+				@Override public void run() {
+					if (id != request) return;
+					// Off, so turning the setting on again retries.
+					prefs().edit().putBoolean(PREF_ENABLED, false).apply();
+					state = STATE_FAILED;
+					if (onProgress != null) onProgress.run();
+				}
+			});
 		}
-		if (fresh == null) {
-			// The server no longer publishes a set.
-			deleteImages();
-			index.delete();
-			publish(Collections.<String>emptySet());
-			return;
-		}
-		if (cached != null && java.util.Arrays.equals(cached, fresh)) {
-			index.setLastModified(System.currentTimeMillis());
-			return;
-		}
-		deleteImages();
-		write(index, fresh);
-		publish(parse(fresh));
 	}
 
-	private static Set<String> parse(byte[] manifest) {
-		HashSet<String> names = new HashSet<>();
-		for (String line : new String(manifest, StandardCharsets.UTF_8).split("\n")) {
-			String name = line.trim().toLowerCase(Locale.ROOT);
-			if (name.endsWith(".png")) name = name.substring(0, name.length() - 4);
-			if (name.matches("[0-9a-f]{1,6}(-[0-9a-f]{1,6})*")) names.add(name);
+	private static void download(File archive, int id) throws IOException {
+		java.security.MessageDigest sha256;
+		try {
+			sha256 = java.security.MessageDigest.getInstance("SHA-256");
+		} catch (java.security.NoSuchAlgorithmException e) {
+			throw new IOException(e);
 		}
-		return names;
+		if (root.getUsableSpace() < PACK_SIZE * 3) throw new IOException("Insufficient space");
+		HttpsURLConnection connection = (HttpsURLConnection) new URL(PACK_URL).openConnection();
+		try {
+			connection.setInstanceFollowRedirects(false);
+			connection.setConnectTimeout(15_000);
+			connection.setReadTimeout(30_000);
+			int status = connection.getResponseCode();
+			if (status != 200) throw new IOException("HTTP " + status);
+			long received = 0;
+			int percent = 0;
+			byte[] buffer = new byte[64 * 1024];
+			try (InputStream input = connection.getInputStream(); FileOutputStream output = new FileOutputStream(archive)) {
+				for (int count; (count = input.read(buffer)) != -1;) {
+					if (id != request) throw new IOException("Cancelled");
+					received += count;
+					if (received > PACK_SIZE) throw new IOException("Pack too large");
+					sha256.update(buffer, 0, count);
+					output.write(buffer, 0, count);
+					// Downloading is most of the work; unpacking takes the last 10%.
+					int next = (int)(received * 90 / PACK_SIZE);
+					if (next != percent) {
+						percent = next;
+						progress(id, percent);
+					}
+				}
+			}
+			StringBuilder hex = new StringBuilder();
+			for (byte b : sha256.digest()) hex.append(String.format(Locale.ROOT, "%02x", b));
+			if (received != PACK_SIZE || !hex.toString().equals(PACK_SHA256)) throw new IOException("Pack checksum mismatch");
+		} finally {
+			connection.disconnect();
+		}
 	}
 
-	private static void publish(final Set<String> names) {
+	private static void extract(File archive, File staging, int id) throws IOException {
+		if (!staging.mkdirs()) throw new IOException("Cannot create " + staging);
+		try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(archive)) {
+			int total = Math.max(1, zip.size());
+			int done = 0;
+			int percent = 90;
+			java.util.Enumeration<? extends java.util.zip.ZipEntry> entries = zip.entries();
+			byte[] buffer = new byte[64 * 1024];
+			while (entries.hasMoreElements()) {
+				if (id != request) throw new IOException("Cancelled");
+				java.util.zip.ZipEntry entry = entries.nextElement();
+				String name = entry.getName();
+				done++;
+				// Only flat, code point named images; nothing else leaves the archive.
+				if (entry.isDirectory() || !name.matches("[0-9a-f]{1,6}(-[0-9a-f]{1,6})*\\.webp")) continue;
+				try (InputStream input = zip.getInputStream(entry);
+						FileOutputStream output = new FileOutputStream(new File(staging, name))) {
+					for (int count; (count = input.read(buffer)) != -1;) output.write(buffer, 0, count);
+				}
+				int next = 90 + done * 10 / total;
+				if (next != percent && next < STATE_READY) {
+					percent = next;
+					progress(id, percent);
+				}
+			}
+		}
+	}
+
+	private static void delete(File file) {
+		File[] children = file.listFiles();
+		if (children != null) for (File child : children) delete(child);
+		file.delete();
+	}
+
+	private static void progress(final int id, final int percent) {
 		main.post(new Runnable() {
 			@Override public void run() {
-				if (names.equals(available)) return;
-				available = names;
-				bitmaps.evictAll();
-				failed.clear();
-				if (onChange != null) onChange.run();
+				if (id != request) return;
+				state = percent;
+				if (onProgress != null) onProgress.run();
 			}
 		});
 	}
 
-	private static void deleteImages() {
-		File[] files = dir.listFiles();
-		if (files == null) return;
-		for (File file : files) if (file.getName().endsWith(".png")) file.delete();
+	// Main thread only.
+	private static void publish(Set<String> names) {
+		if (names.equals(available)) return;
+		available = names;
+		bitmaps.evictAll();
+		waiting.clear();
+		failed.clear();
+		if (onChange != null) onChange.run();
 	}
 
 	// Returns text with its emoji drawn as images, or text itself when nothing changes.
@@ -171,26 +310,25 @@ final class VoltEmoji {
 		return false;
 	}
 
-	// Image names keep FE0F as written; sets that drop it are matched too.
+	// The pack's name for an emoji, matching sequences typed with or without FE0F.
 	private static String imageName(CharSequence text, int start, int end) {
-		StringBuilder full = new StringBuilder();
-		StringBuilder bare = new StringBuilder();
+		ArrayList<String> points = new ArrayList<>();
+		ArrayList<String> bare = new ArrayList<>();
 		for (int i = start; i < end;) {
 			int cp = Character.codePointAt(text, i);
 			i += Character.charCount(cp);
-			String hex = Integer.toHexString(cp);
-			if (full.length() > 0) full.append('-');
-			full.append(hex);
-			if (cp != 0xfe0f) {
-				if (bare.length() > 0) bare.append('-');
-				bare.append(hex);
-			}
+			String hex = String.format(Locale.ROOT, "%04x", cp);
+			points.add(hex);
+			if (cp != 0xfe0f) bare.add(hex);
 		}
 		Set<String> names = available;
-		if (names.contains(full.toString())) return full.toString();
-		if (names.contains(bare.toString())) return bare.toString();
-		String padded = full.toString().replaceAll("(^|-)([0-9a-f]{2})(?=-|$)", "$100$2");
-		return names.contains(padded) ? padded : null;
+		String full = TextUtils.join("-", points);
+		if (names.contains(full)) return full;
+		String stripped = TextUtils.join("-", bare);
+		if (names.contains(stripped)) return stripped;
+		bare.add(1, "fe0f");
+		String presented = TextUtils.join("-", bare);
+		return names.contains(presented) ? presented : null;
 	}
 
 	// The end of the emoji sequence starting at start, or start when there is none.
@@ -272,6 +410,7 @@ final class VoltEmoji {
 
 	// Main thread only. Returns null and schedules a load when the image isn't ready.
 	private static Bitmap bitmap(final String name, View view) {
+		if (!available.contains(name)) return null;
 		Bitmap cached = bitmaps.get(name);
 		if (cached != null) return cached;
 		Long failure = failed.get(name);
@@ -293,21 +432,11 @@ final class VoltEmoji {
 	}
 
 	private static void load(final String name, final Set<String> set) {
-		File file = new File(dir, name + ".png");
-		byte[] data = read(file);
-		if (data == null) {
-			try {
-				data = download(name + ".png", MAX_IMAGE_BYTES);
-			} catch (IOException e) {
-				data = null;
-			}
-			if (data != null && set == available) write(file, data);
-		}
-		final Bitmap image = data == null ? null : BitmapFactory.decodeByteArray(data, 0, data.length);
+		final Bitmap image = BitmapFactory.decodeFile(new File(new File(root, PACK), name + ".webp").getPath());
 		main.post(new Runnable() {
 			@Override public void run() {
-				ArrayList<WeakReference<View>> views = waiting.remove(name);
 				if (set != available) return;
+				ArrayList<WeakReference<View>> views = waiting.remove(name);
 				if (image == null) {
 					failed.put(name, SystemClock.uptimeMillis());
 					return;
@@ -335,53 +464,6 @@ final class VoltEmoji {
 			}
 		}
 		view.invalidate();
-	}
-
-	private static byte[] download(String path, int limit) throws IOException {
-		HttpsURLConnection connection = (HttpsURLConnection) new URL(ORIGIN + path).openConnection();
-		try {
-			connection.setInstanceFollowRedirects(false);
-			connection.setConnectTimeout(15_000);
-			connection.setReadTimeout(30_000);
-			int status = connection.getResponseCode();
-			if (status == 404) return null;
-			if (status != 200) throw new IOException("HTTP " + status);
-			try (InputStream input = connection.getInputStream()) {
-				return readLimited(input, limit);
-			}
-		} finally {
-			connection.disconnect();
-		}
-	}
-
-	private static byte[] readLimited(InputStream input, int limit) throws IOException {
-		ByteArrayOutputStream output = new ByteArrayOutputStream();
-		byte[] buffer = new byte[16 * 1024];
-		for (int count; (count = input.read(buffer)) != -1;) {
-			if (output.size() + count > limit) throw new IOException("Too large");
-			output.write(buffer, 0, count);
-		}
-		return output.toByteArray();
-	}
-
-	private static byte[] read(File file) {
-		if (!file.isFile()) return null;
-		try (InputStream input = new FileInputStream(file)) {
-			return readLimited(input, MAX_MANIFEST_BYTES);
-		} catch (IOException e) {
-			return null;
-		}
-	}
-
-	private static void write(File file, byte[] data) {
-		File partial = new File(file.getPath() + ".part");
-		try (FileOutputStream output = new FileOutputStream(partial)) {
-			output.write(data);
-		} catch (IOException e) {
-			partial.delete();
-			return;
-		}
-		if (!partial.renameTo(file)) partial.delete();
 	}
 
 	// Keeps the system glyph's advance so text measured by the app lays out unchanged.

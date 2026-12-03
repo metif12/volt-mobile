@@ -484,6 +484,19 @@ public class VActivity extends Activity {
 		nm.cancel(NOTIFICATION_TAG, chatId);
 	}
 
+	// Called from V through JNI by the "Use nice emoji" setting.
+	static void toggleNiceEmoji() {
+		new Handler(Looper.getMainLooper()).post(new Runnable() {
+			@Override public void run() { VoltEmoji.toggle(); }
+		});
+	}
+
+	// The setting's state for V: VoltEmoji.STATE_OFF, STATE_FAILED, a download
+	// percentage, or STATE_READY.
+	static int niceEmojiState() {
+		return VoltEmoji.state();
+	}
+
 	// Called from V through JNI on sign out: no notification
 	// of the old account stays behind.
 	static void cancelAllNotifications() {

@@ -103,10 +103,12 @@ final class VoltViews {
 		});
 		VoltEmoji.init(activity, new Runnable() {
 			@Override public void run() { refreshEmoji(); }
+		}, new Runnable() {
+			@Override public void run() { requestFrame(); }
 		});
 	}
 
-	// A new emoji image set: configure every text view again.
+	// The emoji images changed: configure every text view again.
 	private void refreshEmoji() {
 		for (Mounted item : mounted.values()) {
 			item.signature = "";

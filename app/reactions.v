@@ -60,10 +60,11 @@ fn reaction_picker(b ui2.Rect, bottom f64) ui2.Element {
 	width := math.min(304.0, b.width - 2 * pad)
 	cell := (width - 16) / 6
 	height := 2 * cell + 16
+	nice_emoji := platform_nice_emoji_state() == nice_emoji_ready
 	mut buttons := []ui2.Element{cap: quick_reactions.len}
 	for i, emoji in quick_reactions {
 		buttons << ui2.Element{
-			...ui2.button('reaction_choice:${emoji}', if emoji == '❤️' {
+			...ui2.button('reaction_choice:${emoji}', if emoji == '❤️' && !nice_emoji {
 				'❤︎'
 			} else {
 				emoji
@@ -105,8 +106,13 @@ fn reaction_chip(m MsgItem, reaction ApiReaction, user_id int, frame ui2.Rect) u
 	emoji := reaction.name
 	index := quick_reactions.index(if emoji == '❤' { '❤️' } else { emoji })
 	name := if index >= 0 { tr(quick_reaction_names[index]) } else { emoji }
+	display := if emoji == '❤' && platform_nice_emoji_state() == nice_emoji_ready {
+		'❤️'
+	} else {
+		emoji
+	}
 	return ui2.Element{
-		...ui2.button('reaction:${m.id}:${emoji}', '${emoji} ${reaction.count}', frame,
+		...ui2.button('reaction:${m.id}:${emoji}', '${display} ${reaction.count}', frame,
 			bordered_box(if selected { c_outgoing } else { c_panel }, 14,
 				if selected { c_accent } else { c_line }),
 			centered(if selected { c_accent_text } else { c_text }, 13, false))

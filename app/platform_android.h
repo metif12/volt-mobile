@@ -518,6 +518,26 @@ static void volt_static_call(const char *name, const char *sig, int value) {
 	volt_static_release(env, attached);
 }
 
+static void volt_android_toggle_nice_emoji(void) {
+	volt_static_call("toggleNiceEmoji", "()V", 0);
+}
+
+// The "Use nice emoji" state: -1 off, -2 failed, 0-99 percent prepared, 100 ready.
+static int volt_android_nice_emoji_state(void) {
+	int attached = 0;
+	JNIEnv *env = volt_static_env(&attached);
+	if (env == NULL) {
+		return -1;
+	}
+	int state = -1;
+	jmethodID method = (*env)->GetStaticMethodID(env, volt_activity_class, "niceEmojiState", "()I");
+	if (method != NULL) {
+		state = (*env)->CallStaticIntMethod(env, volt_activity_class, method);
+	}
+	volt_static_release(env, attached);
+	return state;
+}
+
 static void volt_android_cancel_chat_notification(int chat_id) {
 	volt_static_call("cancelChatNotification", "(I)V", chat_id);
 }

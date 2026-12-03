@@ -499,6 +499,9 @@ fn on_event(id string) {
 		'mobile_messages_left' {
 			update_message_alignment(mut a, !a.mobile_messages_left)
 		}
+		'nice_emoji' {
+			platform_toggle_nice_emoji()
+		}
 		'back', 'servers_back' {
 			go_back(mut a)
 		}

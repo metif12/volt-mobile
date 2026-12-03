@@ -1368,6 +1368,45 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 
 // ── Settings ──────────────────────────────────────────────────────
 
+// The Android switch that draws emoji with the nice emoji pack.
+fn nice_emoji_setting(frame ui2.Rect) ui2.Element {
+	state := platform_nice_emoji_state()
+	title := tr('Use nice emoji')
+	status := match true {
+		state == nice_emoji_failed { tr('Could not download the emoji. Try again.') }
+		state >= 0 && state < nice_emoji_ready { tr('Downloading emoji…') + ' ${state}%' }
+		else { '' }
+	}
+	height := if status == '' { 48.0 } else { 64.0 }
+	title_frame := if status == '' {
+		ui2.rect(14, 0, frame.width - 88, 48)
+	} else {
+		ui2.rect(14, 8, frame.width - 88, 24)
+	}
+	status_color := if state == nice_emoji_failed { c_danger } else { c_dim }
+	mut children := [
+		label(title, title_frame, ui2.TextStyle{
+			color:  c_text
+			size:   15
+			lines:  1
+			valign: .middle
+		}),
+		ui2.switch_control(ui2.SwitchConfig{
+			id:                  'nice_emoji'
+			frame:               ui2.rect(frame.width - 70, 0, 60, height)
+			active:              state >= 0
+			accessibility_label: title
+			style:               ui2.SwitchStyle{ active_track_color: c_accent }
+		}),
+	]
+	if status != '' {
+		children << label(status, ui2.rect(14, 32, frame.width - 88, 22), style(status_color, 12,
+			false))
+	}
+	return ui2.view('', ui2.rect(frame.x, frame.y, frame.width, height), bordered_box(c_panel, 10,
+		c_line), children)
+}
+
 fn settings_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	mut content := []ui2.Element{}
 	row_width := b.width - 2 * pad
@@ -1408,6 +1447,11 @@ fn settings_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 		content << label(error_text(a.alignment_error), ui2.rect(pad + 14, y, row_width - 28, 34),
 			ui2.TextStyle{ color: c_danger, size: 13, lines: 2 })
 		y += 40
+	}
+	$if android {
+		emoji := nice_emoji_setting(ui2.rect(pad, y, row_width, 0))
+		content << emoji
+		y += emoji.frame.height + 8
 	}
 	$if android || ios {
 		wallpaper := wallpaper_setting(a, ui2.rect(pad, y, row_width, 0))
