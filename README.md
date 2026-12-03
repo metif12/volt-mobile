@@ -132,10 +132,11 @@ copies of the chat emotes. The ARM APK uses 128-pixel-wide emotes and
 recompresses the archive before signing. The universal APK uses 256-pixel-wide
 emotes. Builds and publishing enforce a 5 MB limit for both APKs.
 
-Set `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` in the Android release environment
-to the [credentials issued to Volt](https://core.telegram.org/api/obtaining_api_id).
-The build packages them in the APK. Debug builds can omit them, which makes
-Telegram channel import unavailable in that build.
+To enable Telegram channel import, set `TELEGRAM_API_ID` and `TELEGRAM_API_HASH`
+in the Android build environment to the
+[credentials issued to Volt](https://core.telegram.org/api/obtaining_api_id).
+The build packages the credentials in the APK. Leave both values empty to
+build an APK with Telegram channel import disabled.
 
 Volt checks for updates when opened. If a newer APK is available, tap
 **Update** to download it and follow Android's prompts. Android 8 and later

@@ -13,7 +13,8 @@
 # Needs V, vab (`v install vab && v ~/.vmodules/vab`), CMake, a JDK 17, and the
 # Android SDK with an NDK, build-tools and a platform (Android Studio's SDK at
 # ~/Library/Android/sdk is found automatically), and Node.js with npm.
-# Release builds also need cwebp and Volt's TELEGRAM_API_ID and TELEGRAM_API_HASH.
+# Release builds also need cwebp. Telegram import needs Volt's
+# TELEGRAM_API_ID and TELEGRAM_API_HASH.
 set -euo pipefail
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -98,7 +99,7 @@ esac
 telegram_api_id="${TELEGRAM_API_ID:-}"
 telegram_api_hash="${TELEGRAM_API_HASH:-}"
 unset TELEGRAM_API_ID TELEGRAM_API_HASH
-if [[ "$mode" == release* || -n "$telegram_api_id" || -n "$telegram_api_hash" ]]; then
+if [[ -n "$telegram_api_id" || -n "$telegram_api_hash" ]]; then
 	if ! [[ "$telegram_api_id" =~ ^[1-9][0-9]{0,9}$ && "$telegram_api_hash" =~ ^[a-fA-F0-9]{32}$ ]] ||
 		(( telegram_api_id > 2147483647 )); then
 		echo 'Set TELEGRAM_API_ID and TELEGRAM_API_HASH to the credentials issued to the Volt application.' >&2
