@@ -1125,7 +1125,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	} else {
 		tr('Text channel')
 	}
-	can_call := platform_voice_supported() && a.chat.can_call && !in_thread
+	can_call := a.call.phase == .idle && platform_voice_supported() && a.chat.can_call && !in_thread
 	panel_bg := chat_panel_color(a.appearance.saved.color)
 	out << ui2.Element{
 		...page_header(b.width, top, title, subtitle, true, !in_thread, can_call,
@@ -1163,7 +1163,7 @@ fn chat_screen(mut a App, b ui2.Rect, top f64) []ui2.Element {
 	action_w := composer_button_h
 	field_x := composer_pad + (if photo { action_w } else { 0.0 }) +
 		(if paste { action_w } else { 0.0 }) + (if music { action_w } else { 0.0 })
-	mic := a.chat.bot_id == 0 && voice_media_available()
+	mic := a.call.phase == .idle && a.chat.bot_id == 0 && voice_media_available()
 	stickers := sticker_picker_available(a)
 	field_w := bar_w - field_x - action_w - composer_pad - (if mic { action_w } else { 0.0 }) - if stickers {
 		action_w

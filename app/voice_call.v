@@ -46,6 +46,7 @@ struct VoiceCall {
 	offer      string
 mut:
 	phase      VoicePhase
+	minimized  bool
 	muted      bool
 	deadline   ui2.TimerId
 	publishing bool
@@ -60,6 +61,16 @@ mut:
 	speaker_pending bool
 	notice          string
 	notice_timer    ui2.TimerId
+}
+
+const call_return_bar_h = 40.0
+
+fn (call VoiceCall) can_minimize() bool {
+	return call.phase in [.preparing, .outgoing, .answering, .connecting, .connected]
+}
+
+fn (call VoiceCall) is_modal(notice string) bool {
+	return (call.phase != .idle && !call.minimized) || notice != ''
 }
 
 fn (call VoiceCall) local_camera_on() bool {
@@ -177,6 +188,19 @@ fn voice_action(mut a App, action string) {
 		'call_cancel', 'back' {
 			if a.call.phase == .choosing {
 				a.call = VoiceCall{}
+			} else if action == 'back' && a.call.can_minimize() {
+				a.call.minimized = true
+			}
+		}
+		'call_minimize' {
+			if a.call.can_minimize() {
+				a.call.minimized = true
+			}
+		}
+		'call_restore' {
+			if a.call.minimized {
+				volt_dismiss_keyboard()
+				a.call.minimized = false
 			}
 		}
 		'call_accept' {
@@ -266,7 +290,13 @@ fn finish_voice_call(mut a App, message string, signal string) {
 	}
 	platform_voice_command(call.generation, 'close', '')
 	a.call = VoiceCall{}
-	a.call_notice = message
+	if call.minimized {
+		if message != '' {
+			a.status = message
+		}
+	} else {
+		a.call_notice = message
+	}
 	if signal != '' {
 		spawn send_voice_terminal(a.api, call, signal)
 	}
@@ -494,6 +524,9 @@ struct VoiceCallLayout {
 
 // While video is shown, the panel sits at the bottom and the call's WebView covers the area above it.
 fn voice_call_layout(call VoiceCall, b ui2.Rect, top f64, bottom f64) VoiceCallLayout {
+	if call.minimized {
+		return VoiceCallLayout{}
+	}
 	width := if b.width - 32 < 360 { b.width - 32 } else { 360.0 }
 	mut height := 150.0
 	if call.notice != '' {
@@ -501,6 +534,9 @@ fn voice_call_layout(call VoiceCall, b ui2.Rect, top f64, bottom f64) VoiceCallL
 	}
 	if call.can_toggle_camera() || call.phase == .connected {
 		height += 56
+	}
+	if call.can_minimize() {
+		height += 48
 	}
 	x := (b.width - width) / 2
 	if !call.shows_video() {
@@ -646,6 +682,11 @@ fn voice_call_view(call VoiceCall, notice string, b ui2.Rect, top f64, bottom f6
 				tr('Turn speaker on')
 			}
 		}
+	}
+	if call.can_minimize() {
+		children << ui2.button('call_minimize', tr('Back to chat'),
+			ui2.rect(x + 16, y + panel.height - 60, width - 32, 44), box(c_input, 8),
+			centered(c_text, 16, true))
 	}
 	return ui2.view('voice_call', b, box(if call.shows_video() { u32(0) } else { c_nav }, 0),
 		children)

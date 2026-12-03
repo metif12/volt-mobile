@@ -23,11 +23,12 @@ fn build() ui2.Element {
 	}
 	drain_inbox(mut a)
 	voice_media_events(mut a)
+	call_modal := a.call.is_modal(a.call_notice)
 	if platform_take_paste() && a.screen == .chat && a.image_viewer.path == '' && !a.stickers.open
 		&& a.music.profile.user_id == 0 && !a.media.open && !a.history_search.open && !a.rename_contact.open && !a.thread_browser.open
 		&& thread_can_send(a) && a.voice_draft.id == 0 && a.message_edit.message.id == 0
 		&& a.message_delete.message.id == 0 && a.message_actions_target == 0
-		&& a.voice_transcript.id == 0 && a.reaction_target == 0 && a.call.phase == .idle && a.call_notice == '' {
+		&& a.voice_transcript.id == 0 && a.reaction_target == 0 && !call_modal {
 		paste_image(mut a)
 	}
 	if req := platform_take_open_chat() {
@@ -53,7 +54,7 @@ fn build() ui2.Element {
 	if a.screen != .chat || a.thread_browser.open {
 		clear_chat_typing(mut a)
 	}
-	platform_set_back_enabled(mut a, a.call.phase != .idle || a.call_notice != ''
+	platform_set_back_enabled(mut a, call_modal
 		|| a.screen in [.chat, .settings, .unlock, .music] || a.music.profile.user_id > 0 || a.stickers.open
 		|| (a.screen == .home && (a.server.id > 0 || a.incoming_share.payload != '')))
 	// The keyboard coming up shrinks the transcript from below; keep the
@@ -65,18 +66,26 @@ fn build() ui2.Element {
 	a.bottom_inset = inset
 	full := volt_bounds()
 	top := top_inset()
+	content_top := top + if a.call.minimized { call_return_bar_h } else { 0.0 }
 	has_player := a.music.track.id != '' && a.screen in [.home, .chat, .music, .settings]
 	b := ui2.rect(0, 0, full.width, full.height - if has_player { music_player_h } else { 0.0 })
 	mut children := match a.screen {
 		.login { login_screen(a, b, top) }
 		.unlock { unlock_screen(a, b, top) }
-		.home { home_screen(mut a, b, top) }
+		.home { home_screen(mut a, b, content_top) }
 		.chat {
-			if a.thread_browser.open { thread_browser_view(a, b, top) }
-			else { chat_screen(mut a, b, top) }
+			if a.thread_browser.open {
+				thread_browser_view(a, b, content_top)
+			} else {
+				chat_screen(mut a, b, content_top)
+			}
 		}
-		.settings { settings_screen(mut a, b, top) }
-		.music { music_library_view(a, b, top) }
+		.settings { settings_screen(mut a, b, content_top) }
+		.music { music_library_view(a, b, content_top) }
+	}
+	if a.call.minimized {
+		children << primary_button('call_restore', tr('Return to call'),
+			ui2.rect(0, top, b.width, call_return_bar_h), true)
 	}
 	if has_player {
 		children << music_player_view(a, ui2.rect(0, b.height - a.bottom_inset, b.width, music_player_h))
@@ -94,10 +103,10 @@ fn build() ui2.Element {
 		children << image_viewer(a.image_viewer, b, top)
 	}
 	if a.media.open && a.screen == .chat {
-		children << media_gallery(mut a, b, top)
+		children << media_gallery(mut a, b, content_top)
 	}
 	if a.history_search.open && a.screen == .chat {
-		children << history_search_view(a, b, top)
+		children << history_search_view(a, b, content_top)
 	}
 	if a.rename_contact.open {
 		children << contact_rename_dialog(a, b)
@@ -128,11 +137,11 @@ fn build() ui2.Element {
 	if a.voice_transcript.id != 0 {
 		children << voice_transcript_view(a.voice_transcript, b)
 	}
-	if a.call.phase != .idle || a.call_notice != '' {
+	if call_modal {
 		children << voice_call_view(a.call, a.call_notice, b, top, a.bottom_inset)
 	}
 	if a.screen == .chat && a.bot_callback.chat_id == a.chat.id && a.bot_callback.notice != '' {
-		children << bot_callback_feedback(a.bot_callback, b, top)
+		children << bot_callback_feedback(a.bot_callback, b, content_top)
 	}
 	return ui2.screen(if a.screen == .chat {
 		chat_panel_color(a.appearance.saved.color)
@@ -153,7 +162,7 @@ fn go_back(mut a App) {
 		}
 		return
 	}
-	if a.call.phase != .idle {
+	if a.call.phase != .idle && !a.call.minimized {
 		voice_action(mut a, 'back')
 		return
 	}
@@ -284,7 +293,7 @@ fn on_key_event(event ui2.KeyEvent) {
 
 fn on_event(id string) {
 	mut a := app()
-	if a.call.phase != .idle || a.call_notice != '' {
+	if a.call.is_modal(a.call_notice) || (a.call.minimized && id == 'call_restore') {
 		voice_action(mut a, id)
 		volt_refresh()
 		return
@@ -638,7 +647,8 @@ fn on_event(id string) {
 			}
 		}
 		'call_start' {
-			if platform_voice_supported() && a.chat.can_call && a.chat.thread_id == 0 {
+			if a.call.phase == .idle && platform_voice_supported() && a.chat.can_call
+				&& a.chat.thread_id == 0 {
 				a.call = VoiceCall{ phase: .choosing }
 				volt_dismiss_keyboard()
 			}

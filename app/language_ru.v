@@ -173,6 +173,8 @@ const russian_text = {
 	'No copy received. Try again.': 'Копия не получена. Попробуйте ещё раз.'
 	'Could not download the image. Try again.': 'Не удалось скачать изображение. Попробуйте ещё раз.'
 	'Image not sent: {reason}': 'Изображение не отправлено: {reason}'
+	'Back to chat': 'Назад в чат'
+	'Return to call': 'Вернуться к звонку'
 	'In call with {name}': 'Разговор с {name}'
 	'Incoming call from {name}': 'Входящий звонок от {name}'
 	'Interface language': 'Язык интерфейса'

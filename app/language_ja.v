@@ -170,6 +170,8 @@ const japanese_text = {
 	'No copy received. Try again.': 'コピーを受け取れませんでした。もう一度お試しください。'
 	'Could not download the image. Try again.': '画像をダウンロードできませんでした。もう一度お試しください。'
 	'Image not sent: {reason}': '画像を送信できませんでした：{reason}'
+	'Back to chat': 'チャットに戻る'
+	'Return to call': '通話に戻る'
 	'In call with {name}': '{name}と通話中'
 	'Incoming call from {name}': '{name}からの着信'
 	'Interface language': '表示言語'

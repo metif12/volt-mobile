@@ -9,27 +9,66 @@ fn call_buttons(call VoiceCall) []ui2.Element {
 fn test_voice_call_layout_places_the_webview_above_the_call_panel() {
 	b := ui2.rect(0, 0, 400, 800)
 	voice := voice_call_layout(VoiceCall{ phase: .connected, video: 'off' }, b, 24, 16)
-	assert voice.panel == ui2.rect(20, 297, 360, 206)
+	assert voice.panel == ui2.rect(20, 273, 360, 254)
 	assert voice_video_frame(voice) == ''
 
 	unavailable := voice_call_layout(VoiceCall{ phase: .connected, video: 'unavailable' }, b, 24, 16)
-	assert unavailable.panel.height == 206
+	assert unavailable.panel.height == 254
 
 	for video in ['local', 'remote', 'both'] {
 		layout := voice_call_layout(VoiceCall{ phase: .connected, video: video }, b, 24, 16)
-		assert layout.panel == ui2.rect(20, 562, 360, 206)
-		assert layout.video == ui2.rect(0, 24, 400, 522)
-		assert voice_video_frame(layout) == '0.0,24.0,400.0,522.0'
+		assert layout.panel == ui2.rect(20, 514, 360, 254)
+		assert layout.video == ui2.rect(0, 24, 400, 474)
+		assert voice_video_frame(layout) == '0.0,24.0,400.0,474.0'
 	}
 	noticed := voice_call_layout(VoiceCall{
 		phase:  .connected
 		video:  'both'
 		notice: 'Camera permission is required'
 	}, b, 24, 16)
-	assert noticed.panel.height == 242
+	assert noticed.panel.height == 290
 	assert noticed.video.y + noticed.video.height + 16 == noticed.panel.y
 	// Video ends with the call.
 	assert voice_video_frame(voice_call_layout(VoiceCall{ video: 'remote' }, b, 24, 16)) == ''
+}
+
+fn test_voice_call_can_return_to_chat_and_restore_the_same_video_call() {
+	mut a := app()
+	saved := a.call
+	defer {
+		a.call = saved
+	}
+	a.call = VoiceCall{
+		id:         'active-call'
+		chat_id:    42
+		generation: 7
+		phase:      .connected
+		video:      'both'
+		muted:      true
+	}
+	b := ui2.rect(0, 0, 400, 800)
+	expanded := voice_video_frame(voice_call_layout(a.call, b, 24, 16))
+	assert expanded != ''
+	assert call_buttons(a.call).any(it.id == 'call_minimize')
+	on_event('back')
+	assert a.call.minimized
+	assert !a.call.is_modal('')
+	assert a.call.shows_video()
+	assert voice_video_frame(voice_call_layout(a.call, b, 24, 16)) == ''
+	on_event('call_restore')
+	assert a.call.is_modal('')
+	assert !a.call.minimized
+	assert a.call.phase == .connected
+	assert a.call.id == 'active-call'
+	assert a.call.chat_id == 42
+	assert a.call.generation == 7
+	assert a.call.muted
+	assert voice_video_frame(voice_call_layout(a.call, b, 24, 16)) == expanded
+
+	a.call = VoiceCall{ phase: .incoming }
+	assert !call_buttons(a.call).any(it.id == 'call_minimize')
+	voice_action(mut a, 'back')
+	assert !a.call.minimized
 }
 
 fn test_voice_call_camera_button_follows_the_video_state() {

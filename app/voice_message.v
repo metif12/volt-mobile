@@ -107,7 +107,8 @@ fn new_voice_path() string {
 }
 
 fn start_voice_draft(mut a App) {
-	if a.screen != .chat || a.chat.id <= 0 || a.voice_draft.id != 0 || !voice_media_available() {
+	if a.screen != .chat || a.chat.id <= 0 || a.call.phase != .idle || a.voice_draft.id != 0
+		|| !voice_media_available() {
 		return
 	}
 	os.mkdir_all(voice_temp_dir()) or {
@@ -238,7 +239,7 @@ fn stop_voice_playback(mut a App) {
 }
 
 fn preview_voice_draft(mut a App) {
-	if a.voice_draft.phase != .ready {
+	if a.voice_draft.phase != .ready || a.call.phase != .idle {
 		return
 	}
 	playing := a.voice_playback.playing
@@ -260,7 +261,7 @@ fn preview_voice_draft(mut a App) {
 }
 
 fn play_voice_message(mut a App, message_id int) {
-	if a.screen != .chat || !voice_media_available() {
+	if a.screen != .chat || a.call.phase != .idle || !voice_media_available() {
 		return
 	}
 	index := message_index(a.msgs, message_id)

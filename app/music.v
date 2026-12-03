@@ -636,6 +636,9 @@ fn queue_music(mut a App, track MusicTrack) {
 }
 
 fn play_music(mut a App, track MusicTrack) {
+	if a.call.phase != .idle {
+		return
+	}
 	if a.music.track.id == track.id {
 		toggle_music(mut a)
 		return
