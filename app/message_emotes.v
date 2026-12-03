@@ -23,19 +23,31 @@ fn (mut b MessageSpanBuilder) flush_text() {
 fn (mut b MessageSpanBuilder) append_span(span MessageSpan, length int) {
 	b.flush_text()
 	b.plain_start += length
-	b.spans << MessageSpan{ ...span, start: b.runes.len, end: b.plain_start, format: b.format }
+	b.spans << MessageSpan{ ...span, start: b.runes.len, end: b.plain_start, format: b.format | span.format }
 }
 
 fn message_spans(text []rune, formats []u8, allow_links bool, emotes map[string]bool, width f64, standalone bool) ([]rune, []MessageSpan) {
 	links := if allow_links || emotes.len > 0 { message_links(text) } else { []MessageLink{} }
+	codes := if `\`` in text { message_code_ranges(text) } else { []MessageCodeRange{} }
 	mut body := MessageSpanBuilder{ runes: []rune{cap: text.len} }
 	mut i := 0
 	mut next_link := 0
-	mut code_end := 0
+	mut next_code := 0
 	for i < text.len {
 		if formats.len > 0 && body.format != formats[i] {
 			body.flush_text()
 			body.format = formats[i]
+		}
+		if next_code < codes.len && codes[next_code].start == i {
+			code := codes[next_code]
+			body.append_span(MessageSpan{ format: message_code }, code.body_end - code.body_start)
+			body.runes << text[code.body_start..code.body_end]
+			i = code.end
+			next_code++
+			for next_link < links.len && links[next_link].start < i {
+				next_link++
+			}
+			continue
 		}
 		if next_link < links.len && i == links[next_link].start {
 			link := links[next_link]
@@ -47,52 +59,48 @@ fn message_spans(text []rune, formats []u8, allow_links bool, emotes map[string]
 			next_link++
 			continue
 		}
-		if i >= code_end {
-			if text[i] == `\`` {
-				code_end = message_code_end(text, i)
-			} else if text[i] == `<` {
-				if token := message_sticker_token(text, i) {
-					if sticker_image_missing(token.id) {
-						// The pack was deleted: show the shortcode, as the web does.
-						body.runes << ':${token.name}:'.runes()
+		if text[i] == `<` {
+			if token := message_sticker_token(text, i) {
+				if sticker_image_missing(token.id) {
+					// The pack was deleted: show the shortcode, as the web does.
+					body.runes << ':${token.name}:'.runes()
+				} else {
+					limit := if standalone && i == 0 && token.end == text.len {
+						standalone_emote_size
 					} else {
-						limit := if standalone && i == 0 && token.end == text.len {
-							standalone_emote_size
-						} else {
-							inline_emote_size
-						}
-						body.append_span(MessageSpan{
-							emote:   token.name
-							sticker: token.id
-							size:    math.min(width, limit)
-						}, 1)
-						body.runes << `\uFFFC`
+						inline_emote_size
 					}
-					i = token.end
-					continue
+					body.append_span(MessageSpan{
+						emote:   token.name
+						sticker: token.id
+						size:    math.min(width, limit)
+					}, 1)
+					body.runes << `\uFFFC`
 				}
-			} else if emotes.len > 0 && text[i] == `:` {
-				end := message_emote_end(text, i)
-				if end > 0 {
-					name := text[i + 1..end].string()
-					if emotes[name] && !discord_emote_shortcode(text, i, end) {
-						limit := if standalone && i == 0 && end + 1 == text.len {
-							standalone_emote_size
-						} else {
-							inline_emote_size
-						}
-						body.append_span(MessageSpan{
-							emote: name
-							size:  math.min(width, limit)
-						}, 1)
-						// One rune reserves an indivisible slot for the image.
-						body.runes << `\uFFFC`
+				i = token.end
+				continue
+			}
+		} else if emotes.len > 0 && text[i] == `:` {
+			end := message_emote_end(text, i)
+			if end > 0 {
+				name := text[i + 1..end].string()
+				if emotes[name] && !discord_emote_shortcode(text, i, end) {
+					limit := if standalone && i == 0 && end + 1 == text.len {
+						standalone_emote_size
 					} else {
-						body.runes << text[i..end + 1]
+						inline_emote_size
 					}
-					i = end + 1
-					continue
+					body.append_span(MessageSpan{
+						emote: name
+						size:  math.min(width, limit)
+					}, 1)
+					// One rune reserves an indivisible slot for the image.
+					body.runes << `\uFFFC`
+				} else {
+					body.runes << text[i..end + 1]
 				}
+				i = end + 1
+				continue
 			}
 		}
 		body.runes << text[i]
@@ -128,23 +136,4 @@ fn discord_emote_shortcode(text []rune, start int, end int) bool {
 		i++
 	}
 	return i > end + 1 && i < text.len && text[i] == `>`
-}
-
-fn message_code_end(text []rune, start int) int {
-	mut fence := 1
-	for start + fence < text.len && text[start + fence] == `\`` {
-		fence++
-	}
-	mut i := start + fence
-	for i < text.len {
-		mut ticks := 0
-		for i + ticks < text.len && text[i + ticks] == `\`` {
-			ticks++
-		}
-		if ticks == fence {
-			return i + ticks
-		}
-		i += math.max(1, ticks)
-	}
-	return start + fence
 }

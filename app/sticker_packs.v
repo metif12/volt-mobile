@@ -252,14 +252,17 @@ fn expand_sticker_shortcodes(text string, packs []ApiStickerPack, emotes map[str
 		return text
 	}
 	runes := text.runes()
+	codes := if `\`` in runes { message_code_ranges(runes) } else { []MessageCodeRange{} }
 	mut out := []rune{cap: runes.len}
 	mut i := 0
+	mut next_code := 0
 	for i < runes.len {
 		r := runes[i]
-		if r == `\`` {
-			end := message_code_end(runes, i)
+		if next_code < codes.len && codes[next_code].start == i {
+			end := codes[next_code].end
 			out << runes[i..end]
 			i = end
+			next_code++
 			continue
 		}
 		if r == `:` && (i == 0 || !(sticker_name_rune(runes[i - 1]) && runes[i - 1] != `-`)

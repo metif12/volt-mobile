@@ -32,6 +32,7 @@ fn test_inline_emotes_wrap_as_images_and_preserve_links_and_literal_shortcodes()
 	mut images := []string{}
 	mut labels := []string{}
 	mut link_text := []string{}
+	mut code := []string{}
 	assert lines.len > 1
 	for i, line in lines {
 		assert line.width <= 95
@@ -43,6 +44,8 @@ fn test_inline_emotes_wrap_as_images_and_preserve_links_and_literal_shortcodes()
 			} else if element.button_behavior {
 				assert element.action_id == 'open_message_link:${url}'
 				link_text << element.children[0].text
+			} else if element.children.len > 0 {
+				code << element.children[0].text
 			} else {
 				labels << element.text
 			}
@@ -50,6 +53,6 @@ fn test_inline_emotes_wrap_as_images_and_preserve_links_and_literal_shortcodes()
 	}
 	assert images == [':hehe:', ':4head:']
 	assert labels.join('').contains(':unknown:')
-	assert labels.join('').contains('\`:hehe:\`')
+	assert code.join('') == ':hehe:'
 	assert link_text.join('') == url
 }

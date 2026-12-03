@@ -33,9 +33,10 @@ fn composer_rows(text []rune, width f64, text_style ui2.TextStyle) []ComposerRow
 }
 
 struct TextWidths {
-	text  []rune
-	style ui2.TextStyle
-	spans []MessageSpan
+	text            []rune
+	style           ui2.TextStyle
+	spans           []MessageSpan
+	preserve_spaces bool
 }
 
 fn (t TextWidths) measure(from int, to int) f64 {
@@ -117,7 +118,7 @@ fn wrap_composer_paragraph(mut rows []ComposerRow, widths TextWidths, from int, 
 		}
 		mut end := low
 		mut next := end
-		if end < to {
+		if end < to && !widths.preserve_spaces {
 			mut space := end
 			for space > row_start && text[space] !in [` `, `\t`] {
 				space--

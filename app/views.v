@@ -1048,7 +1048,15 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 			if line.quoted && (i == 0 || !row.lines[i - 1].quoted) {
 				quote_y = ty
 			}
-			if line.text != '' {
+			if line.code_block {
+				if line.code_block_height > 0 {
+					content << ui2.view('', ui2.rect(bubble_pad_x + indent, ty, w - indent,
+						line.code_block_height), bordered_box(c_panel, 6, c_line), [])
+				}
+				content << label(line.text, ui2.rect(bubble_pad_x + indent + message_code_padding, ty,
+					w - indent - 2 * message_code_padding, line.height),
+					message_text_style(style(text_color, text_size, false), message_code))
+			} else if line.text != '' {
 				content << message_line_elements(line, '${key}:${i}', ui2.rect(bubble_pad_x + indent,
 					ty, w - indent, line.height), style(text_color, text_size, false))
 			}

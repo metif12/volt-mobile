@@ -22,15 +22,19 @@ struct MessageFormatChange {
 fn message_emphasis(text []rune) ([]rune, []u8) {
 	mut open := []MessageDelimiter{}
 	mut changes := map[int]MessageFormatChange{}
+	codes := if `\`` in text { message_code_ranges(text) } else { []MessageCodeRange{} }
+	mut next_code := 0
 	mut url_end := 0
 	for i := 0; i < text.len; {
+		if next_code < codes.len && codes[next_code].start == i {
+			i = codes[next_code].end
+			next_code++
+			continue
+		}
 		match text[i] {
 			`\n`, `\r` {
 				open.clear()
 				i++
-			}
-			`\`` {
-				i = message_code_end(text, i)
 			}
 			`*`, `~` {
 				mut end := i + 1
@@ -150,7 +154,9 @@ fn message_text_style(base ui2.TextStyle, format u8) ui2.TextStyle {
 		bold:          bold
 		italic:        base.italic || format & message_italic != 0
 		strikethrough: base.strikethrough || format & message_strike != 0
-		font_family:   if bold != base.bold {
+		font_family:   if format & message_code != 0 {
+			interface_font_family('monospace', bold)
+		} else if bold != base.bold {
 			interface_font_family(app().appearance.saved.interface_font, bold)
 		} else {
 			base.font_family

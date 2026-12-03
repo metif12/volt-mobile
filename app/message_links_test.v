@@ -26,8 +26,40 @@ fn test_transcript_quotes_keep_wrapped_links_and_inline_emotes_inside_the_rail()
 fn test_multiline_quote_and_code_preserve_literal_markers() {
 	text := '```\r\n> code\r\n```\r\n>word\r\n>>> One\r\n\r\n> Two'
 	lines := wrap_message_text(text, style(c_text, text_size, false), 300, false, {})
-	assert lines.map(it.text) == ['```', '> code', '```', '>word', 'One', '', '> Two']
-	assert lines.map(it.quoted) == [false, false, false, false, true, true, true]
+	assert lines.map(it.text) == ['> code', '>word', 'One', '', '> Two']
+	assert lines.map(it.quoted) == [false, false, true, true, true]
+	assert lines[0].code_block
+}
+
+fn test_code_blocks_keep_indentation_blank_lines_and_literal_markup() {
+	text_style := style(c_text, text_size, false)
+	text := 'Before\n```c++\n    **literal**\n\n    https://example.com\n```\nAfter'
+	lines := wrap_message_text(text, text_style, 280, true, {})
+	assert lines.map(it.text) == ['Before', '    **literal**', '', '    https://example.com', 'After']
+	assert lines.map(it.code_block) == [false, true, true, true, false]
+	assert lines[1].code_block_height == 3 * line_h
+	assert lines[1..4].all(it.spans.len == 0)
+	with_unclosed := wrap_message_text('Unclosed `inline\n```\n`literal`\n```', text_style, 280, true, {})
+	assert with_unclosed.map(it.text) == ['Unclosed `inline', '`literal`']
+	assert with_unclosed[1].code_block
+	wide := '    abc    def    ghi'
+	wrapped := wrap_message_text('```${wide}```', text_style, 90, true, {})
+	assert wrapped.len > 1
+	assert wrapped.map(it.text).join('') == wide
+}
+
+fn test_inline_code_keeps_url_literal_and_text_after_it_linked() {
+	url := 'https://example.com/a'
+	text_style := style(c_text, text_size, false)
+	lines := wrap_message_text('``**before** `tick` ${url}`` ${url}', text_style, 700, true, {})
+	assert lines.len == 1
+	assert lines[0].text == '**before** `tick` ${url} ${url}'
+	assert lines[0].spans.len == 2
+	assert lines[0].spans[0].format == message_code
+	assert lines[0].spans[0].url == ''
+	assert lines[0].spans[1].url == url
+	elements := message_line_elements(lines[0], 'inline_code', ui2.rect(0, 0, 700, line_h), text_style)
+	assert elements[0].children[0].text_style.font_family == interface_font_family('monospace', false)
 }
 
 fn test_emphasis_keeps_styles_on_wrapped_quote_text_and_links() {

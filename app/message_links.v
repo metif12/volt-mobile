@@ -29,11 +29,13 @@ struct MessageLineSpan {
 }
 
 struct MessageLine {
-	text   string
-	spans  []MessageLineSpan
-	width  f64
-	height f64 = line_h
-	quoted bool
+	text              string
+	spans             []MessageLineSpan
+	width             f64
+	height            f64 = line_h
+	quoted            bool
+	code_block        bool
+	code_block_height f64
 }
 
 const https_prefix = 'https://'
@@ -95,11 +97,13 @@ fn wrap_message_text(text string, text_style ui2.TextStyle, width f64, allow_lin
 		return wrap_message_content(text, text_style, width, allow_links, emotes, true)
 	}
 	runes := text.replace('\r\n', '\n').replace('\r', '\n').runes()
+	codes := if `\`` in runes { message_code_ranges(runes) } else { []MessageCodeRange{} }
 	mut lines := []MessageLine{}
 	mut block := []string{}
 	mut quoted := false
 	mut quote_rest := false
 	mut code_end := 0
+	mut next_code := 0
 	for line_start := 0; line_start <= runes.len; {
 		mut line_end := line_start
 		for line_end < runes.len && runes[line_end] != `\n` {
@@ -122,12 +126,9 @@ fn wrap_message_text(text string, text_style ui2.TextStyle, width f64, allow_lin
 		}
 		quoted = line_quoted
 		block << line[prefix..]
-		// A matching code span can cover quote-like lines later in the message.
-		for i := math.max(line_start, code_end); !quote_rest && i < line_end; i++ {
-			if runes[i] == `\`` {
-				code_end = message_code_end(runes, i)
-				i = code_end - 1
-			}
+		for next_code < codes.len && codes[next_code].start < line_end {
+			code_end = codes[next_code].end
+			next_code++
 		}
 		line_start = line_end + 1
 	}
@@ -146,9 +147,42 @@ fn wrap_message_block(text string, text_style ui2.TextStyle, width f64, allow_li
 }
 
 fn wrap_message_content(text string, text_style ui2.TextStyle, width f64, allow_links bool, emotes map[string]bool, standalone bool) []MessageLine {
+	if !text.contains('`') {
+		return wrap_message_inline(text, text_style, width, allow_links, emotes, standalone)
+	}
+	normalized := text.replace('\r\n', '\n').replace('\r', '\n')
+	runes := normalized.runes()
+	mut lines := []MessageLine{}
+	mut prose_start := 0
+	for code in message_code_ranges(runes) {
+		if !code.block {
+			continue
+		}
+		if prose_start < code.start {
+			prose_end := if runes[code.start - 1] == `\n` { code.start - 1 } else { code.start }
+			before := runes[prose_start..prose_end].string()
+			lines << wrap_message_inline(before, text_style, width, allow_links, emotes, false)
+		}
+		lines << wrap_message_code_block(runes[code.body_start..code.body_end], text_style, width)
+		prose_start = code.end
+		if prose_start < runes.len && runes[prose_start] == `\n` {
+			prose_start++
+		}
+	}
+	if prose_start == 0 {
+		return wrap_message_inline(normalized, text_style, width, allow_links, emotes, standalone)
+	}
+	if prose_start < runes.len {
+		lines << wrap_message_inline(runes[prose_start..].string(), text_style, width, allow_links, emotes,
+			false)
+	}
+	return lines
+}
+
+fn wrap_message_inline(text string, text_style ui2.TextStyle, width f64, allow_links bool, emotes map[string]bool, standalone bool) []MessageLine {
 	has_emphasis := text.contains('*') || text.contains('~~')
 	if (allow_links && text.contains('://')) || (emotes.len > 0 && text.contains(':'))
-		|| text.contains('<s:') || has_emphasis {
+		|| text.contains('<s:') || has_emphasis || text.contains('`') {
 		plain, formats := if has_emphasis {
 			message_emphasis(text.runes())
 		} else {
@@ -246,8 +280,15 @@ fn message_line_elements(line MessageLine, key string, frame ui2.Rect, text_styl
 			span_width := math.min(frame.width - span.x, math.ceil(span.end_x - span.x) + 1)
 			span_text := runes[span.start..span.end].string()
 			if span.url == '' {
-				elements << label(span_text, ui2.rect(span_x, frame.y, span_width, frame.height),
-					message_text_style(text_style, span.format))
+				span_style := message_text_style(text_style, span.format)
+				span_frame := ui2.rect(span_x, frame.y, span_width, frame.height)
+				if span.format & message_code != 0 {
+					elements << ui2.view('', span_frame, box(c_panel, 3), [
+						label(span_text, ui2.rect(0, 0, span_width, frame.height), span_style),
+					])
+				} else {
+					elements << label(span_text, span_frame, span_style)
+				}
 			} else {
 				elements << ui2.Element{
 					...ui2.button_view('message_link:${key}:${i}', ui2.rect(span_x,
