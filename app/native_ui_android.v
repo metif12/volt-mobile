@@ -203,6 +203,7 @@ fn android_ui_render(width f64, height f64) {
 fn android_ui_drain_inbox() {
 	mut a := app()
 	drain_inbox(mut a)
+	voice_media_events(mut a)
 }
 
 @[export: 'volt_ui_event']

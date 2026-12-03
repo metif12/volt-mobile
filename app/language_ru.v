@@ -94,6 +94,7 @@ const russian_text = {
 	'Could not open the media picker': 'Не удалось открыть выбор файлов'
 	'Could not open the message.': 'Не удалось открыть сообщение.'
 	'Could not open the microphone': 'Не удалось открыть микрофон'
+	'Could not start background call audio': 'Не удалось запустить звук звонка в фоновом режиме'
 	'Could not open the photo picker': 'Не удалось открыть выбор фото'
 	'Could not open the shared attachment': 'Не удалось открыть вложение'
 	'Could not open the voice recorder': 'Не удалось открыть диктофон'

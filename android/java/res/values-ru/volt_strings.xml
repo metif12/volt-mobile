@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+	<string name="ongoing_call_channel">Активные звонки</string>
+	<string name="ongoing_call">Идёт звонок Volt</string>
 	<string name="share_open_failed">Не удалось открыть полученный файл или текст</string>
 	<string name="messages_channel">Сообщения</string>
 	<string name="messages_channel_description">Новые личные и групповые сообщения и упоминания</string>

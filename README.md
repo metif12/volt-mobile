@@ -83,8 +83,9 @@ ui2 must be linked into `~/.vmodules/ui2`.
   or video call. Both people can use their cameras at the same time. Use
   **Start video** or **Stop video** to control your own camera. Volt uses
   the front camera and asks for microphone and camera access as needed.
-  Keep Volt open while talking. On Android, tap an incoming call
-  notification to open Volt and answer.
+  On Android, calls continue when you go Home or switch apps. Tap the ongoing
+  call notification to return to Volt. Tap an incoming call notification to
+  open Volt and answer. On iOS, keep Volt open while talking.
 - Notifications on Android: direct messages, group chats, and community
   channel messages that mention you (`@name`), for any chat not on screen.
   Tapping one opens its chat; opening a chat clears its notification.

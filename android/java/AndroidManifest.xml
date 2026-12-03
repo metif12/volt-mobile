@@ -21,6 +21,8 @@
 	     the server has no push service the app could wake up from. -->
 	<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 	<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
 	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
 	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 	<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -69,6 +71,10 @@
 		/>
 		<service android:name="io.v.ui2.AudioService"
 			android:foregroundServiceType="mediaPlayback"
+			android:exported="false"
+		/>
+		<service android:name="im.volt.android.VoiceCallService"
+			android:foregroundServiceType="microphone|camera"
 			android:exported="false"
 		/>
 		<receiver android:name="im.volt.android.ConnectionService$RestoreConnection"

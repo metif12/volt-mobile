@@ -1,12 +1,17 @@
 package im.volt.android;
 
 import android.Manifest;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.IBinder;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -36,8 +41,22 @@ final class VoiceCall {
 	private WebView view;
 	private PermissionRequest microphone;
 	private PermissionRequest camera;
+	private VoiceCallService.CallBinder captureService;
+	private boolean serviceBound;
 	private int generation;
 	private boolean speakerOverride;
+	private final ServiceConnection captureConnection = new ServiceConnection() {
+		@Override
+		public void onServiceConnected(ComponentName name, IBinder binder) {
+			captureService = (VoiceCallService.CallBinder) binder;
+			if (hasPermission(Manifest.permission.RECORD_AUDIO)) grantMicrophone();
+		}
+
+		@Override
+		public void onServiceDisconnected(ComponentName name) {
+			stop();
+		}
+	};
 
 	VoiceCall(VActivity activity) {
 		this.activity = activity;
@@ -47,6 +66,12 @@ final class VoiceCall {
 		close();
 		generation = id;
 		try {
+			serviceBound = activity.bindService(new Intent(activity, VoiceCallService.class),
+				captureConnection, Context.BIND_AUTO_CREATE);
+			if (!serviceBound) {
+				failCapture();
+				return;
+			}
 			view = new WebView(activity);
 			view.setBackgroundColor(Color.TRANSPARENT);
 			view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -94,17 +119,17 @@ final class VoiceCall {
 						&& "voice.volt.invalid".equals(origin.getHost()) && origin.getPort() == -1
 						&& resources.length == 1 ? resources[0] : "";
 					if (AUDIO.equals(resource) && microphone == null) {
+						microphone = request;
 						if (hasPermission(Manifest.permission.RECORD_AUDIO)) {
-							request.grant(new String[] {AUDIO});
+							grantMicrophone();
 						} else {
-							microphone = request;
 							activity.requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, MIC_PERMISSION);
 						}
 					} else if (VIDEO.equals(resource) && camera == null) {
+						camera = request;
 						if (hasPermission(Manifest.permission.CAMERA)) {
-							request.grant(new String[] {VIDEO});
+							cameraPermissionResult();
 						} else {
-							camera = request;
 							activity.requestPermissions(new String[] {Manifest.permission.CAMERA}, CAMERA_PERMISSION);
 						}
 					} else {
@@ -131,21 +156,33 @@ final class VoiceCall {
 	}
 
 	void permissionResult() {
+		if (microphone == null) return;
+		if (hasPermission(Manifest.permission.RECORD_AUDIO)) {
+			grantMicrophone();
+		} else {
+			microphone.deny();
+			microphone = null;
+		}
+	}
+
+	private void grantMicrophone() {
+		if (microphone == null || captureService == null) return;
+		// Promote from the visible activity before handing capture to WebRTC.
+		if (!captureService.keepCaptureRunning(false)) {
+			failCapture();
+			return;
+		}
 		PermissionRequest request = microphone;
 		microphone = null;
-		if (request == null) return;
-		if (hasPermission(Manifest.permission.RECORD_AUDIO)) {
-			request.grant(new String[] {AUDIO});
-		} else {
-			request.deny();
-		}
+		request.grant(new String[] {AUDIO});
 	}
 
 	void cameraPermissionResult() {
 		PermissionRequest request = camera;
 		camera = null;
 		if (request == null) return;
-		if (hasPermission(Manifest.permission.CAMERA)) {
+		if (hasPermission(Manifest.permission.CAMERA) && captureService != null
+				&& captureService.keepCaptureRunning(true)) {
 			request.grant(new String[] {VIDEO});
 		} else {
 			request.deny();
@@ -217,11 +254,18 @@ final class VoiceCall {
 		}
 	}
 
-	void stop() {
-		if (view == null) return;
+	boolean stop() {
+		if (view == null) return false;
 		int id = generation;
 		close();
-		report(id, "error", "Call ended when Volt left the foreground");
+		report(id, "error", "Call ended");
+		return true;
+	}
+
+	private void failCapture() {
+		int id = generation;
+		close();
+		report(id, "error", "Could not start background call audio");
 	}
 
 	private void close() {
@@ -244,6 +288,12 @@ final class VoiceCall {
 			}
 			view.destroy();
 			view = null;
+		}
+		if (serviceBound) {
+			if (captureService != null) captureService.releaseCapture();
+			activity.unbindService(captureConnection);
+			serviceBound = false;
+			captureService = null;
 		}
 	}
 

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+	<string name="ongoing_call_channel">通話中</string>
+	<string name="ongoing_call">Volt で通話中</string>
 	<string name="share_open_failed">共有された項目を開けませんでした</string>
 	<string name="messages_channel">メッセージ</string>
 	<string name="messages_channel_description">新着ダイレクトメッセージ、グループメッセージ、メンション</string>

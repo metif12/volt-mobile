@@ -9,6 +9,8 @@
 	<string name="notification_you">You</string>
 	<string name="call_channel">Incoming calls</string>
 	<string name="incoming_call">Incoming Volt call</string>
+	<string name="ongoing_call_channel">Ongoing calls</string>
+	<string name="ongoing_call">Volt call in progress</string>
 	<string name="open_call">Open call</string>
 	<string name="video_edit">Edit video</string>
 	<string name="video_cancel">Cancel</string>

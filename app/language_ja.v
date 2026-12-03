@@ -91,6 +91,7 @@ const japanese_text = {
 	'Could not open the media picker': 'メディアの選択画面を開けませんでした'
 	'Could not open the message.': 'メッセージを開けませんでした。'
 	'Could not open the microphone': 'マイクを起動できませんでした'
+	'Could not start background call audio': '通話のバックグラウンド音声を開始できませんでした'
 	'Could not open the photo picker': '写真の選択画面を開けませんでした'
 	'Could not open the shared attachment': '共有された添付ファイルを開けませんでした'
 	'Could not open the voice recorder': '録音機能を開けませんでした'

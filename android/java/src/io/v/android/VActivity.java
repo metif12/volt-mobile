@@ -244,7 +244,6 @@ public class VActivity extends Activity {
 	protected void onStop() {
 		transcription.interrupt();
 		voiceMessages.close();
-		voiceCall.stop();
 		super.onStop();
 	}
 
@@ -313,6 +312,7 @@ public class VActivity extends Activity {
 
 	@Override
 	protected void onDestroy() {
+		if (voiceCall.stop()) nativeDrainInbox();
 		if (telegramMusic != null) telegramMusic.close();
 		apkUpdate.close();
 		transcription.destroy();
@@ -366,6 +366,7 @@ public class VActivity extends Activity {
 		messages.setDescription(strings.getString(R.string.messages_channel_description));
 		nm.createNotificationChannel(messages);
 		ConnectionService.createCallChannel(nm, strings.getText(R.string.call_channel));
+		VoiceCallService.createChannel(nm, strings.getText(R.string.ongoing_call_channel));
 		NotificationChannel connection = new NotificationChannel(CHANNEL_CONNECTION, strings.getText(R.string.connection_channel),
 			NotificationManager.IMPORTANCE_MIN);
 		connection.setDescription(strings.getString(R.string.connection_channel_description));
