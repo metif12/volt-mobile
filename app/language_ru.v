@@ -291,7 +291,6 @@ const russian_text = {
 	'Saved Messages': 'Избранное'
 	'Saving…': 'Сохранение…'
 	'Search': 'Найти'
-	'Search earlier': 'Искать в более ранних сообщениях'
 	'Search messages': 'Поиск сообщений'
 	'Search this conversation': 'Поиск в этом чате'
 	'Searching…': 'Поиск…'

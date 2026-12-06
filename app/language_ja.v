@@ -288,7 +288,6 @@ const japanese_text = {
 	'Saved Messages': '保存済みメッセージ'
 	'Saving…': '保存中…'
 	'Search': '検索'
-	'Search earlier': '以前のメッセージを検索'
 	'Search messages': 'メッセージを検索'
 	'Search this conversation': 'このチャットを検索'
 	'Searching…': '検索中…'

@@ -84,6 +84,7 @@ fn load_history_search(mut a App) {
 			post(gen, fn [scope, chat_id, message] (mut a App) {
 				if history_search_matches(a, chat_id, scope) {
 					a.history_search.loading = false
+					a.history_search.results.clear()
 					a.history_search.error = message
 				}
 			})
@@ -92,6 +93,9 @@ fn load_history_search(mut a App) {
 		post(gen, fn [scope, chat_id, batch] (mut a App) {
 			if history_search_matches(a, chat_id, scope) {
 				apply_history_search_batch(mut a, batch)
+				if batch.before > 0 {
+					load_history_search(mut a)
+				}
 			}
 		})
 	}()
@@ -258,10 +262,6 @@ fn history_search_view(a &App, b ui2.Rect, top f64) ui2.Element {
 	}
 	if search.pins && search.error != '' {
 		results << secondary_button('retry_pins', tr('Retry'), ui2.rect(pad, end_y + 4,
-			w, 44), true)
-	}
-	if search.before > 0 && !search.loading && search.error == '' {
-		results << secondary_button('search_older', tr('Search earlier'), ui2.rect(pad, end_y + 4,
 			w, 44), true)
 	}
 	title := if search.pins { tr('Pinned messages') } else { tr('Search messages') }

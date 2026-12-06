@@ -423,11 +423,6 @@ fn on_event(id string) {
 			'back' { close_history_search(mut a) }
 			'search_submit' { start_history_search(mut a) }
 			'retry_pins' { load_pinned_messages(mut a) }
-			'search_older' {
-				if a.history_search.before > 0 {
-					load_history_search(mut a)
-				}
-			}
 			else {
 				if id.starts_with('search_jump:') {
 					message_id := id.all_after(':').int()
