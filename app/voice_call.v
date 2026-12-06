@@ -541,18 +541,19 @@ fn voice_call_layout(call VoiceCall, b ui2.Rect, top f64, bottom f64) VoiceCallL
 		return VoiceCallLayout{}
 	}
 	width := if b.width - 32 < 360 { b.width - 32 } else { 360.0 }
-	mut height := 150.0
+	video := call.shows_video()
+	mut height := if video { 112.0 } else { 150.0 }
 	if call.notice != '' {
 		height += 36
 	}
-	if call.can_toggle_camera() || call.phase == .connected {
-		height += 56
-	}
-	if call.can_minimize() {
-		height += 48
-	}
 	x := (b.width - width) / 2
-	if !call.shows_video() {
+	if !video {
+		if call.can_toggle_camera() || call.phase == .connected {
+			height += 56
+		}
+		if call.can_minimize() {
+			height += 48
+		}
 		return VoiceCallLayout{
 			panel: ui2.rect(x, (b.height - height) / 2, width, height)
 		}
@@ -585,6 +586,97 @@ fn sync_voice_video(mut a App, b ui2.Rect, top f64) {
 	}
 }
 
+struct VideoCallControl {
+	id      string
+	name    string
+	icon    string
+	symbol  string
+	active  bool
+	pending bool
+}
+
+fn video_call_controls(call VoiceCall, panel ui2.Rect) []ui2.Element {
+	mut controls := []VideoCallControl{}
+	if call.phase == .connected {
+		controls << VideoCallControl{
+			id:     'call_mute'
+			name:   if call.muted { tr('Unmute') } else { tr('Mute') }
+			icon:   if call.muted { 'mic_off' } else { 'mic' }
+			symbol: if call.muted { 'mic.slash' } else { 'mic' }
+			active: call.muted
+		}
+	}
+	if call.can_toggle_camera() {
+		sharing := call.local_camera_on()
+		controls << VideoCallControl{
+			id:      'call_camera'
+			name:    if sharing { tr('Stop video') } else { tr('Start video') }
+			icon:    if sharing { 'video' } else { 'video_off' }
+			symbol:  if sharing { 'video' } else { 'video.slash' }
+			active:  sharing
+			pending: call.camera_pending
+		}
+	}
+	if call.phase == .connected {
+		controls << VideoCallControl{
+			id:      'call_speaker'
+			name:    if call.speaker_on { tr('Turn speaker off') } else { tr('Turn speaker on') }
+			icon:    'speaker'
+			symbol:  'speaker.wave.2'
+			active:  call.speaker_on
+			pending: call.speaker_pending
+		}
+	}
+	if call.can_minimize() {
+		controls << VideoCallControl{
+			id:     'call_minimize'
+			name:   tr('Back to chat')
+			icon:   'back'
+			symbol: 'chevron.left'
+		}
+	}
+	controls << VideoCallControl{
+		id:     'call_hangup'
+		name:   tr('Hang up')
+		icon:   'hangup'
+		symbol: 'phone.down'
+	}
+	size := 44.0
+	gap := 8.0
+	row_width := size * controls.len + gap * (controls.len - 1)
+	x := panel.x + (panel.width - row_width) / 2
+	y := panel.y + panel.height - 12 - size
+	mut buttons := []ui2.Element{cap: controls.len}
+	for i, control in controls {
+		path := $if android { 'drawable:volt_${control.icon}' } $else { 'symbol:${control.symbol}' }
+		bg := if control.id == 'call_hangup' {
+			c_danger
+		} else if control.active {
+			c_text
+		} else {
+			c_input
+		}
+		fg := if control.pending {
+			c_dim
+		} else if control.active {
+			c_nav
+		} else {
+			c_text
+		}
+		frame := ui2.rect(x + i * (size + gap), y, size, size)
+		image := ui2.Element{
+			...ui2.image('', path, ui2.rect(11, 11, 22, 22))
+			text_style: style(fg, 22, false)
+		}
+		buttons << ui2.Element{
+			...ui2.button_view(control.id, frame, box(bg, size / 2), [image])
+			accessibility_label: control.name
+			enabled:             !control.pending
+		}
+	}
+	return buttons
+}
+
 fn voice_call_view(call VoiceCall, notice string, b ui2.Rect, top f64, bottom f64) ui2.Element {
 	if call.phase == .choosing {
 		width := if b.width - 32 < 360 { b.width - 32 } else { 360.0 }
@@ -599,6 +691,7 @@ fn voice_call_view(call VoiceCall, notice string, b ui2.Rect, top f64, bottom f6
 		])
 	}
 	panel := voice_call_layout(call, b, top, bottom).panel
+	video := call.shows_video()
 	width := panel.width
 	x := panel.x
 	y := panel.y
@@ -616,7 +709,8 @@ fn voice_call_view(call VoiceCall, notice string, b ui2.Rect, top f64, bottom f6
 	button_w := (width - 48) / 2
 	mut children := [
 		ui2.view('call_panel', panel, box(c_panel, 12), []ui2.Element{}),
-		label(title, ui2.rect(x + 12, y + 20, width - 24, 54), ui2.TextStyle{
+		label(title, ui2.rect(x + 12, y + if video { 4.0 } else { 20.0 }, width - 24,
+			if video { 48.0 } else { 54.0 }), ui2.TextStyle{
 			color:  c_text
 			size:   17
 			bold:   true
@@ -633,9 +727,17 @@ fn voice_call_view(call VoiceCall, notice string, b ui2.Rect, top f64, bottom f6
 			valign: .middle
 			lines:  2
 		}
-		children << label(error_text(call.notice), ui2.rect(x + 12, y + 78, width - 24, 34),
-			notice_style)
+		children << label(error_text(call.notice), ui2.rect(x + 12, y + if video {
+			52.0
+		} else {
+			78.0
+		},
+			width - 24, 34), notice_style)
 		button_y += 36
+	}
+	if video {
+		children << video_call_controls(call, panel)
+		return ui2.view('voice_call', b, box(0, 0), children)
 	}
 	if incoming {
 		children << primary_button('call_accept', tr('Accept'), ui2.rect(x + 16, button_y, button_w, 44), true)
@@ -701,6 +803,5 @@ fn voice_call_view(call VoiceCall, notice string, b ui2.Rect, top f64, bottom f6
 			ui2.rect(x + 16, y + panel.height - 60, width - 32, 44), box(c_input, 8),
 			centered(c_text, 16, true))
 	}
-	return ui2.view('voice_call', b, box(if call.shows_video() { u32(0) } else { c_nav }, 0),
-		children)
+	return ui2.view('voice_call', b, box(c_nav, 0), children)
 }
