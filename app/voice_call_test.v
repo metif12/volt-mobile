@@ -1,15 +1,15 @@
 module main
 
-import ui2
+import ui
 
-fn call_buttons(call VoiceCall) []ui2.Element {
-	return voice_call_view(call, '', ui2.rect(0, 0, 400, 800), 24, 16).children.filter(it.kind == .button || it.button_behavior)
+fn call_buttons(call VoiceCall) []ui.Element {
+	return voice_call_view(call, '', ui.rect(0, 0, 400, 800), 24, 16).children.filter(it.kind == .button || it.button_behavior)
 }
 
 fn test_voice_call_layout_places_the_webview_above_the_call_panel() {
-	b := ui2.rect(0, 0, 400, 800)
+	b := ui.rect(0, 0, 400, 800)
 	voice := voice_call_layout(VoiceCall{ phase: .connected, video: 'off' }, b, 24, 16)
-	assert voice.panel == ui2.rect(20, 273, 360, 254)
+	assert voice.panel == ui.rect(20, 273, 360, 254)
 	assert voice_video_frame(voice) == ''
 
 	unavailable := voice_call_layout(VoiceCall{ phase: .connected, video: 'unavailable' }, b, 24, 16)
@@ -17,8 +17,8 @@ fn test_voice_call_layout_places_the_webview_above_the_call_panel() {
 
 	for video in ['local', 'remote', 'both'] {
 		layout := voice_call_layout(VoiceCall{ phase: .connected, video: video }, b, 24, 16)
-		assert layout.panel == ui2.rect(20, 656, 360, 112)
-		assert layout.video == ui2.rect(0, 24, 400, 616)
+		assert layout.panel == ui.rect(20, 656, 360, 112)
+		assert layout.video == ui.rect(0, 24, 400, 616)
 		assert voice_video_frame(layout) == '0.0,24.0,400.0,616.0'
 	}
 	noticed := voice_call_layout(VoiceCall{
@@ -46,7 +46,7 @@ fn test_voice_call_can_return_to_chat_and_restore_the_same_video_call() {
 		video:      'both'
 		muted:      true
 	}
-	b := ui2.rect(0, 0, 400, 800)
+	b := ui.rect(0, 0, 400, 800)
 	expanded := voice_video_frame(voice_call_layout(a.call, b, 24, 16))
 	assert expanded != ''
 	assert call_buttons(a.call).any(it.id == 'call_minimize')
@@ -87,13 +87,13 @@ fn test_voice_call_camera_button_follows_the_video_state() {
 	both := call_buttons(VoiceCall{ phase: .connected, video: 'both' }).filter(it.id == 'call_camera')
 	assert both.len == 1 && both[0].text == '' && both[0].accessibility_label == 'Stop video'
 
-	view := voice_call_view(VoiceCall{ phase: .connected, video: 'remote' }, '', ui2.rect(0, 0,
+	view := voice_call_view(VoiceCall{ phase: .connected, video: 'remote' }, '', ui.rect(0, 0,
 		400, 800), 24, 16)
 	assert view.box.bg == 0
 }
 
 fn test_video_call_controls_fit_in_a_single_row_on_a_narrow_screen() {
-	b := ui2.rect(0, 0, 320, 640)
+	b := ui.rect(0, 0, 320, 640)
 	call := VoiceCall{ phase: .connected, video: 'both', muted: true, camera_pending: true }
 	panel := voice_call_layout(call, b, 24, 16).panel
 	buttons := voice_call_view(call, '', b, 24, 16).children.filter(it.button_behavior)
@@ -101,7 +101,7 @@ fn test_video_call_controls_fit_in_a_single_row_on_a_narrow_screen() {
 		'call_hangup']
 	assert !buttons[1].enabled
 	for i, button in buttons {
-		assert button.frame == ui2.rect(34 + i * 52, panel.y + 56, 44, 44)
+		assert button.frame == ui.rect(34 + i * 52, panel.y + 56, 44, 44)
 		assert button.text == '' && button.accessibility_label != ''
 		assert button.children.len == 1 && button.children[0].kind == .image
 	}

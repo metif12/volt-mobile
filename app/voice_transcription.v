@@ -2,7 +2,7 @@ module main
 
 import math
 import os
-import ui2
+import ui
 
 $if ios {
 	#include "@DIR/voice_transcription_ios.h"
@@ -28,7 +28,7 @@ mut:
 	text                  string
 	done                  bool
 	failed                bool
-	timeout               ui2.TimerId
+	timeout               ui.TimerId
 	phase                 VoiceTranscriptPhase
 	progress              int
 	model_download_failed bool
@@ -103,7 +103,7 @@ fn voice_transcript_event(mut a App, request int, kind string, value string) {
 	match kind {
 		'transcript_model_offer', 'transcript_model_failed' {
 			volt_cancel_timer(a.voice_transcript.timeout)
-			a.voice_transcript.timeout = ui2.TimerId(0)
+			a.voice_transcript.timeout = ui.TimerId(0)
 			a.voice_transcript.phase = .model_offer
 			a.voice_transcript.model_download_failed = kind == 'transcript_model_failed'
 		}
@@ -174,7 +174,7 @@ fn ios_transcript_result(id int, status int, text &char) {
 	volt_refresh()
 }
 
-fn voice_transcript_view(state VoiceTranscript, bounds ui2.Rect) ui2.Element {
+fn voice_transcript_view(state VoiceTranscript, bounds ui.Rect) ui.Element {
 	width := math.min(440.0, bounds.width - 2 * pad)
 	offer := !state.done && state.phase == .model_offer
 	text_style := style(if state.failed { c_danger } else { c_text }, 15, false)
@@ -205,38 +205,38 @@ fn voice_transcript_view(state VoiceTranscript, bounds ui2.Rect) ui2.Element {
 	lines := volt_wrap_text_to_width(text, text_style, width - 32)
 	body_h := math.min(bounds.height * 0.48, 22.0 * f64(lines.len) + 8.0)
 	height := body_h + 108.0
-	mut body := []ui2.Element{cap: lines.len}
+	mut body := []ui.Element{cap: lines.len}
 	for i, line in lines {
-		body << label(line, ui2.rect(0, f64(i) * 22, width - 32, 22), text_style)
+		body << label(line, ui.rect(0, f64(i) * 22, width - 32, 22), text_style)
 	}
 	action_y := 56 + body_h
 	button_w := (width - 40) / 2
 	actions := if offer {
 		[
-			ui2.button('download_transcript_model', tr('Download model'),
-				ui2.rect(16, action_y, button_w, 40), box(c_input, 8), centered(c_text, 14, true)),
-			ui2.button('close_voice_transcript', tr('Cancel'),
-				ui2.rect(24 + button_w, action_y, button_w, 40), box(c_input, 8),
+			ui.button('download_transcript_model', tr('Download model'),
+				ui.rect(16, action_y, button_w, 40), box(c_input, 8), centered(c_text, 14, true)),
+			ui.button('close_voice_transcript', tr('Cancel'),
+				ui.rect(24 + button_w, action_y, button_w, 40), box(c_input, 8),
 				centered(c_text, 14, true)),
 		]
 	} else {
 		[
-			ui2.button('close_voice_transcript', if state.done { tr('Close') } else { tr('Cancel') },
-				ui2.rect(16, action_y, width - 32, 40), box(c_input, 8), centered(c_text, 15, true)),
+			ui.button('close_voice_transcript', if state.done { tr('Close') } else { tr('Cancel') },
+				ui.rect(16, action_y, width - 32, 40), box(c_input, 8), centered(c_text, 15, true)),
 		]
 	}
-	return ui2.view('voice_transcript_dialog', bounds, ui2.BoxStyle{ transparent: true }, [
-		ui2.Element{
-			...ui2.button('close_voice_transcript_backdrop', '', bounds, ui2.BoxStyle{
+	return ui.view('voice_transcript_dialog', bounds, ui.BoxStyle{ transparent: true }, [
+		ui.Element{
+			...ui.button('close_voice_transcript_backdrop', '', bounds, ui.BoxStyle{
 				transparent: true
-			}, ui2.TextStyle{})
+			}, ui.TextStyle{})
 			accessibility_role: 'presentation'
 		},
-		ui2.view('voice_transcript_panel', ui2.rect((bounds.width - width) / 2,
+		ui.view('voice_transcript_panel', ui.rect((bounds.width - width) / 2,
 			(bounds.height - height) / 2, width, height), box(c_panel, 12), [
-			label(tr('Voice message transcript'), ui2.rect(16, 6, width - 32, 40),
-				ui2.TextStyle{ color: c_text, size: 16, bold: true, lines: 2, valign: .middle }),
-			ui2.scroll('voice_transcript_text:${state.id}', ui2.rect(16, 48, width - 32, body_h), c_panel,
+			label(tr('Voice message transcript'), ui.rect(16, 6, width - 32, 40),
+				ui.TextStyle{ color: c_text, size: 16, bold: true, lines: 2, valign: .middle }),
+			ui.scroll('voice_transcript_text:${state.id}', ui.rect(16, 48, width - 32, body_h), c_panel,
 				body),
 			...actions,
 		]),

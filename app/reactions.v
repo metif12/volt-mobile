@@ -1,7 +1,7 @@
 module main
 
 import math
-import ui2
+import ui
 
 const quick_reactions = ['👍', '❤️', '🔥', '👏', '😁', '🎉', '👎', '🥰', '🤔',
 	'😢', '😱', '🤡']
@@ -56,37 +56,37 @@ fn toggle_reaction(mut a App, id int, emoji string) {
 	}()
 }
 
-fn reaction_picker(b ui2.Rect, bottom f64) ui2.Element {
+fn reaction_picker(b ui.Rect, bottom f64) ui.Element {
 	width := math.min(304.0, b.width - 2 * pad)
 	cell := (width - 16) / 6
 	height := 2 * cell + 16
 	nice_emoji := platform_nice_emoji_state() == nice_emoji_ready
-	mut buttons := []ui2.Element{cap: quick_reactions.len}
+	mut buttons := []ui.Element{cap: quick_reactions.len}
 	for i, emoji in quick_reactions {
-		buttons << ui2.Element{
-			...ui2.button('reaction_choice:${emoji}', if emoji == '❤️' && !nice_emoji {
+		buttons << ui.Element{
+			...ui.button('reaction_choice:${emoji}', if emoji == '❤️' && !nice_emoji {
 				'❤︎'
 			} else {
 				emoji
 			},
-				ui2.rect(8 + (i % 6) * cell, 8 + (i / 6) * cell, cell, cell),
+				ui.rect(8 + (i % 6) * cell, 8 + (i / 6) * cell, cell, cell),
 				box(c_input, 8), centered(c_text, 23, false))
 			accessibility_label: tr(quick_reaction_names[i])
 		}
 	}
-	return ui2.view('reaction_picker', b, ui2.BoxStyle{ transparent: true }, [
-		ui2.Element{
-			...ui2.button('close_reaction_picker', '', b, ui2.BoxStyle{ transparent: true },
-				ui2.TextStyle{})
+	return ui.view('reaction_picker', b, ui.BoxStyle{ transparent: true }, [
+		ui.Element{
+			...ui.button('close_reaction_picker', '', b, ui.BoxStyle{ transparent: true },
+				ui.TextStyle{})
 			accessibility_label: tr('Close reaction picker')
 		},
-		ui2.view('quick_reactions', ui2.rect((b.width - width) / 2, b.height - bottom - height - pad,
+		ui.view('quick_reactions', ui.rect((b.width - width) / 2, b.height - bottom - height - pad,
 			width, height), box(c_panel, 12), buttons),
 	])
 }
 
-fn reaction_frames(reactions []ApiReaction, width f64) []ui2.Rect {
-	mut frames := []ui2.Rect{cap: reactions.len}
+fn reaction_frames(reactions []ApiReaction, width f64) []ui.Rect {
+	mut frames := []ui.Rect{cap: reactions.len}
 	mut x := 0.0
 	mut y := reaction_gap
 	for reaction in reactions {
@@ -95,13 +95,13 @@ fn reaction_frames(reactions []ApiReaction, width f64) []ui2.Rect {
 			x = 0
 			y += reaction_chip_h + reaction_gap
 		}
-		frames << ui2.rect(x, y, chip_width, reaction_chip_h)
+		frames << ui.rect(x, y, chip_width, reaction_chip_h)
 		x += chip_width + reaction_gap
 	}
 	return frames
 }
 
-fn reaction_chip(m MsgItem, reaction ApiReaction, user_id int, frame ui2.Rect) ui2.Element {
+fn reaction_chip(m MsgItem, reaction ApiReaction, user_id int, frame ui.Rect) ui.Element {
 	selected := user_id in reaction.user_ids
 	emoji := reaction.name
 	index := quick_reactions.index(if emoji == '❤' { '❤️' } else { emoji })
@@ -111,8 +111,8 @@ fn reaction_chip(m MsgItem, reaction ApiReaction, user_id int, frame ui2.Rect) u
 	} else {
 		emoji
 	}
-	return ui2.Element{
-		...ui2.button('reaction:${m.id}:${emoji}', '${display} ${reaction.count}', frame,
+	return ui.Element{
+		...ui.button('reaction:${m.id}:${emoji}', '${display} ${reaction.count}', frame,
 			bordered_box(if selected { c_outgoing } else { c_panel }, 14,
 				if selected { c_accent } else { c_line }),
 			centered(if selected { c_accent_text } else { c_text }, 13, false))

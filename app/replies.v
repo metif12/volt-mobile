@@ -1,7 +1,7 @@
 module main
 
 import math
-import ui2
+import ui
 
 const reply_quote_h = 44.0
 const reply_quote_max_w = 286.0
@@ -143,36 +143,36 @@ struct ReplyQuoteView {
 	show_deleted bool
 }
 
-fn reply_quote(id string, target int, chat ChatItem, source MsgItem, x f64, y f64, width f64, view ReplyQuoteView) ui2.Element {
+fn reply_quote(id string, target int, chat ChatItem, source MsgItem, x f64, y f64, width f64, view ReplyQuoteView) ui.Element {
 	w := math.min(reply_quote_max_w, width)
 	stripe := math.min(4.0 / w, 1.0)
 	// Two stops at the same position keep the stripe sharp and clipped to the card.
 	show_deleted := view.show_deleted && source.is_deleted
 	bg := if show_deleted {
 		deleted_message_box()
-	} else { ui2.BoxStyle{
+	} else { ui.BoxStyle{
 		bg:       c_panel
 		radius:   8
-		gradient: ui2.linear_gradient(0, ui2.gradient_stop(c_accent, 0),
-			ui2.gradient_stop(c_accent, stripe), ui2.gradient_stop(c_panel, stripe),
-			ui2.gradient_stop(c_panel, 1))
+		gradient: ui.linear_gradient(0, ui.gradient_stop(c_accent, 0),
+			ui.gradient_stop(c_accent, stripe), ui.gradient_stop(c_panel, stripe),
+			ui.gradient_stop(c_panel, 1))
 	} }
 	author, text := if show_deleted {
 		tr('Message deleted'), deleted_message_preview(chat, source)
 	} else {
 		reply_preview(chat, source)
 	}
-	frame := ui2.rect(x, y, w, reply_quote_h)
+	frame := ui.rect(x, y, w, reply_quote_h)
 	content := [
-		label(author, ui2.rect(12, 4, w - 22, 18), style(c_accent_text, 12, true)),
-		label(text, ui2.rect(12, 22, w - 22, 18), style(c_dim, 12, false)),
+		label(author, ui.rect(12, 4, w - 22, 18), style(c_accent_text, 12, true)),
+		label(text, ui.rect(12, 22, w - 22, 18), style(c_dim, 12, false)),
 	]
 	if target > 0 {
-		return ui2.Element{
-			...ui2.button_view(id, frame, bg, content)
+		return ui.Element{
+			...ui.button_view(id, frame, bg, content)
 			action_id:           'reply_jump:${target}'
 			accessibility_label: '${author}: ${text}'
 		}
 	}
-	return ui2.view(id, frame, bg, content)
+	return ui.view(id, frame, bg, content)
 }

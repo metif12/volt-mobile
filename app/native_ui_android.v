@@ -2,7 +2,7 @@ module main
 
 import json2
 import math
-import ui2
+import ui
 
 #include "@DIR/native_ui_android.h"
 
@@ -27,8 +27,8 @@ fn android_release_callback(callback voidptr) {
 __global (
 	android_files_dir string
 	android_version   string
-	android_bounds    ui2.Rect
-	android_timers    map[u64]ui2.TimerFn
+	android_bounds    ui.Rect
+	android_timers    map[u64]ui.TimerFn
 	android_timer_id  u64
 	android_widths    map[string]f64
 )
@@ -90,7 +90,7 @@ struct AndroidNode {
 	slider      ?AndroidSlider
 }
 
-fn append_android_node(mut nodes []AndroidNode, el ui2.Element, parent int, index int, parent_long_action string) {
+fn append_android_node(mut nodes []AndroidNode, el ui.Element, parent int, index int, parent_long_action string) {
 	if el.hidden {
 		return
 	}
@@ -187,7 +187,7 @@ fn android_ui_render(width f64, height f64) {
 	if android_bounds.height > height && android_bounds.width == width && a.screen == .chat {
 		a.scroll_bottom = 2
 	}
-	android_bounds = ui2.rect(0, 0, width, height)
+	android_bounds = ui.rect(0, 0, width, height)
 	mut nodes := []AndroidNode{cap: 128}
 	append_android_node(mut nodes, build(), -1, 0, '')
 	tree := json2.encode(nodes)
@@ -229,14 +229,14 @@ fn android_text(id string) string {
 	return value
 }
 
-fn android_after(seconds f64, callback ui2.TimerFn) ui2.TimerId {
+fn android_after(seconds f64, callback ui.TimerFn) ui.TimerId {
 	android_timer_id++
 	android_timers[android_timer_id] = callback
 	C.volt_ui_timer(android_timer_id, i64(math.max(0, seconds) * 1000))
-	return ui2.TimerId(android_timer_id)
+	return ui.TimerId(android_timer_id)
 }
 
-fn delete_android_timer(id ui2.TimerId) {
+fn delete_android_timer(id ui.TimerId) {
 	callback := android_timers[u64(id)] or { return }
 	android_timers.delete(u64(id))
 	android_release_callback(voidptr(callback))
@@ -251,12 +251,12 @@ fn android_fire_timer(id u64) {
 	volt_refresh()
 }
 
-fn android_font_flags(style ui2.TextStyle) int {
+fn android_font_flags(style ui.TextStyle) int {
 	return (if style.bold { 1 } else { 0 }) | (if style.italic { 2 } else { 0 }) |
 		(if style.underline { 4 } else { 0 }) | (if style.strikethrough { 8 } else { 0 })
 }
 
-fn android_measure(text string, style ui2.TextStyle) f64 {
+fn android_measure(text string, style ui.TextStyle) f64 {
 	flags := android_font_flags(style)
 	key := '${style.size}|${style.font_family}|${flags}|${text}'
 	if width := android_widths[key] {
@@ -270,7 +270,7 @@ fn android_measure(text string, style ui2.TextStyle) f64 {
 	return width
 }
 
-fn android_wrap(text string, style ui2.TextStyle, width f64) []string {
+fn android_wrap(text string, style ui.TextStyle, width f64) []string {
 	if width <= 0 {
 		return text.split('\n')
 	}

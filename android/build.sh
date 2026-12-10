@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the Volt Android APK from the shared ui2 app in mobile/app.
+# Builds the Volt Android APK from the shared ui app in mobile/app.
 #
 #   ./build.sh            debug APK (arm64-v8a + x86_64)  -> build/volt.apk
 #   ./build.sh release    optimized ARM APK                -> build/volt-release.apk
@@ -62,7 +62,7 @@ export PATH="${JAVA_HOME:+$JAVA_HOME/bin:}$PATH"
 vab="$(find_vab)"
 version_code=$(sed -n 's/.*android:versionCode="\([0-9][0-9]*\)".*/\1/p' "$script_dir/java/AndroidManifest.xml")
 [[ "$version_code" =~ ^[1-9][0-9]*$ ]] || { echo 'Invalid Android manifest versionCode' >&2; exit 1; }
-v_flags=(-f '-enable-globals' -f '-d ui2_headless' -f '-gc vgc')
+v_flags=(-f '-enable-globals' -f '-d ui_headless' -f '-gc vgc')
 case "${VOLT_DEV:-}" in
 	1 | true | yes | on) v_flags+=(-f '-d volt_dev') ;;
 esac
@@ -135,12 +135,13 @@ telegram_assets="$package_inputs/telegram-assets"
 telegram_engine="$package_inputs/telegram-music.js"
 transcription="$package_inputs/transcription"
 cp -R "$script_dir/java" "$java_overrides"
-# Backport screen-off playback support in the staged copy of ui2's player.
-ui2_dir="${UI2_DIR:-$HOME/.vmodules/ui2}"
-[ -d "$ui2_dir/android/java/io/v/ui2" ] || { echo "ui2's Android classes not found in $ui2_dir (set UI2_DIR)" >&2; exit 1; }
+# Backport screen-off playback support in the staged copy of ui's player.
+# UI2_DIR is the old name of UI_DIR and is still accepted.
+ui_dir="${UI_DIR:-${UI2_DIR:-$HOME/.vmodules/ui}}"
+[ -d "$ui_dir/android/java/io/v/ui" ] || { echo "ui's Android classes not found in $ui_dir (set UI_DIR)" >&2; exit 1; }
 mkdir -p "$java_overrides/src/io/v"
-cp -R "$ui2_dir/android/java/io/v/ui2" "$java_overrides/src/io/v/ui2"
-patch -s -d "$java_overrides" -p1 < "$script_dir/ui2-audio-wake-mode.patch"
+cp -R "$ui_dir/android/java/io/v/ui" "$java_overrides/src/io/v/ui"
+patch -s -d "$java_overrides" -p1 < "$script_dir/ui-audio-wake-mode.patch"
 mkdir -p "$java_overrides/res/raw" "$video_assets" "$emote_assets/emotes"
 for emote in "$script_dir"/../../static/img/emotes/*.webp; do
 	asset="$emote_assets/emotes/${emote##*/}"

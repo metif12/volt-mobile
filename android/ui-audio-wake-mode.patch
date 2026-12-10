@@ -1,5 +1,5 @@
---- a/src/io/v/ui2/AudioPlayer.java
-+++ b/src/io/v/ui2/AudioPlayer.java
+--- a/src/io/v/ui/AudioPlayer.java
++++ b/src/io/v/ui/AudioPlayer.java
 @@ -22,6 +22,7 @@
  import android.os.Build;
  import android.os.Handler;

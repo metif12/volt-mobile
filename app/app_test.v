@@ -1,7 +1,7 @@
 module main
 
 import math
-import ui2
+import ui
 
 fn test_reply_quote_uses_the_latest_visible_original() {
 	mut a := App{
@@ -244,7 +244,7 @@ fn test_layout_aligns_outgoing_text_and_images_until_left_alignment_is_enabled()
 		(layout.rows[2].image_h + 2 * bubble_pad_y)) < 0.001
 	assert layout.rows[3].body_w < width
 	failed_status := send_status(&App{}, MsgItem{ ...msgs[3], client_id: 'failed' },
-		ui2.rect(0, 0, status_w, line_h))
+		ui.rect(0, 0, status_w, line_h))
 	assert failed_status.kind == .button && failed_status.action_id == 'resend:failed'
 	right_widths := layout.rows.map(it.body_w)
 	layout.update(msgs, width, true, ChatItem{}, {})
@@ -387,7 +387,7 @@ fn test_avatar_identity_uses_the_dm_peer_or_saved_messages_owner() {
 }
 
 fn test_transcript_uses_compact_bubbles_and_side_receipts_without_avatars() {
-	bounds := ui2.rect(0, 0, 390, 800)
+	bounds := ui.rect(0, 0, 390, 800)
 	messages := [
 		MsgItem{ id: 1, user: 'Alice', user_id: 8, text: 'Hello' },
 		MsgItem{ id: 2, user: 'Bob', user_id: 9, text: 'Hi', state: .sent },

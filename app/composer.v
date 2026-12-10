@@ -1,7 +1,7 @@
 module main
 
 import math
-import ui2
+import ui
 
 const composer_text_inset = 8.0
 const composer_scroll_gutter = 12.0
@@ -28,13 +28,13 @@ struct ComposerRow {
 
 // Match the custom renderer's text-area wrapping so the grow limit and the
 // caret use the same rows as the editor. Row positions count Unicode runes.
-fn composer_rows(text []rune, width f64, text_style ui2.TextStyle) []ComposerRow {
+fn composer_rows(text []rune, width f64, text_style ui.TextStyle) []ComposerRow {
 	return wrapped_text_rows(TextWidths{ text: text, style: text_style }, width)
 }
 
 struct TextWidths {
 	text            []rune
-	style           ui2.TextStyle
+	style           ui.TextStyle
 	spans           []MessageSpan
 	preserve_spaces bool
 }
@@ -139,9 +139,9 @@ fn wrap_composer_paragraph(mut rows []ComposerRow, widths TextWidths, from int, 
 	}
 }
 
-fn chat_composer(mut a App, placeholder string, x f64, width f64, available_height f64) (ui2.Element, f64) {
+fn chat_composer(mut a App, placeholder string, x f64, width f64, available_height f64) (ui.Element, f64) {
 	text_style := style(c_text, composer_font_size, false)
-	background := ui2.BoxStyle{ transparent: true }
+	background := ui.BoxStyle{ transparent: true }
 	$if android {
 		value := if a.composer_seed != '' { a.composer_seed } else { volt_text('composer') }
 		previous := a.composer_layout
@@ -161,25 +161,25 @@ fn chat_composer(mut a App, placeholder string, x f64, width f64, available_heig
 			height:      height
 			font_family: text_style.font_family
 		}
-		return ui2.Element{
-			...ui2.text_area('composer', '', ui2.rect(x, composer_pad, width, height), background,
+		return ui.Element{
+			...ui.text_area('composer', '', ui.rect(x, composer_pad, width, height), background,
 				text_style)
 			placeholder:  placeholder
 			padding_left: composer_text_inset
 		}, height
-	} $else $if macos && ui2_custom_rendering ? {
+	} $else $if macos && ui_custom_rendering ? {
 		return multiline_composer(mut a, placeholder, x, width, available_height, text_style)
 	} $else {
-		return ui2.Element{
-			...ui2.text_field_with_change_and_submit('composer', 'send', placeholder, '', ui2.rect(x,
-				composer_pad, width, composer_button_h), background, text_style, ui2.keyboard_default)
+		return ui.Element{
+			...ui.text_field_with_change_and_submit('composer', 'send', placeholder, '', ui.rect(x,
+				composer_pad, width, composer_button_h), background, text_style, ui.keyboard_default)
 			action_id: 'composer_changed'
 		}, composer_button_h
 	}
 }
 
 $if !android {
-	fn multiline_composer(mut a App, placeholder string, x f64, width f64, available_height f64, text_style ui2.TextStyle) (ui2.Element, f64) {
+	fn multiline_composer(mut a App, placeholder string, x f64, width f64, available_height f64, text_style ui.TextStyle) (ui.Element, f64) {
 		value := volt_text('composer')
 		previous := a.composer_layout
 		exact := volt_text_measurement_exact()
@@ -193,8 +193,8 @@ $if !android {
 		content_height := f64(rows.len) * composer_line_height + 2 * composer_text_inset
 		max_height := math.min(available_height, composer_max_rows * composer_line_height + 2 * composer_text_inset)
 		height := math.max(composer_button_h, math.min(content_height, max_height))
-		focused := ui2.focused_id() == 'composer'
-		caret := ui2.code_editor_selection_from_native(value, ui2.text_area_caret('composer'),
+		focused := ui.focused_id() == 'composer'
+		caret := ui.code_editor_selection_from_native(value, ui.text_area_caret('composer'),
 			0).caret
 		mut row_index := 0
 		for i, row in rows {
@@ -235,9 +235,9 @@ $if !android {
 			rows:        rows
 		}
 		mut children := [
-			ui2.Element{
-				...ui2.text_area('composer', '', ui2.rect(0, 0, width, height),
-					ui2.BoxStyle{ transparent: true }, text_style)
+			ui.Element{
+				...ui.text_area('composer', '', ui.rect(0, 0, width, height),
+					ui.BoxStyle{ transparent: true }, text_style)
 				padding_left:        composer_text_inset
 				accessibility_label: placeholder
 				action_id:           'composer_changed'
@@ -245,12 +245,12 @@ $if !android {
 			},
 		]
 		if value == '' && !focused {
-			children << label(placeholder, ui2.rect(composer_text_inset, composer_text_inset,
+			children << label(placeholder, ui.rect(composer_text_inset, composer_text_inset,
 				text_width, composer_line_height), style(c_dim, composer_font_size, false))
 		}
 		// The custom renderer draws selections in its text area. Draw the collapsed
 		// insertion point over it, using the wrapped row and live scroll offset.
-		if focused && ui2.text_area_selection_length('composer') == 0 {
+		if focused && ui.text_area_selection_length('composer') == 0 {
 			row := rows[row_index]
 			prefix := value.runes()[row.start..math.min(caret, row.end)].string()
 			caret_x := composer_text_inset + math.min(volt_measure_text_width(prefix,
@@ -259,10 +259,10 @@ $if !android {
 			top := math.max(y, composer_text_inset)
 			bottom := math.min(y + composer_line_height - 4, height - composer_text_inset)
 			if bottom > top {
-				children << ui2.view('', ui2.rect(caret_x, top, 2, bottom - top), box(c_text, 0), [])
+				children << ui.view('', ui.rect(caret_x, top, 2, bottom - top), box(c_text, 0), [])
 			}
 		}
-		return ui2.view('', ui2.rect(x, composer_pad, width, height), ui2.BoxStyle{
+		return ui.view('', ui.rect(x, composer_pad, width, height), ui.BoxStyle{
 			transparent: true
 		}, children), height
 	}

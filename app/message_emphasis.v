@@ -1,7 +1,7 @@
 module main
 
 import encoding.utf8
-import ui2
+import ui
 
 const message_italic = u8(1)
 const message_bold = u8(2)
@@ -147,9 +147,9 @@ fn message_emphasis_url_end(text []rune, start int) int {
 	return end
 }
 
-fn message_text_style(base ui2.TextStyle, format u8) ui2.TextStyle {
+fn message_text_style(base ui.TextStyle, format u8) ui.TextStyle {
 	bold := base.bold || format & message_bold != 0
-	return ui2.TextStyle{
+	return ui.TextStyle{
 		...base
 		bold:          bold
 		italic:        base.italic || format & message_italic != 0

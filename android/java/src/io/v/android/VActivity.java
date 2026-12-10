@@ -119,7 +119,7 @@ public class VActivity extends Activity {
 		connectionClient = new ConnectionClient(this);
 		connection = connectionClient;
 		nativeInit();
-		io.v.ui2.AudioPlayer.init(this);
+		io.v.ui.AudioPlayer.init(this);
 		createChannels(this);
 		if (Build.VERSION.SDK_INT >= 33
 				&& checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -317,7 +317,7 @@ public class VActivity extends Activity {
 		apkUpdate.close();
 		transcription.destroy();
 		voiceMessages.destroy();
-		io.v.ui2.AudioPlayer.release();
+		io.v.ui.AudioPlayer.release();
 		music.picked(RESULT_CANCELED, null);
 		if (videoAttachment != null) videoAttachment.cancel();
 		if (activeActivity == this) activeActivity = null;

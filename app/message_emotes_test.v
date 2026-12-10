@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 fn test_standalone_emote_is_an_accessible_image_in_the_transcript() {
 	mut a := App{
@@ -36,7 +36,7 @@ fn test_inline_emotes_wrap_as_images_and_preserve_links_and_literal_shortcodes()
 	assert lines.len > 1
 	for i, line in lines {
 		assert line.width <= 95
-		for element in message_line_elements(line, i.str(), ui2.rect(0, 0, 97, line.height),
+		for element in message_line_elements(line, i.str(), ui.rect(0, 0, 97, line.height),
 			text_style) {
 			if element.kind == .image {
 				images << element.accessibility_label

@@ -1,12 +1,12 @@
 /* The app loads libvolt through JNI. Keep the NativeActivity entry point used
  * by vab's native activity support, and the JNI methods of the app's classes
- * and of ui2's (io.v.ui2.AudioPlayer). Everything else is internal to libvolt. */
+ * and of ui's (io.v.ui.AudioPlayer). Everything else is internal to libvolt. */
 {
 	global:
 		ANativeActivity_onCreate;
 		JNI_On*;
 		Java_im_volt_android_*;
-		Java_io_v_ui2_*;
+		Java_io_v_ui_*;
 	local:
 		*;
 };

@@ -1,9 +1,9 @@
 module main
 
 import os
-import ui2
+import ui
 
-fn video_attachment_button(mut a App, msg MsgItem, frame ui2.Rect) ui2.Element {
+fn video_attachment_button(mut a App, msg MsgItem, frame ui.Rect) ui.Element {
 	mut caption := tr('Download video')
 	mut enabled := true
 	if st := a.images[image_key(msg.chat_id, msg.file.id)] {
@@ -28,7 +28,7 @@ fn video_attachment_button(mut a App, msg MsgItem, frame ui2.Rect) ui2.Element {
 		}
 	}
 	if enabled {
-		return ui2.button('video:${msg.id}', caption, frame, box(c_panel, 8),
+		return ui.button('video:${msg.id}', caption, frame, box(c_panel, 8),
 			centered(c_accent, 13, true))
 	}
 	return label(caption, frame, centered(c_dim, 13, false))

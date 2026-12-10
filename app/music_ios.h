@@ -72,7 +72,7 @@ static int volt_music_pick(NSString *path) {
 	return 1;
 }
 
-// Playback, tags and the lock screen controls live in ui2 (ui/audio_apple.h);
+// Playback, tags and the lock screen controls live in ui (core/audio_apple.h);
 // Volt only brings the MP3 picker.
 static int volt_ios_music(const char *action, const char *path, int position) {
 	(void)position;

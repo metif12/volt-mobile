@@ -6,7 +6,7 @@ import math
 import os
 import rand
 import time
-import ui2
+import ui
 import x.json2
 
 $if ios {
@@ -48,7 +48,7 @@ struct MusicProfile {
 	name    string
 	path    string
 	music   MusicActivity
-	timer   ui2.TimerId
+	timer   ui.TimerId
 }
 
 struct MusicSend {
@@ -83,7 +83,7 @@ mut:
 	track          MusicTrack
 	playing        bool
 	position       int
-	timer          ui2.TimerId
+	timer          ui.TimerId
 	publisher      chan bool
 	profile        MusicProfile
 	profile_serial int
@@ -207,7 +207,7 @@ fn save_music_track(path string, name string, chat_id int, file_id int, chunked 
 	if !valid {
 		return error('Choose a valid MP3 file')
 	}
-	tags := ui2.audio_metadata(path, path + '.jpg', music_cover_size) or {
+	tags := ui.audio_metadata(path, path + '.jpg', music_cover_size) or {
 		return error('Choose a valid MP3 file')
 	}
 	track := complete_music_track(MusicTrack{
@@ -221,7 +221,7 @@ fn save_music_track(path string, name string, chat_id int, file_id int, chunked 
 	return track
 }
 
-fn complete_music_track(track MusicTrack, tags ui2.AudioMetadata) MusicTrack {
+fn complete_music_track(track MusicTrack, tags ui.AudioMetadata) MusicTrack {
 	safe_name := music_text(os.file_name(track.name))
 	title := music_text(if tags.title != '' { tags.title } else { track.title })
 	return MusicTrack{
@@ -580,7 +580,7 @@ fn stop_music(mut a App) {
 	if a.music.track.id == '' {
 		return
 	}
-	ui2.audio_stop()
+	ui.audio_stop()
 	stop_music_presence(mut a)
 	if a.music.timer != 0 {
 		volt_cancel_timer(a.music.timer)
@@ -657,15 +657,15 @@ fn play_music(mut a App, track MusicTrack) {
 	}
 }
 
-// Plays the queue's track at index. ui2 keeps the system's media controls
+// Plays the queue's track at index. ui keeps the system's media controls
 // (Android's notification, the iOS lock screen) in step with it.
 fn start_music_track(mut a App, index int) bool {
 	if index < 0 || index >= a.music.queue.len {
 		return false
 	}
 	track := a.music.queue[index]
-	ui2.audio_on_event(on_music_event)
-	ui2.audio_set_labels(
+	ui.audio_on_event(on_music_event)
+	ui.audio_set_labels(
 		channel:  tr('Music')
 		play:     tr('Play')
 		pause:    tr('Pause')
@@ -673,7 +673,7 @@ fn start_music_track(mut a App, index int) bool {
 		previous: tr('Previous track')
 		close:    tr('Close player')
 	)
-	if !ui2.audio_play(music_audio_path(a.user_id, track)) {
+	if !ui.audio_play(music_audio_path(a.user_id, track)) {
 		return false
 	}
 	changed := a.music.track.id != track.id
@@ -694,7 +694,7 @@ fn publish_music(a &App) {
 		return
 	}
 	cover := music_path(a.user_id, a.music.track.id) + '.jpg'
-	ui2.audio_set_now_playing(
+	ui.audio_set_now_playing(
 		title:        a.music.track.title
 		artist:       a.music.track.artist
 		artwork:      if os.is_file(cover) { cover } else { '' }
@@ -723,9 +723,9 @@ fn skip_music(mut a App, delta int) {
 		return
 	}
 	stop_voice_playback(mut a)
-	if (delta < 0 && ui2.audio_position() > 3000) || a.music.queue.len < 2 {
-		ui2.audio_seek(0)
-		if ui2.audio_state() != .playing {
+	if (delta < 0 && ui.audio_position() > 3000) || a.music.queue.len < 2 {
+		ui.audio_seek(0)
+		if ui.audio_state() != .playing {
 			resume_music(mut a)
 		}
 		sync_music(mut a)
@@ -746,7 +746,7 @@ fn toggle_music(mut a App) {
 		return
 	}
 	if a.music.playing {
-		ui2.audio_pause()
+		ui.audio_pause()
 		sync_music(mut a)
 	} else {
 		stop_voice_playback(mut a)
@@ -755,20 +755,20 @@ fn toggle_music(mut a App) {
 }
 
 fn resume_music(mut a App) {
-	if ui2.audio_state() == .stopped {
+	if ui.audio_state() == .stopped {
 		if !start_music_track(mut a, a.music.index) {
 			stop_music(mut a)
 		}
 		return
 	}
-	ui2.audio_resume()
+	ui.audio_resume()
 	sync_music(mut a)
 }
 
-// Playback events from ui2: the system's media controls and the end of a
+// Playback events from ui: the system's media controls and the end of a
 // track. They arrive on the main thread, also while Volt is in the
 // background, so the next track starts right away.
-fn on_music_event(event ui2.AudioEvent) {
+fn on_music_event(event ui.AudioEvent) {
 	mut a := app()
 	if a.music.track.id == '' {
 		return
@@ -799,7 +799,7 @@ fn on_music_event(event ui2.AudioEvent) {
 // Follows the player's state, which the system can also change, as when a
 // call pauses it. Returns whether anything visible changed.
 fn sync_music(mut a App) bool {
-	state := ui2.audio_state()
+	state := ui.audio_state()
 	if state == .stopped {
 		stop_music(mut a)
 		return true
@@ -816,7 +816,7 @@ fn sync_music(mut a App) bool {
 			stop_music_presence(mut a)
 		}
 	}
-	position := ui2.audio_position()
+	position := ui.audio_position()
 	if position != a.music.position {
 		a.music.position = position
 		changed = true
@@ -853,6 +853,6 @@ fn tick_music_later(mut a App) {
 fn seek_music(mut a App, delta int) {
 	if a.music.track.id != '' {
 		a.music.position = math.min(math.max(a.music.position + delta, 0), a.music.track.duration_ms)
-		ui2.audio_seek(a.music.position)
+		ui.audio_seek(a.music.position)
 	}
 }

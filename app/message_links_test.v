@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 fn test_transcript_quotes_keep_wrapped_links_and_inline_emotes_inside_the_rail() {
 	mut a := App{
@@ -58,7 +58,7 @@ fn test_inline_code_keeps_url_literal_and_text_after_it_linked() {
 	assert lines[0].spans[0].format == message_code
 	assert lines[0].spans[0].url == ''
 	assert lines[0].spans[1].url == url
-	elements := message_line_elements(lines[0], 'inline_code', ui2.rect(0, 0, 700, line_h), text_style)
+	elements := message_line_elements(lines[0], 'inline_code', ui.rect(0, 0, 700, line_h), text_style)
 	assert elements[0].children[0].text_style.font_family == interface_font_family('monospace', false)
 }
 
@@ -75,7 +75,7 @@ fn test_tagged_code_colors_language_tokens_and_keeps_code_text() {
 		assert lines[0].spans.len >= 2
 		assert lines[0].spans.all(it.color != 0 && it.url == '')
 	}
-	palette := ui2.code_editor_theme(true)
+	palette := ui.code_editor_theme(true)
 	assert message_code_spans('#include <stdio.h>', 'c', text_style)[0].color == palette.attribute
 	assert message_code_spans("var := r'\\d+'", 'v', text_style).map(it.start).sorted() ==
 		message_code_spans("var := r'\\d+'", 'v', text_style).map(it.start)
@@ -90,7 +90,7 @@ fn test_emphasis_keeps_styles_on_wrapped_quote_text_and_links() {
 	assert lines.map(it.text).join('').replace(' ', '') == 'Newplan${url}.'
 	mut linked := ''
 	for i, line in lines {
-		for element in message_line_elements(line, i.str(), ui2.rect(0, 0, 115, line.height),
+		for element in message_line_elements(line, i.str(), ui.rect(0, 0, 115, line.height),
 			text_style) {
 			if element.accessibility_role == 'link' {
 				assert element.action_id == 'open_message_link:${url}'
@@ -143,7 +143,7 @@ fn test_each_wrapped_part_opens_the_full_message_link() {
 	lines := wrap_message_text('See ${url}, please.', text_style, 145, true, {})
 	mut fragments := []string{}
 	for i, line in lines {
-		for element in message_line_elements(line, '42:${i}', ui2.rect(0, i * line_h, 147, line_h),
+		for element in message_line_elements(line, '42:${i}', ui.rect(0, i * line_h, 147, line_h),
 			text_style) {
 			if element.button_behavior {
 				assert element.action_id == 'open_message_link:${url}'

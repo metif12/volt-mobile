@@ -1,7 +1,7 @@
 module main
 
 import os
-import ui2
+import ui
 
 enum InterfaceLanguage {
 	automatic
@@ -146,9 +146,9 @@ fn search_match_count(count int, language InterfaceLanguage) string {
 	return '${count} совпадений'
 }
 
-fn language_setting(a &App, frame ui2.Rect) ui2.Element {
+fn language_setting(a &App, frame ui.Rect) ui.Element {
 	button_w := (frame.width - 6) / 2
-	mut controls := [label(tr('Interface language'), ui2.rect(0, 0, frame.width, 20),
+	mut controls := [label(tr('Interface language'), ui.rect(0, 0, frame.width, 20),
 		style(c_dim, 13, true))]
 	for i, language in [InterfaceLanguage.automatic, .english, .russian, .japanese] {
 		title := match language {
@@ -158,19 +158,19 @@ fn language_setting(a &App, frame ui2.Rect) ui2.Element {
 			.japanese { '日本語' }
 		}
 		selected := language == a.language
-		controls << ui2.Element{
-			...ui2.button('language:${language.code()}', title,
-				ui2.rect((i % 2) * (button_w + 6), 24 + (i / 2) * 50, button_w, 44),
+		controls << ui.Element{
+			...ui.button('language:${language.code()}', title,
+				ui.rect((i % 2) * (button_w + 6), 24 + (i / 2) * 50, button_w, 44),
 				box(if selected { c_outgoing } else { c_input }, 8),
 				centered(if selected { c_accent_text } else { c_text }, 12, selected))
 			accessibility_label: if selected { '${title}, ${tr('Selected')}' } else { title }
 		}
 	}
 	if a.language_save_failed {
-		controls << label(tr('Could not save the interface language'), ui2.rect(0, 122,
-			frame.width, 32), ui2.TextStyle{ color: c_danger, size: 13, lines: 2 })
+		controls << label(tr('Could not save the interface language'), ui.rect(0, 122,
+			frame.width, 32), ui.TextStyle{ color: c_danger, size: 13, lines: 2 })
 	}
 	height := if a.language_save_failed { 154.0 } else { 118.0 }
-	return ui2.view('interface_language', ui2.rect(frame.x, frame.y, frame.width, height),
-		ui2.BoxStyle{ transparent: true }, controls)
+	return ui.view('interface_language', ui.rect(frame.x, frame.y, frame.width, height),
+		ui.BoxStyle{ transparent: true }, controls)
 }

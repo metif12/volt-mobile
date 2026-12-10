@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 fn cats_pack() ApiStickerPack {
 	return ApiStickerPack{
@@ -85,7 +85,7 @@ fn test_sticker_picker_lists_installed_packs_before_built_in_emotes() {
 			}]
 		}
 	}
-	picker := sticker_picker(a, ui2.rect(0, 0, 300, sticker_picker_h))
+	picker := sticker_picker(a, ui.rect(0, 0, 300, sticker_picker_h))
 	ids := picker.children.map(it.id).filter(it != '')
 	assert ids == ['open_sticker_packs', 'custom_sticker:41', 'custom_sticker:42', 'sticker:pog']
 	labels := picker.children.filter(it.kind == .label).map(it.text)
@@ -127,7 +127,7 @@ fn test_sticker_manager_shows_owner_and_shared_pack_actions() {
 			}
 		}
 	}
-	view := sticker_packs_view(a, ui2.rect(0, 0, 400, 800), 0)
+	view := sticker_packs_view(a, ui.rect(0, 0, 400, 800), 0)
 	mut ids := []string{}
 	collect_ids(view, mut ids)
 	for id in ['sticker_pack_link', 'sticker_pack_find', 'sticker_pack_name', 'sticker_pack_create',
@@ -137,7 +137,7 @@ fn test_sticker_manager_shows_owner_and_shared_pack_actions() {
 	assert 'sticker_pack_remove:3' !in ids
 }
 
-fn collect_ids(e ui2.Element, mut ids []string) {
+fn collect_ids(e ui.Element, mut ids []string) {
 	if e.id != '' {
 		ids << e.id
 	}
@@ -155,7 +155,7 @@ fn test_sticker_manager_offers_a_telegram_import() {
 			busy:      true
 		}
 	}
-	view := sticker_packs_view(a, ui2.rect(0, 0, 400, 800), 0)
+	view := sticker_packs_view(a, ui.rect(0, 0, 400, 800), 0)
 	mut ids := []string{}
 	collect_ids(view, mut ids)
 	assert 'sticker_telegram_link' in ids

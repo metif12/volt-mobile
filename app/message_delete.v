@@ -1,7 +1,7 @@
 module main
 
 import math
-import ui2
+import ui
 
 struct MessageDelete {
 mut:
@@ -117,7 +117,7 @@ fn receive_message_change(mut a App, msg MsgItem) {
 	}()
 }
 
-fn deleted_message_box() ui2.BoxStyle {
+fn deleted_message_box() ui.BoxStyle {
 	return bordered_box(0x62272d, 8, 0x9c424a)
 }
 
@@ -126,7 +126,7 @@ fn deleted_message_preview(chat ChatItem, msg MsgItem) string {
 	return preview
 }
 
-fn message_delete_dialog(a &App, b ui2.Rect) ui2.Element {
+fn message_delete_dialog(a &App, b ui.Rect) ui.Element {
 	delete := a.message_delete
 	width := math.min(360.0, b.width - 2 * pad)
 	field_w := width - 32
@@ -134,34 +134,34 @@ fn message_delete_dialog(a &App, b ui2.Rect) ui2.Element {
 	height := if delete.failed { 190.0 } else { 158.0 }
 	author, preview := reply_preview(a.chat, delete.message)
 	mut fields := [
-		label(tr('Delete message?'), ui2.rect(16, 12, field_w, 28), style(c_text, 17, true)),
-		label(tr('Delete this message for everyone.'), ui2.rect(16, 42, field_w, 30),
-			ui2.TextStyle{ color: c_dim, size: 14, lines: 2 }),
-		label('${author}: ${preview}', ui2.rect(16, 72, field_w, 22), style(c_text, 14, false)),
-		secondary_button('cancel_message_delete', tr('Cancel'), ui2.rect(16, height - 60, button_w,
+		label(tr('Delete message?'), ui.rect(16, 12, field_w, 28), style(c_text, 17, true)),
+		label(tr('Delete this message for everyone.'), ui.rect(16, 42, field_w, 30),
+			ui.TextStyle{ color: c_dim, size: 14, lines: 2 }),
+		label('${author}: ${preview}', ui.rect(16, 72, field_w, 22), style(c_text, 14, false)),
+		secondary_button('cancel_message_delete', tr('Cancel'), ui.rect(16, height - 60, button_w,
 			44), !delete.busy),
-		ui2.Element{
-			...ui2.button('confirm_message_delete', if delete.busy {
+		ui.Element{
+			...ui.button('confirm_message_delete', if delete.busy {
 				tr('Deleting…')
 			} else {
 				tr('Delete')
 			},
-				ui2.rect(24 + button_w, height - 60, button_w, 44), deleted_message_box(),
+				ui.rect(24 + button_w, height - 60, button_w, 44), deleted_message_box(),
 				centered(c_text, 15, true))
 			enabled: !delete.busy
 		},
 	]
 	if delete.failed {
-		fields << label(tr('Could not delete the message. Try again.'), ui2.rect(16, 98, field_w, 30),
-			ui2.TextStyle{ color: c_danger, size: 13, lines: 2 })
+		fields << label(tr('Could not delete the message. Try again.'), ui.rect(16, 98, field_w, 30),
+			ui.TextStyle{ color: c_danger, size: 13, lines: 2 })
 	}
-	return ui2.view('message_delete_dialog', b, ui2.BoxStyle{ transparent: true }, [
-		ui2.Element{
-			...ui2.button('cancel_message_delete_backdrop', '', b, ui2.BoxStyle{ bg: 0x000000, opacity: 0.4 },
-				ui2.TextStyle{})
+	return ui.view('message_delete_dialog', b, ui.BoxStyle{ transparent: true }, [
+		ui.Element{
+			...ui.button('cancel_message_delete_backdrop', '', b, ui.BoxStyle{ bg: 0x000000, opacity: 0.4 },
+				ui.TextStyle{})
 			accessibility_role: 'presentation'
 		},
-		ui2.view('message_delete_panel', ui2.rect((b.width - width) / 2,
+		ui.view('message_delete_panel', ui.rect((b.width - width) / 2,
 			math.max(pad, (b.height - a.bottom_inset - height) / 2), width, height), box(c_panel, 12), fields),
 	])
 }

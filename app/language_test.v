@@ -1,7 +1,7 @@
 module main
 
 import os
-import ui2
+import ui
 
 fn test_mobile_language_preference_can_be_changed_after_saving() {
 	dir := os.join_path(os.temp_dir(), 'volt_language_test_${os.getpid()}')
@@ -28,7 +28,7 @@ fn test_mobile_login_renders_the_selected_language() {
 		a.active_language = .english
 		a.language = .automatic
 	}
-	bounds := ui2.rect(0, 0, 320, 720)
+	bounds := ui.rect(0, 0, 320, 720)
 	a.active_language = .russian
 	a.language = .russian
 	russian := login_screen(a, bounds, 0).last()

@@ -1,7 +1,7 @@
 module main
 
 import os
-import ui2
+import ui
 
 fn test_parse_file_message_reads_the_manifest() {
 	info := parse_file_message('volt:file:v1:{"id":12,"name":"pasted-image.png","size":2048,"width":640,"height":480,"is_image":true,"mime":"image/png","ephemeral":true}') or {
@@ -91,7 +91,7 @@ fn test_blurred_image_manifest_stays_covered_until_revealed() {
 	assert m.file.blurred && !m.file.is_image
 	assert m.text == '[Blurred image]'
 	mut a := App{ screen: .chat, chat: ChatItem{ id: 7 } }
-	frame := ui2.rect(0, 0, 180, 120)
+	frame := ui.rect(0, 0, 180, 120)
 	covered := image_message(mut a, m, frame)
 	assert covered.id == 'image_reveal:9'
 	assert a.images.len == 0

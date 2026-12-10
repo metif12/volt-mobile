@@ -69,7 +69,7 @@
 			android:stopWithTask="false"
 			android:exported="false"
 		/>
-		<service android:name="io.v.ui2.AudioService"
+		<service android:name="io.v.ui.AudioService"
 			android:foregroundServiceType="mediaPlayback"
 			android:exported="false"
 		/>

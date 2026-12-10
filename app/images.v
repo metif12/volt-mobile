@@ -3,7 +3,7 @@ module main
 import os
 import rand
 import time
-import ui2
+import ui
 
 // Images in conversations: fetching and decrypting them into local copies,
 // acknowledging ephemeral ones, and sending pasted or picked images.
@@ -238,7 +238,7 @@ fn image_result(path string, acked bool) ImageResult {
 			error:  err.msg()
 		}
 	}
-	size := ui2.image_natural_size(path) or { ui2.ImageSize{} }
+	size := ui.image_natural_size(path) or { ui.ImageSize{} }
 	return ImageResult{
 		status: .ready
 		path:   preview
@@ -396,7 +396,7 @@ fn paste_image(mut a App) {
 		a.status = 'The clipboard image is not PNG, JPEG, GIF or WebP'
 		return
 	}
-	natural := ui2.image_natural_size(tmp) or { ui2.ImageSize{} }
+	natural := ui.image_natural_size(tmp) or { ui.ImageSize{} }
 	choose_image_visibility(mut a, bytes, mime, int(natural.width), int(natural.height), 'pasted-image',
 		tmp)
 }

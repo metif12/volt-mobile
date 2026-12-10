@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 const message_c_keywords = ['alignas', 'alignof', 'auto', 'break', 'case', 'const', 'constexpr',
 	'continue', 'default', 'do', 'else', 'enum', 'extern', 'for', 'goto', 'if', 'inline', 'register',
@@ -17,7 +17,7 @@ const message_c_types = ['bool', 'char', 'char8_t', 'char16_t', 'char32_t', 'dou
 const message_c_directives = ['define', 'elif', 'elifdef', 'elifndef', 'else', 'embed', 'endif',
 	'error', 'if', 'ifdef', 'ifndef', 'include', 'line', 'pragma', 'undef', 'warning']
 
-fn message_code_spans(source string, language string, base ui2.TextStyle) []MessageSpan {
+fn message_code_spans(source string, language string, base ui.TextStyle) []MessageSpan {
 	// Keep long pastes responsive in the transcript.
 	if language == '' || source.len > 32768 {
 		return []MessageSpan{}
@@ -25,10 +25,10 @@ fn message_code_spans(source string, language string, base ui2.TextStyle) []Mess
 	mut tokens := match language {
 		'c', 'h' { message_c_code_tokens(source, false) }
 		'c++', 'cpp', 'cc', 'cxx', 'h++', 'hh', 'hpp', 'hxx' { message_c_code_tokens(source, true) }
-		else { ui2.code_tokens(source, ui2.code_language(language)) }
+		else { ui.code_tokens(source, ui.code_language(language)) }
 	}
 	tokens.sort(a.start < b.start)
-	palette := ui2.code_editor_theme(true)
+	palette := ui.code_editor_theme(true)
 	return tokens.filter(it.kind !in [.plain, .operator, .punctuation, .embedded]).map(MessageSpan{
 		start: it.start
 		end:   it.end
@@ -36,13 +36,13 @@ fn message_code_spans(source string, language string, base ui2.TextStyle) []Mess
 	})
 }
 
-// Reuse ui2's C-style strings, comments and numbers. Classify the remaining
+// Reuse ui's C-style strings, comments and numbers. Classify the remaining
 // words with C keywords and preprocessor directives instead of Go keywords.
-fn message_c_code_tokens(source string, cpp bool) []ui2.CodeToken {
+fn message_c_code_tokens(source string, cpp bool) []ui.CodeToken {
 	runes := source.runes()
-	literals := ui2.code_tokens(source, .go).filter(it.kind in [.comment, .comment_doc, .string,
+	literals := ui.code_tokens(source, .go).filter(it.kind in [.comment, .comment_doc, .string,
 		.string_escape, .number])
-	mut tokens := []ui2.CodeToken{}
+	mut tokens := []ui.CodeToken{}
 	mut next_literal := 0
 	mut directive := -1
 	for i := 0; i < runes.len; {
@@ -64,14 +64,14 @@ fn message_c_code_tokens(source string, cpp bool) []ui2.CodeToken {
 			}
 			word := runes[i..end].string()
 			kind := match true {
-				directive >= 0 && word in message_c_directives { ui2.CodeTokenKind.attribute }
+				directive >= 0 && word in message_c_directives { ui.CodeTokenKind.attribute }
 				word in message_c_keywords || (cpp && word in message_cpp_keywords) { .keyword }
 				word in message_c_types || word.ends_with('_t') { .type }
 				word in ['NULL', 'true', 'false', 'nullptr'] { .constant }
 				else { .plain }
 			}
 			if kind != .plain {
-				tokens << ui2.CodeToken{
+				tokens << ui.CodeToken{
 					start: if kind == .attribute { directive } else { i }
 					end:   end
 					kind:  kind

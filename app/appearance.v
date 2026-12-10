@@ -2,7 +2,7 @@ module main
 
 import math
 import strconv
-import ui2
+import ui
 
 const appearance_color_field = 'appearance_color'
 const default_interface_font = 'system'
@@ -155,50 +155,50 @@ fn chat_panel_color(color string) u32 {
 	return mixed
 }
 
-fn message_bubble_style(own bool, transparency int, highlighted bool) ui2.BoxStyle {
+fn message_bubble_style(own bool, transparency int, highlighted bool) ui.BoxStyle {
 	background := if own { c_outgoing } else { c_input }
 	bg := if highlighted { bordered_box(background, 12, c_accent) } else { box(background, 12) }
-	return ui2.BoxStyle{
+	return ui.BoxStyle{
 		...bg
 		opacity: 1.0 - math.clamp(f64(transparency), 0.0, 100.0) / 100.0
 	}
 }
 
-fn appearance_setting(a &App, frame ui2.Rect) ui2.Element {
+fn appearance_setting(a &App, frame ui.Rect) ui.Element {
 	w := frame.width - 24
 	draft := a.appearance.transparency
 	ready := !a.appearance.busy
 	mut children := [
-		label(tr('Bubble transparency'), ui2.rect(12, 8, w - 56, 24), style(c_text, 15, true)),
-		label('${draft}%', ui2.rect(12 + w - 52, 8, 52, 24),
-			ui2.TextStyle{ color: c_dim, size: 13, align: .right }),
-		ui2.slider(ui2.SliderConfig{
+		label(tr('Bubble transparency'), ui.rect(12, 8, w - 56, 24), style(c_text, 15, true)),
+		label('${draft}%', ui.rect(12 + w - 52, 8, 52, 24),
+			ui.TextStyle{ color: c_dim, size: 13, align: .right }),
+		ui.slider(ui.SliderConfig{
 			id:                  transparency_slider
-			frame:               ui2.rect(12, 32, w, 44)
+			frame:               ui.rect(12, 32, w, 44)
 			value:               f64(draft)
 			step:                1
 			padding:             8
 			value_track:         true
 			enabled:             ready
 			accessibility_label: tr('Bubble transparency')
-			style:               ui2.SliderStyle{
+			style:               ui.SliderStyle{
 				track_color:       c_line
 				value_track_color: c_outgoing
 				thumb_color:       c_accent
 			}
 		}),
-		appearance_preview(a, ui2.rect(12, 80, w, 61)),
-		label(tr('Chat color'), ui2.rect(12, 150, w, 20), style(c_text, 14, true)),
-		ui2.Element{
-			...ui2.text_field_with_submit(appearance_color_field, 'save_chat_appearance',
-				'#1c1e26', a.appearance.saved.color, ui2.rect(12, 176, w - 86, 44), field_box(),
-				style(c_text, 15, false), ui2.keyboard_default)
+		appearance_preview(a, ui.rect(12, 80, w, 61)),
+		label(tr('Chat color'), ui.rect(12, 150, w, 20), style(c_text, 14, true)),
+		ui.Element{
+			...ui.text_field_with_submit(appearance_color_field, 'save_chat_appearance',
+				'#1c1e26', a.appearance.saved.color, ui.rect(12, 176, w - 86, 44), field_box(),
+				style(c_text, 15, false), ui.keyboard_default)
 			accessibility_label: tr('Chat color')
 			enabled:             ready
 			autocorrect:         false
 		},
-		secondary_button('reset_chat_color', tr('Reset'), ui2.rect(w - 66, 176, 78, 44), ready),
-		label(tr('Font'), ui2.rect(12, 230, w, 20), style(c_text, 14, true)),
+		secondary_button('reset_chat_color', tr('Reset'), ui.rect(w - 66, 176, 78, 44), ready),
+		label(tr('Font'), ui.rect(12, 230, w, 20), style(c_text, 14, true)),
 	]
 	button_w := (w - 12) / 3
 	for i, font in interface_font_choices {
@@ -208,11 +208,11 @@ fn appearance_setting(a &App, frame ui2.Rect) ui2.Element {
 			else { 'System' }
 		})
 		selected := font == a.appearance.font
-		children << ui2.Element{
-			...ui2.button('appearance_font:${font}', title,
-				ui2.rect(12 + i * (button_w + 6), 254, button_w, 44),
+		children << ui.Element{
+			...ui.button('appearance_font:${font}', title,
+				ui.rect(12 + i * (button_w + 6), 254, button_w, 44),
 				box(if selected { c_outgoing } else { c_input }, 8),
-				ui2.TextStyle{
+				ui.TextStyle{
 					...centered(if selected { c_accent_text } else { c_text }, 12, selected)
 					font_family: interface_font_family(font, selected)
 				})
@@ -221,54 +221,54 @@ fn appearance_setting(a &App, frame ui2.Rect) ui2.Element {
 		}
 	}
 	avatars_label := tr('Hide avatars in chats')
-	children << label(avatars_label, ui2.rect(12, 308, w - 66, 44), ui2.TextStyle{
+	children << label(avatars_label, ui.rect(12, 308, w - 66, 44), ui.TextStyle{
 		color:  c_text
 		size:   14
 		lines:  2
 		valign: .middle
 	})
-	children << ui2.switch_control(ui2.SwitchConfig{
+	children << ui.switch_control(ui.SwitchConfig{
 		id:                  'hide_chat_avatars'
-		frame:               ui2.rect(w - 48, 308, 60, 44)
+		frame:               ui.rect(w - 48, 308, 60, 44)
 		active:              a.appearance.hide_chat_avatars
 		enabled:             ready
 		accessibility_label: avatars_label
-		style:               ui2.SwitchStyle{ active_track_color: c_accent }
+		style:               ui.SwitchStyle{ active_track_color: c_accent }
 	})
 	children << primary_button('save_chat_appearance', if ready {
 		tr('Save appearance')
 	} else {
 		tr('Working…')
 	},
-		ui2.rect(12, 362, w, 44), ready)
+		ui.rect(12, 362, w, 44), ready)
 	mut h := 418.0
 	if a.appearance.error != '' {
 		for line in volt_wrap_text_to_width(error_text(a.appearance.error), style(c_danger, 13, false), w) {
-			children << label(line, ui2.rect(12, h - 4, w, 18), style(c_danger, 13, false))
+			children << label(line, ui.rect(12, h - 4, w, 18), style(c_danger, 13, false))
 			h += 18
 		}
 		h += 6
 	}
-	return ui2.view('appearance_setting', ui2.rect(frame.x, frame.y, frame.width, h),
+	return ui.view('appearance_setting', ui.rect(frame.x, frame.y, frame.width, h),
 		bordered_box(c_panel, 10, c_line), children)
 }
 
-fn appearance_preview(a &App, frame ui2.Rect) ui2.Element {
+fn appearance_preview(a &App, frame ui.Rect) ui.Element {
 	w := (frame.width - 30) / 2
 	bg := chat_panel_color(a.appearance.saved.color)
-	mut children := []ui2.Element{}
+	mut children := []ui.Element{}
 	if a.wallpaper.active.path != '' {
-		children << wallpaper_view('appearance_wallpaper', ui2.rect(0, 0, frame.width, frame.height),
+		children << wallpaper_view('appearance_wallpaper', ui.rect(0, 0, frame.width, frame.height),
 			a.wallpaper.active, true, bg)
 	}
 	for i, title in [tr('Received'), tr('Sent')] {
-		children << ui2.view('', ui2.rect(10 + f64(i) * (w + 10), 13, w, 35),
+		children << ui.view('', ui.rect(10 + f64(i) * (w + 10), 13, w, 35),
 			message_bubble_style(i == 1, a.appearance.transparency, false), [
-				ui2.label('', title, ui2.rect(0, 0, w, 35), ui2.TextStyle{
+				ui.label('', title, ui.rect(0, 0, w, 35), ui.TextStyle{
 					...centered(c_text, 13, false)
 					font_family: interface_font_family(a.appearance.font, false)
 				}),
 			])
 	}
-	return ui2.view('appearance_preview', frame, box(bg, 8), children)
+	return ui.view('appearance_preview', frame, box(bg, 8), children)
 }

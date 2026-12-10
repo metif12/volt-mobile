@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 struct ApiThreadPage {
 	root        ApiMsg
@@ -141,10 +141,10 @@ fn load_thread_list(mut a App) {
 	}()
 }
 
-fn thread_browser_view(a &App, b ui2.Rect, top f64) []ui2.Element {
+fn thread_browser_view(a &App, b ui.Rect, top f64) []ui.Element {
 	y := top + header_h
 	width := b.width - 2 * pad
-	mut rows := []ui2.Element{}
+	mut rows := []ui.Element{}
 	mut row_y := 10.0
 	for root in a.thread_browser.roots {
 		show_deleted := a.is_admin && root.is_deleted
@@ -155,25 +155,25 @@ fn thread_browser_view(a &App, b ui2.Rect, top f64) []ui2.Element {
 		}
 		count := tr('Thread replies: {count}').replace('{count}', root.thread_reply_count.str())
 		row_box := if show_deleted { deleted_message_box() } else { box(c_panel, 8) }
-		rows << ui2.button_view('thread:${root.id}', ui2.rect(pad, row_y, width, 64), row_box, [
-			label('${author} · ${preview}', ui2.rect(12, 10, width - 24, 25), style(c_text, 14, true)),
-			label(count, ui2.rect(12, 36, width - 24, 18), style(c_dim, 12, false)),
+		rows << ui.button_view('thread:${root.id}', ui.rect(pad, row_y, width, 64), row_box, [
+			label('${author} · ${preview}', ui.rect(12, 10, width - 24, 25), style(c_text, 14, true)),
+			label(count, ui.rect(12, 36, width - 24, 18), style(c_dim, 12, false)),
 		])
 		row_y += 72
 	}
 	if a.thread_browser.loading {
 		rows << empty_note(tr('Loading…'), row_y, b.width)
 	} else if a.thread_browser.failed {
-		rows << secondary_button('threads_older', tr('Retry'), ui2.rect(pad, row_y, width, 40), true)
+		rows << secondary_button('threads_older', tr('Retry'), ui.rect(pad, row_y, width, 40), true)
 		rows << empty_note(tr('Could not load threads'), row_y + 46, b.width)
 	} else if a.thread_browser.before > 0 {
-		rows << secondary_button('threads_older', tr('Load earlier messages'), ui2.rect(pad, row_y, width, 40), true)
+		rows << secondary_button('threads_older', tr('Load earlier messages'), ui.rect(pad, row_y, width, 40), true)
 	} else if rows.len == 0 {
 		rows << empty_note(tr('No threads yet'), row_y, b.width)
 	}
 	return [
 		page_header(b.width, top, tr('Threads'), '', true, false, false, false, false),
-		ui2.scroll('threads:${a.chat.id}', ui2.rect(0, y, b.width, b.height - y - a.bottom_inset), c_bg, rows),
+		ui.scroll('threads:${a.chat.id}', ui.rect(0, y, b.width, b.height - y - a.bottom_inset), c_bg, rows),
 	]
 }
 

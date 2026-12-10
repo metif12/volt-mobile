@@ -1,7 +1,7 @@
 module main
 
 import math
-import ui2
+import ui
 
 const edited_message_h = 16.0
 
@@ -101,7 +101,7 @@ fn save_message_edit(mut a App) {
 	}()
 }
 
-fn message_edit_dialog(a &App, b ui2.Rect) ui2.Element {
+fn message_edit_dialog(a &App, b ui.Rect) ui.Element {
 	edit := a.message_edit
 	width := math.min(360.0, b.width - 2 * pad)
 	field_w := width - 32
@@ -113,31 +113,31 @@ fn message_edit_dialog(a &App, b ui2.Rect) ui2.Element {
 	button_w := (field_w - 8) / 2
 	title := tr('Edit message')
 	mut fields := [
-		label(title, ui2.rect(16, 12, field_w, 28), style(c_text, 17, true)),
-		ui2.Element{
-			...ui2.text_area('message_edit_text', edit.message.text, ui2.rect(16, 44, field_w,
+		label(title, ui.rect(16, 12, field_w, 28), style(c_text, 17, true)),
+		ui.Element{
+			...ui.text_area('message_edit_text', edit.message.text, ui.rect(16, 44, field_w,
 				field_h), field_box(), style(c_text, 15, false))
 			accessibility_label: title
 			padding_left:        8
 			readonly:            edit.saving
 			enabled:             !edit.saving
 		},
-		secondary_button('cancel_message_edit', tr('Cancel'), ui2.rect(16, button_y,
+		secondary_button('cancel_message_edit', tr('Cancel'), ui.rect(16, button_y,
 			button_w, 44), !edit.saving),
 		primary_button('save_message_edit', if edit.saving { tr('Saving…') } else { tr('Save') },
-			ui2.rect(24 + button_w, button_y, button_w, 44), !edit.saving),
+			ui.rect(24 + button_w, button_y, button_w, 44), !edit.saving),
 	]
 	if error_h > 0 {
-		fields << label(tr(edit.error), ui2.rect(16, 50 + field_h, field_w, error_h),
-			ui2.TextStyle{ color: c_danger, size: 13, lines: 2 })
+		fields << label(tr(edit.error), ui.rect(16, 50 + field_h, field_w, error_h),
+			ui.TextStyle{ color: c_danger, size: 13, lines: 2 })
 	}
-	return ui2.view('message_edit_dialog', b, ui2.BoxStyle{ transparent: true }, [
-		ui2.Element{
-			...ui2.button('cancel_message_edit_backdrop', '', b, ui2.BoxStyle{ bg: 0x000000, opacity: 0.4 },
-				ui2.TextStyle{})
+	return ui.view('message_edit_dialog', b, ui.BoxStyle{ transparent: true }, [
+		ui.Element{
+			...ui.button('cancel_message_edit_backdrop', '', b, ui.BoxStyle{ bg: 0x000000, opacity: 0.4 },
+				ui.TextStyle{})
 			accessibility_role: 'presentation'
 		},
-		ui2.view('message_edit_panel', ui2.rect((b.width - width) / 2,
+		ui.view('message_edit_panel', ui.rect((b.width - width) / 2,
 			math.max(pad, (visible_h - height) / 2), width, height), box(c_panel, 12), fields),
 	])
 }

@@ -1,7 +1,7 @@
 module main
 
 import math
-import ui2
+import ui
 import x.json2
 
 const media_page_size = 100
@@ -311,7 +311,7 @@ fn select_media_message(mut a App, id int) bool {
 	return true
 }
 
-fn media_gallery(mut a App, b ui2.Rect, top f64) ui2.Element {
+fn media_gallery(mut a App, b ui.Rect, top f64) ui.Element {
 	header := page_header(b.width, top, tr('Media'), '', true, false, false, false, false)
 	tabs_y := top + header_h
 	tab_w := (b.width - 2 * pad - 8) / 2
@@ -326,17 +326,17 @@ fn media_gallery(mut a App, b ui2.Rect, top f64) ui2.Element {
 	stride := size + gap
 	rows := (items.len + columns - 1) / columns
 	notes_y := pad + rows * stride
-	mut children := []ui2.Element{}
+	mut children := []ui.Element{}
 	mut first_item := 0
 	mut end := items.len
-	$if android || (macos && ui2_custom_rendering ?) {
+	$if android || (macos && ui_custom_rendering ?) {
 		scroll := volt_scroll_offset(id)
 		first_item = math.min(end, math.max(0, int((scroll - pad) / stride) - 1) * columns)
 		end = math.min(end, (int((scroll + height) / stride) + 2) * columns)
 	}
 	for i in first_item .. end {
 		msg := items[i]
-		frame := ui2.rect(pad + (i % columns) * stride, pad + (i / columns) * stride, size, size)
+		frame := ui.rect(pad + (i % columns) * stride, pad + (i / columns) * stride, size, size)
 		children << if videos {
 			media_video_tile(mut a, msg, frame)
 		} else {
@@ -376,20 +376,20 @@ fn media_gallery(mut a App, b ui2.Rect, top f64) ui2.Element {
 			tr('Load older')
 		} else {
 			tr('Try again')
-		}, ui2.rect(pad, next_y, b.width - 2 * pad, 44), c_accent)
+		}, ui.rect(pad, next_y, b.width - 2 * pad, 44), c_accent)
 		next_y += 44
 	}
 	children << scroll_extent(next_y + pad)
-	return ui2.view('media_gallery', b, box(c_bg, 0), [
+	return ui.view('media_gallery', b, box(c_bg, 0), [
 		header,
-		media_tab('media_images', tr('Images'), ui2.rect(pad, tabs_y + 6, tab_w, 36), !videos),
-		media_tab('media_videos', tr('Videos'), ui2.rect(pad + tab_w + 8, tabs_y + 6, tab_w, 36), videos),
-		ui2.scroll(id, ui2.rect(0, y, b.width, height), c_bg, children),
+		media_tab('media_images', tr('Images'), ui.rect(pad, tabs_y + 6, tab_w, 36), !videos),
+		media_tab('media_videos', tr('Videos'), ui.rect(pad + tab_w + 8, tabs_y + 6, tab_w, 36), videos),
+		ui.scroll(id, ui.rect(0, y, b.width, height), c_bg, children),
 	])
 }
 
-fn media_tab(id string, title string, frame ui2.Rect, selected bool) ui2.Element {
-	return ui2.button(id, title, frame, bordered_box(c_input, 8, if selected {
+fn media_tab(id string, title string, frame ui.Rect, selected bool) ui.Element {
+	return ui.button(id, title, frame, bordered_box(c_input, 8, if selected {
 		c_accent
 	} else {
 		c_line
@@ -397,25 +397,25 @@ fn media_tab(id string, title string, frame ui2.Rect, selected bool) ui2.Element
 		centered(if selected { c_accent } else { c_text }, 14, selected))
 }
 
-fn media_video_tile(mut a App, msg MsgItem, frame ui2.Rect) ui2.Element {
+fn media_video_tile(mut a App, msg MsgItem, frame ui.Rect) ui.Element {
 	name := if msg.file.name == '' { tr('Video') } else { msg.file.name }
-	return ui2.view('media_video_tile:${msg.id}', frame, bordered_box(c_input, 8, c_line), [
-		label(name, ui2.rect(4, 4, frame.width - 8, frame.height - 72), centered(c_text, 12, false)),
-		video_attachment_button(mut a, msg, ui2.rect(4, frame.height - 67, frame.width - 8, 32)),
-		link_button('media_jump:${msg.id}', tr('Show in chat'), ui2.rect(4, frame.height - 35,
+	return ui.view('media_video_tile:${msg.id}', frame, bordered_box(c_input, 8, c_line), [
+		label(name, ui.rect(4, 4, frame.width - 8, frame.height - 72), centered(c_text, 12, false)),
+		video_attachment_button(mut a, msg, ui.rect(4, frame.height - 67, frame.width - 8, 32)),
+		link_button('media_jump:${msg.id}', tr('Show in chat'), ui.rect(4, frame.height - 35,
 			frame.width - 8, 32), c_accent),
 	])
 }
 
-fn media_tile(mut a App, msg MsgItem, frame ui2.Rect) ui2.Element {
-	mut children := []ui2.Element{}
+fn media_tile(mut a App, msg MsgItem, frame ui.Rect) ui.Element {
+	mut children := []ui.Element{}
 	mut note := tr('Image link')
 	mut name := note
 	if msg.file.shows_inline() {
 		name = if msg.file.name != '' { msg.file.name } else { tr('Image') }
 		st := image_state(mut a, msg.chat_id, msg.file)
 		if st.status == .ready {
-			children << ui2.image('', st.path, ui2.rect(0, 0, frame.width, frame.height))
+			children << ui.image('', st.path, ui.rect(0, 0, frame.width, frame.height))
 		}
 		note = match st.status {
 			.loading { tr('Loading image…') }
@@ -425,7 +425,7 @@ fn media_tile(mut a App, msg MsgItem, frame ui2.Rect) ui2.Element {
 		}
 	}
 	if note != '' {
-		children << label(note, ui2.rect(6, 0, frame.width - 12, frame.height), ui2.TextStyle{
+		children << label(note, ui.rect(6, 0, frame.width - 12, frame.height), ui.TextStyle{
 			color:  c_dim
 			size:   13
 			align:  .center
@@ -433,8 +433,8 @@ fn media_tile(mut a App, msg MsgItem, frame ui2.Rect) ui2.Element {
 			lines:  3
 		})
 	}
-	return ui2.Element{
-		...ui2.button_view('media_jump:${msg.id}', frame, bordered_box(c_input, 8, c_line), children)
+	return ui.Element{
+		...ui.button_view('media_jump:${msg.id}', frame, bordered_box(c_input, 8, c_line), children)
 		accessibility_label: tr('Show {name} from {author} in chat').replace_each([
 			'{name}',
 			name,

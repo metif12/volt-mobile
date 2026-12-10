@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 fn test_sticker_picker_lists_every_emote_as_a_button() {
 	a := App{
@@ -10,7 +10,7 @@ fn test_sticker_picker_lists_every_emote_as_a_button() {
 			'4head': true
 		}
 	}
-	picker := sticker_picker(a, ui2.rect(0, 0, 300, sticker_picker_h))
+	picker := sticker_picker(a, ui.rect(0, 0, 300, sticker_picker_h))
 	buttons := picker.children.filter(it.id.starts_with('sticker:'))
 	assert buttons.map(it.id) == ['sticker:4head', 'sticker:hehe', 'sticker:pog']
 	assert buttons[0].children[0].image_path == 'asset:emotes/4head.webp'

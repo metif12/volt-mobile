@@ -1,7 +1,7 @@
 module main
 
 import math
-import ui2
+import ui
 
 const search_field = 'chat_search_query'
 const search_row_h = 68.0
@@ -221,7 +221,7 @@ fn history_search_status(search &HistorySearch) string {
 	return search_match_count(search.results.len, app().active_language)
 }
 
-fn history_search_view(a &App, b ui2.Rect, top f64) ui2.Element {
+fn history_search_view(a &App, b ui.Rect, top f64) ui.Element {
 	field_y := top + header_h + 4
 	search := a.history_search
 	list_y := field_y + if search.pins { 0.0 } else { 54.0 }
@@ -230,9 +230,9 @@ fn history_search_view(a &App, b ui2.Rect, top f64) ui2.Element {
 	scroll_id := 'search_results_${search.scope}'
 	status := history_search_status(&search)
 	status_h := if status != '' { 28.0 } else { 0.0 }
-	mut results := []ui2.Element{}
+	mut results := []ui.Element{}
 	if status != '' {
-		results << label(status, ui2.rect(pad, 0, w, status_h), style(if search.error == '' {
+		results << label(status, ui.rect(pad, 0, w, status_h), style(if search.error == '' {
 			c_dim
 		} else {
 			c_danger
@@ -241,9 +241,9 @@ fn history_search_view(a &App, b ui2.Rect, top f64) ui2.Element {
 	end_y := status_h + search_row_h * f64(search.results.len)
 	mut first := 0
 	mut end := search.results.len
-	$if android || (macos && ui2_custom_rendering ?) {
+	$if android || (macos && ui_custom_rendering ?) {
 		if end > 0 {
-			layout := ui2.virtual_list_fixed(end, search_row_h, 0) or { panic(err) }
+			layout := ui.virtual_list_fixed(end, search_row_h, 0) or { panic(err) }
 			range := layout.range(list_h, volt_scroll_offset(scroll_id) - status_h, 4)
 			first, end = range.start, range.end
 			results << scroll_extent(end_y)
@@ -252,29 +252,29 @@ fn history_search_view(a &App, b ui2.Rect, top f64) ui2.Element {
 	for i in first .. end {
 		message := search.results[i]
 		y := status_h + search_row_h * f64(i)
-		results << ui2.button_view('search_jump:${message.id}', ui2.rect(pad, y, w,
+		results << ui.button_view('search_jump:${message.id}', ui.rect(pad, y, w,
 			search_row_h - 6), box(c_panel, 9), [
-			label('${a.chat.message_name(message)} · ${clock_time(message.time)}', ui2.rect(12, 7,
+			label('${a.chat.message_name(message)} · ${clock_time(message.time)}', ui.rect(12, 7,
 				w - 24, 20), style(c_accent_text, 12, true)),
-			label(search_result_text(message, a.active_language), ui2.rect(12, 28, w - 24, 24),
+			label(search_result_text(message, a.active_language), ui.rect(12, 28, w - 24, 24),
 				style(c_text, 14, false)),
 		])
 	}
 	if search.pins && search.error != '' {
-		results << secondary_button('retry_pins', tr('Retry'), ui2.rect(pad, end_y + 4,
+		results << secondary_button('retry_pins', tr('Retry'), ui.rect(pad, end_y + 4,
 			w, 44), true)
 	}
 	title := if search.pins { tr('Pinned messages') } else { tr('Search messages') }
 	mut children := [
 		page_header(b.width, top, title, '', true, false, false, false, false),
-		ui2.scroll(scroll_id, ui2.rect(0, list_y, b.width, list_h), c_bg, results),
+		ui.scroll(scroll_id, ui.rect(0, list_y, b.width, list_h), c_bg, results),
 	]
 	if !search.pins {
-		children << ui2.text_field_with_submit(search_field, 'search_submit', tr('Search this conversation'), search.query,
-			ui2.rect(pad, field_y, w - 82, 44), field_box(), style(c_text, 15, false),
-			ui2.keyboard_default)
-		children << primary_button('search_submit', tr('Search'), ui2.rect(b.width - pad - 74, field_y, 74, 44),
+		children << ui.text_field_with_submit(search_field, 'search_submit', tr('Search this conversation'), search.query,
+			ui.rect(pad, field_y, w - 82, 44), field_box(), style(c_text, 15, false),
+			ui.keyboard_default)
+		children << primary_button('search_submit', tr('Search'), ui.rect(b.width - pad - 74, field_y, 74, 44),
 			true)
 	}
-	return ui2.view('history_search', b, box(c_bg, 0), children)
+	return ui.view('history_search', b, box(c_bg, 0), children)
 }

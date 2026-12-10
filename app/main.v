@@ -1,22 +1,22 @@
 module main
 
-import ui2
+import ui
 
 const app_version = '0.3.0'
 
 fn main() {
 	$if ios {
-		ui2.run(build, on_event)
+		ui.run(build, on_event)
 	} $else $if !android {
-		$if macos && ui2_custom_rendering ? {
-			ui2.on_scroll(fn (_ string) {})
+		$if macos && ui_custom_rendering ? {
+			ui.on_scroll(fn (_ string) {})
 		}
-		ui2.on_key_event(on_key_event)
-		ui2.run_window('Volt', 400, 820, build, on_event)
+		ui.on_key_event(on_key_event)
+		ui.run_window('Volt', 400, 820, build, on_event)
 	}
 }
 
-fn build() ui2.Element {
+fn build() ui.Element {
 	mut a := app()
 	if !a.started {
 		start(mut a)
@@ -68,7 +68,7 @@ fn build() ui2.Element {
 	top := top_inset()
 	content_top := top + if a.call.minimized { call_return_bar_h } else { 0.0 }
 	has_player := a.music.track.id != '' && a.screen in [.home, .chat, .music, .settings]
-	b := ui2.rect(0, 0, full.width, full.height - if has_player { music_player_h } else { 0.0 })
+	b := ui.rect(0, 0, full.width, full.height - if has_player { music_player_h } else { 0.0 })
 	mut children := match a.screen {
 		.login { login_screen(a, b, top) }
 		.unlock { unlock_screen(a, b, top) }
@@ -85,10 +85,10 @@ fn build() ui2.Element {
 	}
 	if a.call.minimized {
 		children << primary_button('call_restore', tr('Return to call'),
-			ui2.rect(0, top, b.width, call_return_bar_h), true)
+			ui.rect(0, top, b.width, call_return_bar_h), true)
 	}
 	if has_player {
-		children << music_player_view(a, ui2.rect(0, b.height - a.bottom_inset, b.width, music_player_h))
+		children << music_player_view(a, ui.rect(0, b.height - a.bottom_inset, b.width, music_player_h))
 	}
 	if a.stickers.open {
 		children << sticker_packs_view(a, b, top)
@@ -143,7 +143,7 @@ fn build() ui2.Element {
 	if a.screen == .chat && a.bot_callback.chat_id == a.chat.id && a.bot_callback.notice != '' {
 		children << bot_callback_feedback(a.bot_callback, b, content_top)
 	}
-	return ui2.screen(if a.screen == .chat {
+	return ui.screen(if a.screen == .chat {
 		chat_panel_color(a.appearance.saved.color)
 	} else {
 		c_bg
@@ -265,7 +265,7 @@ fn go_back(mut a App) {
 // on_key_event catches Cmd+V (Ctrl+V) with an image on the clipboard before
 // the composer pastes it as nothing. iOS has its own key command
 // (platform_ios.h), and Android handles paste in the native text field.
-fn on_key_event(event ui2.KeyEvent) {
+fn on_key_event(event ui.KeyEvent) {
 	$if !ios && !android {
 		mut a := app()
 		if a.music.profile.user_id > 0 || a.stickers.open || a.media.open || a.history_search.open || a.rename_contact.open || a.thread_browser.open || a.reaction_target > 0
@@ -273,7 +273,7 @@ fn on_key_event(event ui2.KeyEvent) {
 			|| a.message_delete.message.id > 0 || a.message_actions_target > 0 {
 			if event.code == .escape {
 				go_back(mut a)
-				ui2.consume_key()
+				ui.consume_key()
 				volt_refresh()
 			}
 			return
@@ -285,7 +285,7 @@ fn on_key_event(event ui2.KeyEvent) {
 			|| !thread_can_send(a) || !platform_clipboard_has_image() {
 			return
 		}
-		ui2.consume_key()
+		ui.consume_key()
 		paste_image(mut a)
 		volt_refresh()
 	}
@@ -638,7 +638,7 @@ fn on_event(id string) {
 		}
 		transparency_slider {
 			$if !android {
-				update_transparency_draft(mut a, ui2.slider_value(transparency_slider))
+				update_transparency_draft(mut a, ui.slider_value(transparency_slider))
 			}
 		}
 		'call_start' {

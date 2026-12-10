@@ -5,7 +5,7 @@ import os
 import rand
 import sync
 import time
-import ui2
+import ui
 import x.json2
 
 enum Screen {
@@ -263,7 +263,7 @@ mut:
 	keep_offset     f64 // Height added above the transcript by a history load.
 	scroll_target   f64
 	scroll_builds   int
-	// A new transcript id when history first arrives: ui2 opens a new scroll
+	// A new transcript id when history first arrives: ui opens a new scroll
 	// view at its end in the same frame, with no jump from the top.
 	transcript_gen    int
 	transcript_new    bool
@@ -277,8 +277,8 @@ mut:
 	composer_layout ComposerLayout
 	typing_outgoing TypingUpdate
 	typing_updates  chan TypingUpdate = chan TypingUpdate{cap: 8}
-	typing_timer    ui2.TimerId
-	chat_list_timer ui2.TimerId
+	typing_timer    ui.TimerId
+	chat_list_timer ui.TimerId
 	chat_typers     map[int]ChatTyper
 	avatars         map[int]AvatarState
 	avatar_queue    []AvatarJob

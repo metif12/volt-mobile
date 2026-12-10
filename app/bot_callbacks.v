@@ -3,7 +3,7 @@ module main
 import json2
 import math
 import time
-import ui2
+import ui
 
 struct BotKeyboardButton {
 	text string
@@ -47,18 +47,18 @@ fn bot_keyboard_height(m MsgItem) f64 {
 	return f64(m.bot_keyboard.len) * (bot_button_height + bot_button_gap)
 }
 
-fn bot_keyboard_buttons(a &App, m MsgItem, x f64, y f64, width f64) []ui2.Element {
-	mut elements := []ui2.Element{}
+fn bot_keyboard_buttons(a &App, m MsgItem, x f64, y f64, width f64) []ui.Element {
+	mut elements := []ui.Element{}
 	for r, row in m.bot_keyboard {
 		if row.len == 0 { continue }
 		cell_w := math.max(1.0, (width - f64(row.len - 1) * bot_button_gap) / f64(row.len))
 		for c, button in row {
-			frame := ui2.rect(x + f64(c) * (cell_w + bot_button_gap),
+			frame := ui.rect(x + f64(c) * (cell_w + bot_button_gap),
 				y + bot_button_gap + f64(r) * (bot_button_height + bot_button_gap), cell_w,
 				bot_button_height)
 			pending := a.bot_callback.pending && a.bot_callback.chat_id == m.chat_id
 				&& a.bot_callback.message_id == m.id
-			text_style := ui2.TextStyle{
+			text_style := ui.TextStyle{
 				color: if pending { c_dim } else { c_accent_text }
 				size:  13
 				bold:  true
@@ -66,11 +66,11 @@ fn bot_keyboard_buttons(a &App, m MsgItem, x f64, y f64, width f64) []ui2.Elemen
 				lines: 2
 			}
 			if pending {
-				elements << ui2.view('', frame, box(c_input, 8), [
-					label(button.text, ui2.rect(0, 0, cell_w, bot_button_height), text_style),
+				elements << ui.view('', frame, box(c_input, 8), [
+					label(button.text, ui.rect(0, 0, cell_w, bot_button_height), text_style),
 				])
 			} else {
-				elements << ui2.button('bot_callback:${m.id}:${m.revision}:${r}:${c}', button.text,
+				elements << ui.button('bot_callback:${m.id}:${m.revision}:${r}:${c}', button.text,
 					frame, box(c_input, 8), text_style)
 			}
 		}
@@ -139,21 +139,21 @@ fn request_bot_callback(api Api, chat_id int, message_id int, revision int, row 
 	return BotPressStatus{ pending: true }
 }
 
-fn bot_callback_feedback(state BotCallbackState, bounds ui2.Rect, top f64) ui2.Element {
+fn bot_callback_feedback(state BotCallbackState, bounds ui.Rect, top f64) ui.Element {
 	width := math.min(340.0, bounds.width - 32)
 	x := (bounds.width - width) / 2
 	if state.alert {
-		return ui2.view('', bounds, ui2.BoxStyle{ bg: 0x000000, opacity: 0.4 }, [
-			ui2.view('', ui2.rect(x, (bounds.height - 170) / 2, width, 170), box(c_panel, 12), [
-				label(state.notice, ui2.rect(14, 12, width - 28, 94),
-					ui2.TextStyle{ color: c_text, size: 14, align: .center, lines: 5 }),
-				ui2.button('dismiss_bot_callback', tr('OK'), ui2.rect(14, 111, width - 28, 44),
-					box(c_input, 8), ui2.TextStyle{ color: c_accent_text, size: 14, align: .center }),
+		return ui.view('', bounds, ui.BoxStyle{ bg: 0x000000, opacity: 0.4 }, [
+			ui.view('', ui.rect(x, (bounds.height - 170) / 2, width, 170), box(c_panel, 12), [
+				label(state.notice, ui.rect(14, 12, width - 28, 94),
+					ui.TextStyle{ color: c_text, size: 14, align: .center, lines: 5 }),
+				ui.button('dismiss_bot_callback', tr('OK'), ui.rect(14, 111, width - 28, 44),
+					box(c_input, 8), ui.TextStyle{ color: c_accent_text, size: 14, align: .center }),
 			]),
 		])
 	}
-	return ui2.view('', ui2.rect(x, top + 62, width, 64), box(c_input, 12), [
-		label(state.notice, ui2.rect(10, 5, width - 20, 54),
-			ui2.TextStyle{ color: c_text, size: 13, align: .center, lines: 3 }),
+	return ui.view('', ui.rect(x, top + 62, width, 64), box(c_input, 12), [
+		label(state.notice, ui.rect(10, 5, width - 20, 54),
+			ui.TextStyle{ color: c_text, size: 13, align: .center, lines: 3 }),
 	])
 }

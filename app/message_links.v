@@ -3,7 +3,7 @@ module main
 import encoding.utf8
 import math
 import net.urllib
-import ui2
+import ui
 
 struct MessageLink {
 	start int // Rune offsets, also used by the text wrapper.
@@ -93,7 +93,7 @@ fn trim_message_link(url string) string {
 	return url[..end]
 }
 
-fn wrap_message_text(text string, text_style ui2.TextStyle, width f64, allow_links bool, emotes map[string]bool) []MessageLine {
+fn wrap_message_text(text string, text_style ui.TextStyle, width f64, allow_links bool, emotes map[string]bool) []MessageLine {
 	if !text.contains('> ') {
 		return wrap_message_content(text, text_style, width, allow_links, emotes, true)
 	}
@@ -137,7 +137,7 @@ fn wrap_message_text(text string, text_style ui2.TextStyle, width f64, allow_lin
 	return lines
 }
 
-fn wrap_message_block(text string, text_style ui2.TextStyle, width f64, allow_links bool, emotes map[string]bool, quoted bool) []MessageLine {
+fn wrap_message_block(text string, text_style ui.TextStyle, width f64, allow_links bool, emotes map[string]bool, quoted bool) []MessageLine {
 	indent := if quoted { message_quote_indent } else { 0.0 }
 	lines := wrap_message_content(text, text_style, math.max(1.0, width - indent), allow_links,
 		emotes, false)
@@ -147,7 +147,7 @@ fn wrap_message_block(text string, text_style ui2.TextStyle, width f64, allow_li
 	return lines.map(MessageLine{ ...it, quoted: true, width: it.width + indent })
 }
 
-fn wrap_message_content(text string, text_style ui2.TextStyle, width f64, allow_links bool, emotes map[string]bool, standalone bool) []MessageLine {
+fn wrap_message_content(text string, text_style ui.TextStyle, width f64, allow_links bool, emotes map[string]bool, standalone bool) []MessageLine {
 	if !text.contains('`') {
 		return wrap_message_inline(text, text_style, width, allow_links, emotes, standalone)
 	}
@@ -180,7 +180,7 @@ fn wrap_message_content(text string, text_style ui2.TextStyle, width f64, allow_
 	return lines
 }
 
-fn wrap_message_inline(text string, text_style ui2.TextStyle, width f64, allow_links bool, emotes map[string]bool, standalone bool) []MessageLine {
+fn wrap_message_inline(text string, text_style ui.TextStyle, width f64, allow_links bool, emotes map[string]bool, standalone bool) []MessageLine {
 	has_emphasis := text.contains('*') || text.contains('~~')
 	if (allow_links && text.contains('://')) || (emotes.len > 0 && text.contains(':'))
 		|| text.contains('<s:') || has_emphasis || text.contains('`') {
@@ -199,14 +199,14 @@ fn wrap_message_inline(text string, text_style ui2.TextStyle, width f64, allow_l
 	return wrap_plain_message_text(text, text_style, width)
 }
 
-fn wrap_plain_message_text(text string, text_style ui2.TextStyle, width f64) []MessageLine {
+fn wrap_plain_message_text(text string, text_style ui.TextStyle, width f64) []MessageLine {
 	return volt_wrap_text_to_width(text, text_style, width).map(MessageLine{
 		text:  it
 		width: volt_measure_text_width(it, text_style)
 	})
 }
 
-fn wrap_message_spans(runes []rune, spans []MessageSpan, text_style ui2.TextStyle, width f64, preserve_spaces bool) []MessageLine {
+fn wrap_message_spans(runes []rune, spans []MessageSpan, text_style ui.TextStyle, width f64, preserve_spaces bool) []MessageLine {
 	widths := TextWidths{
 		text:            runes
 		style:           text_style
@@ -249,32 +249,32 @@ fn wrap_message_spans(runes []rune, spans []MessageSpan, text_style ui2.TextStyl
 	return lines
 }
 
-fn message_line_elements(line MessageLine, key string, frame ui2.Rect, text_style ui2.TextStyle) []ui2.Element {
+fn message_line_elements(line MessageLine, key string, frame ui.Rect, text_style ui.TextStyle) []ui.Element {
 	if line.spans.len == 0 {
 		return [label(line.text, frame, text_style)]
 	}
-	link_style := ui2.TextStyle{
+	link_style := ui.TextStyle{
 		...text_style
 		color:     c_accent_text
 		underline: true
 	}
 	runes := line.text.runes()
-	mut elements := []ui2.Element{}
+	mut elements := []ui.Element{}
 	mut offset := 0
 	mut x := 0.0
 	for i, span in line.spans {
 		if span.start > offset {
-			elements << label(runes[offset..span.start].string(), ui2.rect(frame.x + x, frame.y,
+			elements << label(runes[offset..span.start].string(), ui.rect(frame.x + x, frame.y,
 				math.ceil(span.x - x) + 1, frame.height), text_style)
 		}
 		span_x := frame.x + span.x
 		if span.sticker > 0 {
 			elements << message_sticker_element('message_sticker:${key}:${i}', span.sticker,
-				span.emote, ui2.rect(span_x,
+				span.emote, ui.rect(span_x,
 					frame.y + (frame.height - span.size) / 2, span.size, span.size))
 		} else if span.emote != '' {
-			elements << ui2.Element{
-				...ui2.image('', 'asset:emotes/${span.emote}.webp', ui2.rect(span_x,
+			elements << ui.Element{
+				...ui.image('', 'asset:emotes/${span.emote}.webp', ui.rect(span_x,
 					frame.y + (frame.height - span.size) / 2, span.size, span.size))
 				accessibility_label: ':${span.emote}:'
 			}
@@ -283,23 +283,23 @@ fn message_line_elements(line MessageLine, key string, frame ui2.Rect, text_styl
 			span_text := runes[span.start..span.end].string()
 			if span.url == '' {
 				span_style := if span.color != 0 {
-					ui2.TextStyle{ ...text_style, color: span.color }
+					ui.TextStyle{ ...text_style, color: span.color }
 				} else {
 					message_text_style(text_style, span.format)
 				}
-				span_frame := ui2.rect(span_x, frame.y, span_width, frame.height)
+				span_frame := ui.rect(span_x, frame.y, span_width, frame.height)
 				if span.format & message_code != 0 {
-					elements << ui2.view('', span_frame, box(c_panel, 3), [
-						label(span_text, ui2.rect(0, 0, span_width, frame.height), span_style),
+					elements << ui.view('', span_frame, box(c_panel, 3), [
+						label(span_text, ui.rect(0, 0, span_width, frame.height), span_style),
 					])
 				} else {
 					elements << label(span_text, span_frame, span_style)
 				}
 			} else {
-				elements << ui2.Element{
-					...ui2.button_view('message_link:${key}:${i}', ui2.rect(span_x,
-						frame.y, span_width, frame.height), ui2.BoxStyle{ transparent: true }, [
-						label(span_text, ui2.rect(0, 0, span_width, frame.height),
+				elements << ui.Element{
+					...ui.button_view('message_link:${key}:${i}', ui.rect(span_x,
+						frame.y, span_width, frame.height), ui.BoxStyle{ transparent: true }, [
+						label(span_text, ui.rect(0, 0, span_width, frame.height),
 							message_text_style(link_style, span.format)),
 					])
 					action_id:           'open_message_link:${span.url}'
@@ -312,7 +312,7 @@ fn message_line_elements(line MessageLine, key string, frame ui2.Rect, text_styl
 		offset = span.end
 	}
 	if offset < runes.len {
-		elements << label(runes[offset..].string(), ui2.rect(frame.x + x, frame.y,
+		elements << label(runes[offset..].string(), ui.rect(frame.x + x, frame.y,
 			frame.width - x, frame.height), text_style)
 	}
 	return elements

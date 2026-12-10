@@ -3,7 +3,7 @@ module main
 import os
 import rand
 import time
-import ui2
+import ui
 import x.json2
 
 fn C.volt_android_telegram_music(directory &char) bool
@@ -74,7 +74,7 @@ fn save_telegram_music_track(dir string, user_id int, offer string) !string {
 	}
 	meta := music_path(user_id, track.id)
 	art := meta + '.jpg'
-	tags := ui2.audio_metadata(staged, art, music_cover_size) or {
+	tags := ui.audio_metadata(staged, art, music_cover_size) or {
 		os.rm(art) or {}
 		return 'unsupported'
 	}

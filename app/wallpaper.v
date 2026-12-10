@@ -3,13 +3,13 @@ module main
 import crypto.sha256
 import math
 import os
-import ui2
+import ui
 
 const wallpaper_limit = 640 * 1024
 
 struct WallpaperImage {
 	path string
-	size ui2.ImageSize
+	size ui.ImageSize
 }
 
 struct WallpaperSettings {
@@ -71,7 +71,7 @@ fn write_wallpaper_image(data []u8, dir string) !WallpaperImage {
 		}
 		os.chmod(path, 0o600) or {}
 	}
-	size := ui2.image_natural_size(path) or {
+	size := ui.image_natural_size(path) or {
 		os.rm(path) or {}
 		return error('Invalid wallpaper size')
 	}
@@ -186,36 +186,36 @@ fn commit_wallpaper(api Api, draft WallpaperImage) ! {
 	api.save_chat_wallpaper(data)!
 }
 
-fn wallpaper_view(id string, frame ui2.Rect, image WallpaperImage, backdrop bool, bg u32) ui2.Element {
-	fit := if backdrop { ui2.ImageFit.cover } else { ui2.ImageFit.contain }
-	drawn := ui2.image_fit_rect(fit, frame.width, frame.height, image.size.width,
+fn wallpaper_view(id string, frame ui.Rect, image WallpaperImage, backdrop bool, bg u32) ui.Element {
+	fit := if backdrop { ui.ImageFit.cover } else { ui.ImageFit.contain }
+	drawn := ui.image_fit_rect(fit, frame.width, frame.height, image.size.width,
 		image.size.height, 0.5, 0.5)
 	mut children := [
-		ui2.Element{
-			...ui2.image('', image.path, drawn)
+		ui.Element{
+			...ui.image('', image.path, drawn)
 			accessibility_label: if backdrop { '' } else { tr('Chat wallpaper preview') }
 		},
 	]
 	if backdrop {
-		children << ui2.view('', ui2.rect(0, 0, frame.width, frame.height), ui2.BoxStyle{
+		children << ui.view('', ui.rect(0, 0, frame.width, frame.height), ui.BoxStyle{
 			bg:      bg
 			opacity: 0.82
 		}, [])
 	}
-	return ui2.view(id, frame, box(bg, 0), children)
+	return ui.view(id, frame, box(bg, 0), children)
 }
 
-fn wallpaper_setting(a &App, frame ui2.Rect) ui2.Element {
+fn wallpaper_setting(a &App, frame ui.Rect) ui.Element {
 	width := frame.width
 	action_w := width - 24
 	mut children := [
-		label(tr('Chat wallpaper'), ui2.rect(12, 8, action_w, 24), style(c_text, 15, true)),
+		label(tr('Chat wallpaper'), ui.rect(12, 8, action_w, 24), style(c_text, 15, true)),
 	]
 	mut y := 38.0
 	image := a.wallpaper.preview()
 	if image.path != '' {
 		preview_h := 116.0
-		children << wallpaper_view('wallpaper_preview', ui2.rect(12, y, action_w, preview_h),
+		children << wallpaper_view('wallpaper_preview', ui.rect(12, y, action_w, preview_h),
 			image, false, c_bg)
 		y += preview_h + 8
 	}
@@ -229,10 +229,10 @@ fn wallpaper_setting(a &App, frame ui2.Rect) ui2.Element {
 	} else {
 		tr('Choose image')
 	},
-		ui2.rect(12, y, choose_w, 44), ready)
+		ui.rect(12, y, choose_w, 44), ready)
 	if image.path != '' {
 		children << secondary_button('remove_wallpaper', tr('Remove'),
-			ui2.rect(20 + choose_w, y, action_w - choose_w - 8, 44), ready)
+			ui.rect(20 + choose_w, y, action_w - choose_w - 8, 44), ready)
 	}
 	y += 52
 	if a.wallpaper.dirty {
@@ -242,20 +242,20 @@ fn wallpaper_setting(a &App, frame ui2.Rect) ui2.Element {
 		} else {
 			tr('Save')
 		},
-			ui2.rect(12, y, save_w, 44), ready)
+			ui.rect(12, y, save_w, 44), ready)
 		children << secondary_button('cancel_wallpaper', tr('Cancel'),
-			ui2.rect(20 + save_w, y, save_w, 44), ready)
+			ui.rect(20 + save_w, y, save_w, 44), ready)
 		y += 52
 	}
 	if a.wallpaper.error != '' {
 		lines := volt_wrap_text_to_width(error_text(a.wallpaper.error), style(c_danger, 13, false),
 			math.max(1.0, action_w))
 		for line in lines {
-			children << label(line, ui2.rect(12, y, action_w, 18), style(c_danger, 13, false))
+			children << label(line, ui.rect(12, y, action_w, 18), style(c_danger, 13, false))
 			y += 18
 		}
 		y += 8
 	}
-	return ui2.view('wallpaper_setting', ui2.rect(frame.x, frame.y, width, y + 4),
+	return ui.view('wallpaper_setting', ui.rect(frame.x, frame.y, width, y + 4),
 		bordered_box(c_panel, 10, c_line), children)
 }

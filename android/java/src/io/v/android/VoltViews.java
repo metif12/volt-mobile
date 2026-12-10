@@ -55,7 +55,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-// Mounts Volt's visible ui2 tree as Android views. Keep matching controls
+// Mounts Volt's visible ui tree as Android views. Keep matching controls
 // across frames so Android retains focus, selection, IME composition and flings.
 final class VoltViews {
 	private static final int ACCESSIBILITY_AUTO = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO;

@@ -5,7 +5,7 @@ import os
 import rand
 import time
 import x.json2
-import ui2
+import ui
 
 const avatar_max_bytes = 2 * 1024 * 1024
 const avatar_max_workers = 3
@@ -117,7 +117,7 @@ fn (api Api) load_avatar(job AvatarJob) !AvatarResult {
 		return err
 	}
 	os.chmod(path, 0o600) or {}
-	if _ := ui2.image_natural_size(path) {
+	if _ := ui.image_natural_size(path) {
 		return AvatarResult{ state: AvatarState{ path: path, revision: photo.revision, retry_at: retry_at } }
 	}
 	remove_avatar_file(path)

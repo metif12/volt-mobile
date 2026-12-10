@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 const display_name_field = 'account_display_name'
 
@@ -62,16 +62,16 @@ fn update_display_name(mut a App, change ?string) {
 	}()
 }
 
-fn display_name_setting(a &App, frame ui2.Rect) ui2.Element {
+fn display_name_setting(a &App, frame ui.Rect) ui.Element {
 	width := frame.width - 28
 	state := a.display_name
 	title := tr('Display name')
 	mut children := [
-		label(title, ui2.rect(14, 10, width, 23), style(c_text, 15, true)),
-		ui2.Element{
-			...ui2.text_field_with_submit(display_name_field, 'save_display_name', a.username,
-				state.value, ui2.rect(14, 38, width, 42), field_box(), style(c_text, 15, false),
-				ui2.keyboard_default)
+		label(title, ui.rect(14, 10, width, 23), style(c_text, 15, true)),
+		ui.Element{
+			...ui.text_field_with_submit(display_name_field, 'save_display_name', a.username,
+				state.value, ui.rect(14, 38, width, 42), field_box(), style(c_text, 15, false),
+				ui.keyboard_default)
 			accessibility_label: title
 			autocorrect:         false
 			enabled:             state.loaded && !state.busy
@@ -82,7 +82,7 @@ fn display_name_setting(a &App, frame ui2.Rect) ui2.Element {
 	} else {
 		error_text(state.error)
 	}
-	children << label(notice, ui2.rect(14, 86, width, 38), ui2.TextStyle{
+	children << label(notice, ui.rect(14, 86, width, 38), ui.TextStyle{
 		color: if state.error == '' { c_dim } else { c_danger }
 		size:  13
 		lines: 2
@@ -93,12 +93,12 @@ fn display_name_setting(a &App, frame ui2.Rect) ui2.Element {
 		} else {
 			tr('Save')
 		},
-			ui2.rect(14, 130, width, 44), !state.busy)
+			ui.rect(14, 130, width, 44), !state.busy)
 	} else if state.busy {
-		children << label(tr('Loading…'), ui2.rect(14, 130, width, 44), style(c_dim, 14, false))
+		children << label(tr('Loading…'), ui.rect(14, 130, width, 44), style(c_dim, 14, false))
 	} else {
-		children << primary_button('retry_display_name', tr('Retry'), ui2.rect(14, 130, width, 44), true)
+		children << primary_button('retry_display_name', tr('Retry'), ui.rect(14, 130, width, 44), true)
 	}
-	return ui2.view('display_name_setting', ui2.rect(frame.x, frame.y, frame.width, 188),
+	return ui.view('display_name_setting', ui.rect(frame.x, frame.y, frame.width, 188),
 		bordered_box(c_panel, 10, c_line), children)
 }

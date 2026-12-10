@@ -1,7 +1,7 @@
 module main
 
 import os
-import ui2
+import ui
 
 // Platform services shared by the screens and the Android connection process.
 $if android {
@@ -102,7 +102,7 @@ fn top_inset() f64 {
 	$if android {
 		return 0
 	} $else {
-		return ui2.safe_area_top()
+		return ui.safe_area_top()
 	}
 }
 
@@ -129,14 +129,14 @@ fn platform_set_back_enabled(mut app App, enabled bool) {
 }
 
 // platform_clipboard_has_image reports whether the clipboard holds an image.
-// ui2 reads it on macOS; phones need their own clipboard calls.
+// ui reads it on macOS; phones need their own clipboard calls.
 fn platform_clipboard_has_image() bool {
 	$if ios {
 		return C.volt_ios_clipboard_has_image() != 0
 	} $else $if android {
 		return C.volt_android_clipboard_has_image() != 0
 	} $else {
-		return ui2.clipboard_has_image()
+		return ui.clipboard_has_image()
 	}
 }
 
@@ -148,7 +148,7 @@ fn platform_save_clipboard_image(path string) bool {
 	} $else $if android {
 		return C.volt_android_save_clipboard_image(&char(path.str)) != 0
 	} $else {
-		return ui2.save_clipboard_image_png(path)
+		return ui.save_clipboard_image_png(path)
 	}
 }
 

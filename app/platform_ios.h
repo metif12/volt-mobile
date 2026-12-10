@@ -1,4 +1,4 @@
-// iOS keyboard and safe-area metrics, and image pasting, for Volt's ui2
+// iOS keyboard and safe-area metrics, and image pasting, for Volt's ui
 // screens. The iOS build compiles V's C output as Objective-C (manual
 // reference counting), so this can use UIKit directly.
 #ifndef VOLT_PLATFORM_IOS_H

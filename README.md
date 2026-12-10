@@ -1,18 +1,18 @@
 # Volt for Android and iOS
 
-One [ui2](https://github.com/medvednikov/ui2) code base, in `app/`, builds both
-apps. Android mounts the shared views as platform widgets, and iOS uses ui2’s
+One [ui](https://github.com/vlang/ui) code base, in `app/`, builds both
+apps. Android mounts the shared views as platform widgets, and iOS uses ui’s
 UIKit backend. The same code runs on the desktop in a phone-sized window,
 which is the quickest way to work on it:
 
 ```sh
-v -enable-globals run mobile/app                                # ui2's native macOS backend
-v -enable-globals -d ui2_custom_rendering run mobile/app        # ui2’s custom renderer
+v -enable-globals run mobile/app                                # ui's native macOS backend
+v -enable-globals -d ui_custom_rendering run mobile/app         # ui’s custom renderer
 v -enable-globals -d volt_dev run mobile/app                    # against http://localhost:8077
 v -enable-globals test mobile/app                               # crypto and app logic tests
 ```
 
-ui2 must be linked into `~/.vmodules/ui2`.
+ui must be linked into `~/.vmodules/ui`.
 
 ## What it does
 

@@ -1,7 +1,7 @@
 module main
 
 import math
-import ui2
+import ui
 
 const message_code = u8(8)
 const message_code_padding = 8.0
@@ -101,7 +101,7 @@ fn message_code_block_body(code []rune) (string, string) {
 	return code[body_start..end].string(), language
 }
 
-fn wrap_message_code_block(body []rune, text_style ui2.TextStyle, width f64) []MessageLine {
+fn wrap_message_code_block(body []rune, text_style ui.TextStyle, width f64) []MessageLine {
 	source, language := message_code_block_body(body)
 	code := source.replace('\t', '    ')
 	code_style := message_text_style(text_style, message_code)

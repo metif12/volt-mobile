@@ -1,7 +1,7 @@
 module main
 
 import math
-import ui2
+import ui
 
 struct MessageAction {
 	id      string
@@ -61,7 +61,7 @@ fn accept_message_action(mut a App, id string) bool {
 	return selected
 }
 
-fn message_actions_dialog(actions []MessageAction, b ui2.Rect, top f64, bottom f64) ui2.Element {
+fn message_actions_dialog(actions []MessageAction, b ui.Rect, top f64, bottom f64) ui.Element {
 	width := math.min(320.0, b.width - 2 * pad)
 	button_h := 44.0
 	gap := 4.0
@@ -71,21 +71,21 @@ fn message_actions_dialog(actions []MessageAction, b ui2.Rect, top f64, bottom f
 	list_h := math.max(0.0, math.min(rows_h, b.height - top - bottom - 2 * pad - heading_h - footer_h))
 	height := heading_h + list_h + footer_h
 	y := top + math.max(0.0, (b.height - top - bottom - height) / 2)
-	mut rows := []ui2.Element{cap: actions.len}
+	mut rows := []ui.Element{cap: actions.len}
 	for i, action in actions {
-		rows << secondary_button(action.id, action.label, ui2.rect(0, i * (button_h + gap), width - 24,
+		rows << secondary_button(action.id, action.label, ui.rect(0, i * (button_h + gap), width - 24,
 			button_h), action.enabled)
 	}
-	return ui2.view('message_actions_dialog', b, ui2.BoxStyle{ transparent: true }, [
-		ui2.Element{
-			...ui2.button('cancel_message_actions_backdrop', '', b, ui2.BoxStyle{ bg: 0x000000, opacity: 0.4 },
-				ui2.TextStyle{})
+	return ui.view('message_actions_dialog', b, ui.BoxStyle{ transparent: true }, [
+		ui.Element{
+			...ui.button('cancel_message_actions_backdrop', '', b, ui.BoxStyle{ bg: 0x000000, opacity: 0.4 },
+				ui.TextStyle{})
 			accessibility_role: 'presentation'
 		},
-		ui2.view('message_actions_panel', ui2.rect((b.width - width) / 2, y, width, height), box(c_panel, 12), [
-			label(tr('Message actions'), ui2.rect(12, 8, width - 24, 28), centered(c_text, 16, true)),
-			ui2.scroll('message_actions_list', ui2.rect(12, heading_h, width - 24, list_h), c_panel, rows),
-			link_button('cancel_message_actions', tr('Cancel'), ui2.rect(12, heading_h + list_h + 4,
+		ui.view('message_actions_panel', ui.rect((b.width - width) / 2, y, width, height), box(c_panel, 12), [
+			label(tr('Message actions'), ui.rect(12, 8, width - 24, 28), centered(c_text, 16, true)),
+			ui.scroll('message_actions_list', ui.rect(12, heading_h, width - 24, list_h), c_panel, rows),
+			link_button('cancel_message_actions', tr('Cancel'), ui.rect(12, heading_h + list_h + 4,
 				width - 24, button_h), c_accent),
 		]),
 	])

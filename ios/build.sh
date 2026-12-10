@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the Volt iOS app from the shared ui2 app in mobile/app.
+# Builds the Volt iOS app from the shared ui app in mobile/app.
 #
 #   ./build.sh simulator        build/simulator/Volt.app
 #   ./build.sh run              build, install and launch in the simulator
@@ -91,26 +91,26 @@ obj_dir="$build_dir/obj"
 mkdir -p "$obj_dir"
 
 echo "[1/4] V -> C" >&2
-# Backport TextStyle.font_family while this ui2 version's UIKit backend
-# only uses the system font. Leave the shared ui2 checkout intact.
+# Backport TextStyle.font_family while this ui version's UIKit backend
+# only uses the system font. Leave the shared ui checkout intact.
 module_roots="$("$vexe" -e 'import os; print(os.vmodules_paths().join(":"))')"
 IFS=: read -r -a module_paths <<< "$module_roots"
-ui2_src=
+ui_src=
 for module_path in "${module_paths[@]}"; do
-	if [ -f "$module_path/ui2/uikit/ui_ios.v" ]; then
-		ui2_src="$module_path/ui2"
+	if [ -f "$module_path/ui/uikit/ui_ios.v" ]; then
+		ui_src="$module_path/ui"
 		break
 	fi
 done
-: "${ui2_src:?ui2 must be installed in a V modules directory}"
-ui2_overlay=$(mktemp -d "$build_dir/ui2-modules.XXXXXX")
-trap 'rm -rf "$ui2_overlay"' EXIT
-mkdir -p "$ui2_overlay/ui2"
-cp "$ui2_src/v.mod" "$ui2_overlay/ui2/"
-ln -s "$ui2_src/ui" "$ui2_overlay/ui2/ui"
-cp -R "$ui2_src/uikit" "$ui2_overlay/ui2/uikit"
-patch -s -d "$ui2_overlay/ui2" -p1 < "$script_dir/ui2-font-family.patch"
-VMODULES="$ui2_overlay:$module_roots" "$vexe" "${v_flags[@]}" -o "$build_dir/main.c" "$app_src"
+: "${ui_src:?ui must be installed in a V modules directory}"
+ui_overlay=$(mktemp -d "$build_dir/ui-modules.XXXXXX")
+trap 'rm -rf "$ui_overlay"' EXIT
+mkdir -p "$ui_overlay/ui"
+cp "$ui_src/v.mod" "$ui_overlay/ui/"
+ln -s "$ui_src/core" "$ui_overlay/ui/core"
+cp -R "$ui_src/uikit" "$ui_overlay/ui/uikit"
+patch -s -d "$ui_overlay/ui" -p1 < "$script_dir/ui-font-family.patch"
+VMODULES="$ui_overlay:$module_roots" "$vexe" "${v_flags[@]}" -o "$build_dir/main.c" "$app_src"
 
 # The C files that V's iOS flags name as host-built objects, rebuilt for this
 # SDK, and mbedtls for the message encryption (V's net module, which links it
@@ -137,7 +137,7 @@ for src in "${deps[@]}"; do
 done
 
 echo "[3/4] App" >&2
-# Manual reference counting: ui2's UIKit backend and the transport expect it.
+# Manual reference counting: ui's UIKit backend and the transport expect it.
 "${cc[@]}" -x objective-c -std=gnu11 -fno-objc-arc -w \
 	-Wno-incompatible-function-pointer-types -Wno-int-conversion \
 	"${includes[@]}" -c "$build_dir/main.c" -o "$obj_dir/main.o"
