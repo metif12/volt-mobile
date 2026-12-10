@@ -19,11 +19,14 @@ fn http_request(method string, url string, cookie string, body string) !HttpResu
 	if body != '' {
 		header.add(.content_type, 'application/json; charset=utf-8')
 	}
+	timeout := http_timeout_seconds(body.len) * time.second
 	mut config := http.FetchConfig{
-		url:    url
-		method: http.method_from_str(method)
-		header: header
-		data:   body
+		url:           url
+		method:        http.method_from_str(method)
+		header:        header
+		data:          body
+		read_timeout:  timeout
+		write_timeout: timeout
 	}
 	if url.starts_with('https://') {
 		config = http.FetchConfig{

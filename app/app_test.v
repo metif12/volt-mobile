@@ -459,3 +459,11 @@ fn test_account_display_name_fallback() {
 	assert chat_item(ApiChat{ ...peer, contact_nickname: 'Colleague' }, true).display_name() == 'Colleague'
 	assert chat_item(ApiChat{ ...peer, contact_display_name: '' }, true).display_name() == 'alice'
 }
+
+fn test_large_uploads_wait_longer_for_the_server() {
+	assert http_timeout_seconds(0) == http_timeout_seconds_default
+	assert http_timeout_seconds(http_upload_body_bytes - 1) == http_timeout_seconds_default
+	// A 20 MiB video can take the server more than 30 seconds to store.
+	assert http_timeout_seconds(36 * 1024 * 1024) == http_timeout_seconds_upload
+	assert http_timeout_seconds_upload > http_timeout_seconds_default
+}

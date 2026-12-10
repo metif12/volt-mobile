@@ -9,7 +9,7 @@ import time
 #flag -framework Foundation
 #include "@DIR/transport_ios.h"
 
-fn C.volt_ios_http(method &char, url &char, cookie &char, body &u8, body_len int, out &&u8, out_len &int, err_out &&u8) int
+fn C.volt_ios_http(method &char, url &char, cookie &char, body &u8, body_len int, timeout_seconds int, out &&u8, out_len &int, err_out &&u8) int
 fn C.volt_ios_ws_open(url &char) voidptr
 fn C.volt_ios_ws_next(handle voidptr, timeout_ms int, out &&u8, out_len &int) int
 fn C.volt_ios_ws_send(handle voidptr, text &char)
@@ -35,7 +35,7 @@ fn http_request(method string, url string, cookie string, body string) !HttpResu
 	mut out_len := 0
 	mut err_msg := &u8(unsafe { nil })
 	status := C.volt_ios_http(&char(method.str), &char(url.str), &char(cookie.str), body.str,
-		body.len, &out, &out_len, &err_msg)
+		body.len, http_timeout_seconds(body.len), &out, &out_len, &err_msg)
 	text := take_c_string(out, out_len)
 	if status <= 0 {
 		msg := if err_msg == unsafe { nil } {

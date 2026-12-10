@@ -41,8 +41,8 @@ static NSURLSession *volt_ios_session(void) {
 // volt_ios_http performs one request and returns its HTTP status, or 0 with
 // *err_out set. *out and *err_out are malloc'ed; the caller frees them.
 static int volt_ios_http(const char *method, const char *url, const char *cookie,
-		const unsigned char *body, int body_len, unsigned char **out, int *out_len,
-		unsigned char **err_out) {
+		const unsigned char *body, int body_len, int timeout_seconds, unsigned char **out,
+		int *out_len, unsigned char **err_out) {
 	*out = NULL;
 	*out_len = 0;
 	*err_out = NULL;
@@ -56,6 +56,7 @@ static int volt_ios_http(const char *method, const char *url, const char *cookie
 		NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:nsurl];
 		req.HTTPMethod = [NSString stringWithUTF8String:method];
 		req.HTTPShouldHandleCookies = NO;
+		req.timeoutInterval = timeout_seconds;
 		if (cookie != NULL && cookie[0] != 0) {
 			[req setValue:[NSString stringWithUTF8String:cookie] forHTTPHeaderField:@"Cookie"];
 		}

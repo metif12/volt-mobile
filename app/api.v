@@ -17,6 +17,20 @@ struct HttpResult {
 	body   string
 }
 
+// The server answers a large upload only after it has parsed and stored the
+// whole body; a 20 MiB video can take longer than a normal request timeout.
+const http_timeout_seconds_default = 30
+const http_timeout_seconds_upload = 180
+const http_upload_body_bytes = 1024 * 1024
+
+fn http_timeout_seconds(body_len int) int {
+	return if body_len >= http_upload_body_bytes {
+		http_timeout_seconds_upload
+	} else {
+		http_timeout_seconds_default
+	}
+}
+
 struct ApiError {
 	status string
 	text   string
