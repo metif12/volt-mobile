@@ -110,10 +110,7 @@ fi
 mkdir -p "$out_dir"
 package_inputs=$(mktemp -d "$out_dir/package-inputs.XXXXXX")
 link_inputs=
-# vab works in $TMPDIR/vab. Concurrent builds sharing that directory overwrite
-# each other's generated C, so each build gets its own.
-vab_tmp=$(mktemp -d /tmp/volt-vab.XXXXXX)
-trap 'rm -rf "$package_inputs" "$vab_tmp" ${link_inputs:+"$link_inputs"}' EXIT
+trap 'rm -rf "$package_inputs" ${link_inputs:+"$link_inputs"}' EXIT
 if [[ "$mode" == release* ]]; then
 	release_sdk="$package_inputs/sdk"
 	bash "$script_dir/release-sdk.sh" "${ANDROID_SDK_ROOT:?Set ANDROID_SDK_ROOT to your Android SDK}" "$release_sdk" "$variant"
@@ -162,7 +159,7 @@ if [[ "$mode" != release* ]]; then
 	cp "$telegram_engine" "$telegram_assets/telegram-music/"
 fi
 "$script_dir/transcription/build.sh" "$transcription" "$archs"
-TMPDIR="$vab_tmp" "${vab_command[@]}" \
+"${vab_command[@]}" \
 	--name "Volt" \
 	--package-id im.volt.android \
 	--activity-name VActivity \
