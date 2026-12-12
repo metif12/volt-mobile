@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-source "$repo/mobile/android/release-size.sh"
+source "$repo/android/release-size.sh"
 
 usage() {
 	echo 'Usage: ./deployapk.sh [--apk ARM_APK [--universal-apk UNIVERSAL_APK]] [release notes]'
@@ -31,10 +31,23 @@ fi
 [[ $# -le 1 && "${1:-}" != --* ]] || { usage >&2; exit 1; }
 notes="${1:-Volt for Android update.}"
 
+# Release from the committed master of the volt.im server repository too: it
+# provides the chat emotes, the video codec script and the nginx download routes.
+server_repo="${VOLT_SERVER_REPO:-$repo/../volt.im}"
+git -C "$server_repo" rev-parse --verify --quiet refs/heads/master >/dev/null ||
+	{ echo "volt.im server repository not found at $server_repo (set VOLT_SERVER_REPO)" >&2; exit 1; }
+server_dir=$(mktemp -d "${TMPDIR:-/tmp}/volt-apk-server.XXXXXX")
+git -C "$server_repo" archive refs/heads/master static/img/emotes static/voice_call.js \
+	scripts/prepare-video-codec.sh deploy/nginx-android-releases.conf deploy/activate-android-downloads.sh |
+	tar -x -C "$server_dir"
+export VOLT_SERVER_DIR="$server_dir"
+
 if [[ -n "$apk" ]]; then
 	check_release_apk_size "$apk" arm
 	check_release_apk_size "$universal" universal
-	exec "$repo/mobile/android/publish.sh" "$apk" "$notes" "$universal"
+	trap 'rm -rf "$server_dir"' EXIT
+	"$repo/android/publish.sh" "$apk" "$notes" "$universal"
+	exit
 fi
 
 cd "$repo"
@@ -42,9 +55,9 @@ cd "$repo"
 # Build only integrated changes. Bump the manifest in the release checkout.
 release_dir=$(mktemp -d "${TMPDIR:-/tmp}/volt-apk-deploy.XXXXXX")
 source_dir="$release_dir/source"
-shared_apk="$repo/mobile/android/build/volt-release.apk"
-shared_universal="$repo/mobile/android/build/volt-release-universal.apk"
-shared_telegram="$repo/mobile/android/build/telegram-music.js"
+shared_apk="$repo/android/build/volt-release.apk"
+shared_universal="$repo/android/build/volt-release-universal.apk"
+shared_telegram="$repo/android/build/telegram-music.js"
 staged_apk=
 staged_universal=
 staged_telegram=
@@ -61,14 +74,14 @@ cleanup() {
 	if [[ -n "$staged_telegram" ]]; then
 		rm -f "$staged_telegram"
 	fi
-	rm -rf "$release_dir"
+	rm -rf "$release_dir" "$server_dir"
 }
 trap cleanup EXIT
 
 latest=$(curl -fsSL --max-time 30 -H 'Cache-Control: no-cache' https://app.volt.im/apk-version)
 [[ "$latest" =~ ^[1-9][0-9]{0,9}$ ]] || { echo 'Invalid published Android version code' >&2; exit 1; }
 git worktree add --detach "$source_dir" refs/heads/master
-manifest="$source_dir/mobile/android/java/AndroidManifest.xml"
+manifest="$source_dir/android/java/AndroidManifest.xml"
 code=$(sed -n 's/.*android:versionCode="\([0-9][0-9]*\)".*/\1/p' "$manifest")
 name=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' "$manifest")
 [[ "$code" =~ ^[1-9][0-9]{0,9}$ ]] || { echo 'Invalid Android manifest version code' >&2; exit 1; }
@@ -83,9 +96,10 @@ if (( code <= latest )); then
 	mv "$release_dir/AndroidManifest.xml" "$manifest"
 fi
 
-(cd "$source_dir" && unset VOLT_DEV VOLT_ARCHS && mobile/android/build.sh release && mobile/android/build.sh release-universal)
-apk="$source_dir/mobile/android/build/volt-release.apk"
-universal="$source_dir/mobile/android/build/volt-release-universal.apk"
+(cd "$source_dir" && scripts/sync-server-files.sh --check)
+(cd "$source_dir" && unset VOLT_DEV VOLT_ARCHS && android/build.sh release && android/build.sh release-universal)
+apk="$source_dir/android/build/volt-release.apk"
+universal="$source_dir/android/build/volt-release-universal.apk"
 check_release_apk_size "$apk" arm
 check_release_apk_size "$universal" universal
 mkdir -p "$(dirname -- "$shared_apk")"
@@ -100,4 +114,4 @@ mv -f "$staged_universal" "$shared_universal"
 mv -f "$staged_telegram" "$shared_telegram"
 echo "Updated $shared_apk"
 echo "Updated $shared_universal"
-"$source_dir/mobile/android/publish.sh" "$apk" "$notes" "$universal"
+"$source_dir/android/publish.sh" "$apk" "$notes" "$universal"

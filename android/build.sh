@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the Volt Android APK from the shared ui app in mobile/app.
+# Builds the Volt Android APK from the shared ui app in app/.
 #
 #   ./build.sh            debug APK (arm64-v8a + x86_64)  -> build/volt.apk
 #   ./build.sh release    optimized ARM APK                -> build/volt-release.apk
@@ -15,11 +15,16 @@
 # ~/Library/Android/sdk is found automatically), and Node.js with npm.
 # Release builds also need cwebp. Telegram import needs Volt's
 # TELEGRAM_API_ID and TELEGRAM_API_HASH.
+#
+# The chat emotes and the video codec script come from a checkout of the
+# volt.im server repository: VOLT_SERVER_DIR, or ../volt.im next to this one.
 set -euo pipefail
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 app_dir="$(cd -- "$script_dir/../app" && pwd)"
 out_dir="$script_dir/build"
+server_dir="${VOLT_SERVER_DIR:-$script_dir/../../volt.im}"
+[ -d "$server_dir/static/img/emotes" ] || { echo "volt.im server checkout not found at $server_dir (set VOLT_SERVER_DIR)" >&2; exit 1; }
 mode="${1:-debug}"
 source "$script_dir/release-size.sh"
 
@@ -140,7 +145,7 @@ mkdir -p "$java_overrides/src/io/v"
 cp -R "$ui_dir/android/java/io/v/ui" "$java_overrides/src/io/v/ui"
 patch -s -d "$java_overrides" -p1 < "$script_dir/ui-audio-wake-mode.patch"
 mkdir -p "$java_overrides/res/raw" "$video_assets" "$emote_assets/emotes"
-for emote in "$script_dir"/../../static/img/emotes/*.webp; do
+for emote in "$server_dir"/static/img/emotes/*.webp; do
 	asset="$emote_assets/emotes/${emote##*/}"
 	# Standalone emotes render at up to 100 dp. Encode for each APK's size budget.
 	if [[ "$mode" == release* ]] && cwebp -quiet "${emote_encoding[@]}" "$emote" -o "$asset" &&
@@ -150,7 +155,7 @@ for emote in "$script_dir"/../../static/img/emotes/*.webp; do
 	cp "$emote" "$asset"
 done
 sed '/^#/d' "$app_dir/isrg_roots.pem" > "$java_overrides/res/raw/volt_isrg_root.pem"
-"$script_dir/../../scripts/prepare-video-codec.sh" "$video_assets" --android
+"$server_dir/scripts/prepare-video-codec.sh" "$video_assets" --android
 "$script_dir/telegram/build.sh" "$telegram_assets/telegram-music" "$telegram_engine"
 if [[ -n "$telegram_api_id" ]]; then
 	printf '{"apiId":%s,"apiHash":"%s"}\n' "$telegram_api_id" "$telegram_api_hash" > "$telegram_assets/telegram-music/config.json"

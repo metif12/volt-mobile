@@ -91,7 +91,8 @@ routes_ready() {
 
 install_routes() {
 	local dir="${DEPLOY_DIR:-/var/www/voltim}" server="${DEPLOY_SERVER:-volt}" encoded
-	local deploy="$script_dir/../../deploy"
+	local deploy="${VOLT_SERVER_DIR:-$script_dir/../../volt.im}/deploy"
+	[[ -f "$deploy/activate-android-downloads.sh" ]] || { echo "volt.im server checkout not found (set VOLT_SERVER_DIR)" >&2; return 1; }
 	[[ "$dir" =~ ^/[a-zA-Z0-9_./-]+$ ]] || { echo 'Invalid deployment directory' >&2; return 1; }
 	encoded=$(base64 < "$deploy/nginx-android-releases.conf" | tr -d '\n')
 	ssh "$server" bash -s -- "$dir-deployments/release.lock" "$encoded" < "$deploy/activate-android-downloads.sh"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the Volt iOS app from the shared ui app in mobile/app.
+# Builds the Volt iOS app from the shared ui app in app/.
 #
 #   ./build.sh simulator        build/simulator/Volt.app
 #   ./build.sh run              build, install and launch in the simulator

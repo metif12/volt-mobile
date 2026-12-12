@@ -490,7 +490,7 @@ fn ios_voice_event(generation int, kind &char, value &char) {
 fn platform_start_voice(generation int, action string, argument string) {
 	$if android || ios {
 		page := $embed_file('voice_call.html').to_string()
-		script := $embed_file('../../static/voice_call.js').to_string()
+		script := $embed_file('voice_call.js').to_string()
 		html := page + '<script>\n' + script + '\n</script>'
 		$if android {
 			C.volt_android_start_voice(generation, &char(html.str), &char(action.str),

@@ -6,13 +6,22 @@ UIKit backend. The same code runs on the desktop in a phone-sized window,
 which is the quickest way to work on it:
 
 ```sh
-v -enable-globals run mobile/app                                # ui's native macOS backend
-v -enable-globals -d ui_custom_rendering run mobile/app         # ui’s custom renderer
-v -enable-globals -d volt_dev run mobile/app                    # against http://localhost:8077
-v -enable-globals test mobile/app                               # crypto and app logic tests
+v -enable-globals run app                                # ui's native macOS backend
+v -enable-globals -d ui_custom_rendering run app         # ui’s custom renderer
+v -enable-globals -d volt_dev run app                    # against http://localhost:8077
+v -enable-globals test app                               # crypto and app logic tests
 ```
 
 ui must be linked into `~/.vmodules/ui`.
+
+The server and web client live in the
+[volt.im](https://github.com/vlang/volt.im) repository. Android builds and
+releases read the chat emotes, the video codec script and the nginx download
+routes from a checkout of it: `VOLT_SERVER_DIR`, or `../volt.im` next to this
+repository. The call screen embeds a copy of the web client's
+`static/voice_call.js` as `app/voice_call.js`; run
+`scripts/sync-server-files.sh` after it changes there. `./deployapk.sh` refuses
+to release while the copy differs from the server's `master`.
 
 ## What it does
 
@@ -42,7 +51,7 @@ ui must be linked into `~/.vmodules/ui`.
 - **Web workspace** on the conversation list opens the full Volt web UI using
   the device’s browser session. Sign in there if that session needs it.
 - End-to-end encrypted direct messages and Saved Messages compatible with the web client
-  (`static/volt.js`, `static/chat.js`): PBKDF2-SHA256 unlocks the account's
+  (`static/volt.js`, `static/chat.js` in volt.im): PBKDF2-SHA256 unlocks the account's
   RSA-OAEP key, which unwraps each chat's AES-256-GCM key. New messages and
   attachments in channels and group chats use plaintext. Older encrypted
   messages still use their original keys.
@@ -121,10 +130,10 @@ GitHub). Volt verifies the download and saves the model for future transcription
 Android transcription requires at least 3 GiB of system memory.
 
 ```sh
-mobile/android/build.sh            # build/volt.apk, arm64-v8a + x86_64
-mobile/android/build.sh release    # build/volt-release.apk, ARM64 and ARMv7
-mobile/android/build.sh release-universal # build/volt-release-universal.apk, also x86_64
-mobile/android/build.sh run        # install and launch on a connected device
+android/build.sh            # build/volt.apk, arm64-v8a + x86_64
+android/build.sh release    # build/volt-release.apk, ARM64 and ARMv7
+android/build.sh release-universal # build/volt-release-universal.apk, also x86_64
+android/build.sh run        # install and launch on a connected device
 ```
 
 The APK is signed with vab's debug key. Android 7.0 (API 24) or newer.
@@ -146,9 +155,9 @@ may ask you to allow installs from Volt the first time.
 From the repository root, sign in to GitHub CLI and run `./deployapk.sh` for
 a public release. It builds from integrated `master`, increasing the version
 code and patch version in the build checkout if needed, and updates the shared
-APKs at `mobile/android/build/volt-release.apk` and
-`mobile/android/build/volt-release-universal.apk`. To publish an already built
-pair, run `./deployapk.sh --apk mobile/android/build/volt-release.apk`. The
+APKs at `android/build/volt-release.apk` and
+`android/build/volt-release-universal.apk`. To publish an already built
+pair, run `./deployapk.sh --apk android/build/volt-release.apk`. The
 script looks for the universal APK alongside it, or accepts its path with
 `--universal-apk FILE`. For APKs that include Telegram channel import, keep the
 generated `telegram-music.js` alongside the ARM APK when publishing. Volt
@@ -184,9 +193,9 @@ connection if you force-stop Volt.
 Needs Xcode with the iOS SDKs.
 
 ```sh
-mobile/ios/build.sh run          # simulator
-mobile/ios/build.sh run-device   # USB iPhone, signed with your Apple Development identity
-mobile/ios/build.sh catalyst     # the same UIKit app on this Mac (macOS SDK only)
+ios/build.sh run          # simulator
+ios/build.sh run-device   # USB iPhone, signed with your Apple Development identity
+ios/build.sh catalyst     # the same UIKit app on this Mac (macOS SDK only)
 ```
 
 `VOLT_DEV=1` uses localhost (simulator and Catalyst). For a device, open
