@@ -60,3 +60,26 @@ fn test_inline_emotes_wrap_as_images_and_preserve_links_and_literal_shortcodes()
 	assert code.join('') == ':hehe:'
 	assert link_text.join('') == url
 }
+
+fn test_emoji_shortcodes_become_emoji_outside_code_words_and_links() {
+	text_style := style(c_text, text_size, false)
+	text := 'Dez is 53GB :see_no_evil: :+1::thumbsup_tone2: :notreal: a:joy: 12:30:45 `:joy:` https://x.com/:joy:'
+	mut out := []string{}
+	for i, line in wrap_message_text(text, text_style, 2000, true, map[string]bool{}) {
+		for element in message_line_elements(line, i.str(), ui.rect(0, 0, 2000, line.height),
+			text_style) {
+			out << if element.children.len > 0 { element.children[0].text } else { element.text }
+		}
+	}
+	joined := out.join('')
+	assert joined.contains('Dez is 53GB 🙈 👍👍🏼 :notreal: a:joy: 12:30:45 ')
+	assert joined.ends_with(' :joy: https://x.com/:joy:')
+}
+
+fn test_emote_takes_precedence_over_emoji_shortcode() {
+	runes, spans := message_spans(':joy:'.runes(), []u8{}, false, {
+		'joy': true
+	}, 300, true)
+	assert spans.len == 1 && spans[0].emote == 'joy'
+	assert runes.len == 1
+}
