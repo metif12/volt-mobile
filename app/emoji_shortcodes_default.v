@@ -4,6 +4,6 @@
 
 module main
 
-fn emoji_shortcodes_json() string {
-	return $embed_file('emoji_shortcodes.json').to_string()
+fn emoji_shortcodes_text() string {
+	return $embed_file('emoji_shortcodes.txt').to_string()
 }

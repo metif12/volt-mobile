@@ -149,7 +149,7 @@ public class VActivity extends Activity {
 
 	// Raw UTF-8: JNI's modified UTF-8 strings would mangle emoji outside the BMP.
 	private byte[] bundledEmojiShortcodes() {
-		try (InputStream in = getAssets().open("emoji_shortcodes.json")) {
+		try (InputStream in = getAssets().open("emoji_shortcodes.txt")) {
 			ByteArrayOutputStream out = new ByteArrayOutputStream();
 			byte[] buffer = new byte[65536];
 			for (int n; (n = in.read(buffer)) > 0;) out.write(buffer, 0, n);

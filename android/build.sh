@@ -158,7 +158,7 @@ for emote in "$server_dir"/static/img/emotes/*.webp; do
 	fi
 	cp "$emote" "$asset"
 done
-cp "$app_dir/emoji_shortcodes.json" "$emote_assets/"
+cp "$app_dir/emoji_shortcodes.txt" "$emote_assets/"
 sed '/^#/d' "$app_dir/isrg_roots.pem" > "$java_overrides/res/raw/volt_isrg_root.pem"
 "$server_dir/scripts/prepare-video-codec.sh" "$video_assets" --android
 "$script_dir/telegram/build.sh" "$telegram_assets/telegram-music" "$telegram_engine"

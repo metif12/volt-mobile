@@ -7,7 +7,7 @@
 
 #include "platform_android.h"
 
-extern void volt_ui_start(char *dir, char *version, char *emote_files, char *emoji_json, int emoji_len);
+extern void volt_ui_start(char *dir, char *version, char *emote_files, char *emoji_text, int emoji_len);
 extern void volt_ui_render(double width, double height);
 extern void volt_ui_drain_inbox(void);
 extern void volt_ui_event(unsigned char *data, int len);
