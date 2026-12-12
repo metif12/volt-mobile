@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Alexander Medvednikov.
+// Use of this source code is governed by the GNU General Public License
+// version 3, which can be found in the LICENSE file.
+
 // NSURLSession transport for Volt on iOS (see transport_ios.v). Compiled as
 // Objective-C with manual reference counting, as the iOS build script does.
 // Every function blocks its calling thread, a V worker; NSURLSession's

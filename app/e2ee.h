@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Alexander Medvednikov.
+// Use of this source code is governed by the GNU General Public License
+// version 3, which can be found in the LICENSE file.
+
 // Volt end-to-end encryption primitives, matching the WebCrypto calls in
 // static/volt.js: PBKDF2-SHA256 wrap keys, AES-256-GCM envelopes (ciphertext
 // followed by the 16-byte tag) and RSA-OAEP-SHA256 chat key wrapping.

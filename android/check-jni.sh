@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Alexander Medvednikov.
+# Use of this source code is governed by the GNU General Public License
+# version 3, which can be found in the LICENSE file.
+
 # Checks that every native method declared by the Java sources is exported by
 # the APK's native libraries for each ABI. A missing JNI export throws
 # UnsatisfiedLinkError at the first call, which for AudioPlayer.init was launch.

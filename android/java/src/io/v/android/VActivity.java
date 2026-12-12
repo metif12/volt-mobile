@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Alexander Medvednikov.
+// Use of this source code is governed by the GNU General Public License
+// version 3, which can be found in the LICENSE file.
+
 // vab copies this over its default activity (the path is vab's; the package
 // is Volt's). See mobile/app/platform_android.h for the native side.
 package im.volt.android;

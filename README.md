@@ -207,3 +207,8 @@ its script phase runs `build.sh xcode` and links the resulting `libvolt.a`.
 The app adopts the UIScene life cycle, which apps built with current SDKs need
 to launch. V does not link its garbage collector for iOS, so the iOS build runs
 without one, as the earlier UIKit client did.
+
+## License
+
+Copyright (c) 2026 Alexander Medvednikov. Licensed under the GNU General
+Public License version 3; see `LICENSE`.

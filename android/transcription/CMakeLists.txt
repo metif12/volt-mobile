@@ -1,3 +1,7 @@
+# Copyright (c) 2026 Alexander Medvednikov.
+# Use of this source code is governed by the GNU General Public License
+# version 3, which can be found in the LICENSE file.
+
 cmake_minimum_required(VERSION 3.14)
 project(volt_transcription LANGUAGES C CXX)
 

@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Alexander Medvednikov.
+# Use of this source code is governed by the GNU General Public License
+# version 3, which can be found in the LICENSE file.
+
 # Copies the files the app shares with the volt.im web client into this
 # repository. The call page embeds app/voice_call.js at compile time.
 #

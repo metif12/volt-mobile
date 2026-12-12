@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Alexander Medvednikov.
+// Use of this source code is governed by the GNU General Public License
+// version 3, which can be found in the LICENSE file.
+
 // JNI bridge for Volt’s Android activity and foreground connection service.
 #ifndef VOLT_PLATFORM_ANDROID_H
 #define VOLT_PLATFORM_ANDROID_H

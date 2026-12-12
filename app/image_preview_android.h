@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Alexander Medvednikov.
+// Use of this source code is governed by the GNU General Public License
+// version 3, which can be found in the LICENSE file.
+
 // Runs on an image worker with no dependency on a live activity.
 static int volt_android_prepare_image_preview(const char *source, char *preview, int capacity) {
 	int attached = 0;

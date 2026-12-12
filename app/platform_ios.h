@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Alexander Medvednikov.
+// Use of this source code is governed by the GNU General Public License
+// version 3, which can be found in the LICENSE file.
+
 // iOS keyboard and safe-area metrics, and image pasting, for Volt's ui
 // screens. The iOS build compiles V's C output as Objective-C (manual
 // reference counting), so this can use UIKit directly.

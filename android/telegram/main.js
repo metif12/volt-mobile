@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Alexander Medvednikov.
+// Use of this source code is governed by the GNU General Public License
+// version 3, which can be found in the LICENSE file.
+
 import { BaseTelegramClient, MemoryStorage, WebCryptoProvider } from "@mtcute/web";
 import { start, getHistory, iterDialogs, getChat, downloadAsIterable, logOut } from "@mtcute/web/methods.js";
 import wasm from "./node_modules/@mtcute/wasm/mtcute.wasm";
