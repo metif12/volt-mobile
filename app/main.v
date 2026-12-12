@@ -337,6 +337,10 @@ fn on_event(id string) {
 		return
 	}
 	if a.image_viewer.path != '' {
+		if image_viewer_event(mut a, id) {
+			volt_refresh()
+			return
+		}
 		if id == 'close_image' || id == 'back' {
 			go_back(mut a)
 			volt_refresh()
