@@ -404,7 +404,11 @@ fn home_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	tabs_y := top + header_h
 	half := (b.width - 2 * pad - 4) / 2
 	out << ui.view('tabs', ui.rect(0, tabs_y, b.width, tabs_h), box(c_panel, 0), [
-		ui.button('tab:direct', if a.dms.any(it.read_only) { tr('Chats') } else { tr('Direct messages') }, ui.rect(pad, 6, half, 40), box(if a.tab == .direct {
+		ui.button('tab:direct', if a.dms.any(it.read_only) {
+			tr('Chats')
+		} else {
+			tr('Direct messages')
+		}, ui.rect(pad, 6, half, 40), box(if a.tab == .direct {
 			c_outgoing
 		} else {
 			c_panel
@@ -537,9 +541,21 @@ fn home_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 
 // ── Conversation ──────────────────────────────────────────────────
 
+const max_image_zoom = 4.0
+const image_zoom_step = 1.5
+const image_drag_slop = 8.0
+
 struct ImageViewer {
 	path string
 	size ui.ImageSize
+mut:
+	zoom       f64 = 1.0
+	offset_x   f64
+	offset_y   f64
+	dragging   bool
+	drag_x     f64
+	drag_y     f64
+	drag_moved f64
 }
 
 fn open_image(mut a App, key string) {
@@ -554,22 +570,137 @@ fn open_image(mut a App, key string) {
 	}
 }
 
+// image_viewer_frame fits the image into the viewer at its current zoom and
+// pan. At 1x with no pan it is the plain contain rect.
+fn image_viewer_frame(image ImageViewer, b ui.Rect) ui.Rect {
+	if image.size.width <= 0 || image.size.height <= 0 {
+		return b
+	}
+	fit := math.min(b.width / image.size.width, b.height / image.size.height)
+	width := image.size.width * fit * image.zoom
+	height := image.size.height * fit * image.zoom
+	offset_x, offset_y := image_viewer_offsets(image, b)
+	return ui.rect((b.width - width) / 2 + offset_x, (b.height - height) / 2 + offset_y, width,
+		height)
+}
+
+// image_viewer_offsets keeps the image centered while it is smaller than the
+// viewer and covering it once it is larger, like the Android zoom view.
+fn image_viewer_offsets(image ImageViewer, b ui.Rect) (f64, f64) {
+	if image.size.width <= 0 || image.size.height <= 0 {
+		return 0, 0
+	}
+	fit := math.min(b.width / image.size.width, b.height / image.size.height)
+	width := image.size.width * fit * image.zoom
+	height := image.size.height * fit * image.zoom
+	max_x := math.max(0, (width - b.width) / 2)
+	max_y := math.max(0, (height - b.height) / 2)
+	return math.clamp(image.offset_x, -max_x, max_x), math.clamp(image.offset_y, -max_y, max_y)
+}
+
+fn image_viewer_clamp(mut a App) {
+	x, y := image_viewer_offsets(a.image_viewer, volt_bounds())
+	a.image_viewer.offset_x = x
+	a.image_viewer.offset_y = y
+}
+
+fn image_viewer_zoom(mut a App, factor f64) {
+	a.image_viewer.zoom = math.clamp(a.image_viewer.zoom * factor, 1.0, max_image_zoom)
+	image_viewer_clamp(mut a)
+}
+
+// image_viewer_event handles the viewer's zoom buttons and the pointer drags
+// that pan a zoomed image. Returns whether the event was consumed.
+fn image_viewer_event(mut a App, id string) bool {
+	match id {
+		'image_zoom_in' {
+			image_viewer_zoom(mut a, image_zoom_step)
+			return true
+		}
+		'image_zoom_out' {
+			image_viewer_zoom(mut a, 1.0 / image_zoom_step)
+			return true
+		}
+		else {}
+	}
+	if !id.starts_with('pointer:') {
+		return false
+	}
+	parts := id.split(':')
+	if parts.len != 5 || parts[2] != 'full_image' {
+		return false
+	}
+	x := parts[3].f64()
+	y := parts[4].f64()
+	match parts[1] {
+		'down' {
+			a.image_viewer.dragging = true
+			a.image_viewer.drag_x = x
+			a.image_viewer.drag_y = y
+			a.image_viewer.drag_moved = 0
+		}
+		'drag' {
+			if !a.image_viewer.dragging {
+				return true
+			}
+			dx := x - a.image_viewer.drag_x
+			dy := y - a.image_viewer.drag_y
+			a.image_viewer.drag_x = x
+			a.image_viewer.drag_y = y
+			a.image_viewer.drag_moved += math.abs(dx) + math.abs(dy)
+			if a.image_viewer.zoom > 1.0 {
+				a.image_viewer.offset_x += dx
+				a.image_viewer.offset_y += dy
+				image_viewer_clamp(mut a)
+			}
+		}
+		'up' {
+			// A press that did not move closes the viewer, like the backdrop.
+			if a.image_viewer.dragging && a.image_viewer.drag_moved < image_drag_slop {
+				go_back(mut a)
+			}
+			a.image_viewer.dragging = false
+		}
+		else {}
+	}
+	return true
+}
+
 fn image_viewer(image ImageViewer, b ui.Rect, top f64) ui.Element {
-	frame := ui.image_fit_rect(.contain, b.width, b.height, image.size.width, image.size.height,
-		0.5, 0.5)
-	return ui.view('image_viewer', b, ui.BoxStyle{ transparent: true }, [
+	frame := image_viewer_frame(image, b)
+	draggable := $if android { false } $else { true }
+	mut children := [
 		ui.Element{
 			...ui.button('image_viewer_backdrop', '', ui.rect(0, 0, b.width, b.height), box(0x000000,
 				0), ui.TextStyle{})
 			accessibility_role: 'presentation'
 		},
-		ui.image('full_image', image.path, frame),
+		ui.Element{
+			...ui.image('full_image', image.path, frame)
+			draggable: draggable
+		},
 		ui.Element{
 			...ui.button('close_image', '×', ui.rect(b.width - 56, top + 12, 44, 44), box(c_panel,
 				22), centered(0xffffff, 26, false))
 			accessibility_label: tr('Close image')
 		},
-	])
+	]
+	$if !android {
+		y := b.height - 80
+		children << ui.Element{
+			...ui.button('image_zoom_out', '−', ui.rect(b.width / 2 - 50, y, 44, 44), box(c_panel,
+				22), centered(0xffffff, 24, false))
+			accessibility_label: tr('Zoom out')
+			enabled:             image.zoom > 1.0
+		}
+		children << ui.Element{
+			...ui.button('image_zoom_in', '+', ui.rect(b.width / 2 + 6, y, 44, 44), box(c_panel,
+				22), centered(0xffffff, 24, false))
+			accessibility_label: tr('Zoom in')
+			enabled:             image.zoom < max_image_zoom
+		}
+	}
+	return ui.view('image_viewer', b, ui.BoxStyle{ transparent: true }, children)
 }
 
 fn send_image_dialog(b ui.Rect, top f64, bottom f64, pending PendingImage) ui.Element {
@@ -699,7 +830,7 @@ fn same_group(prev MsgItem, m MsgItem) bool {
 	return prev.user_id == m.user_id && prev.user == m.user && m.time >= prev.time
 		&& m.time - prev.time < 600
 		&& (m.id == 0 || (prev.author_is_premium == m.author_is_premium
-		&& prev.author_premium_emoji == m.author_premium_emoji))
+			&& prev.author_premium_emoji == m.author_premium_emoji))
 }
 
 fn premium_badge_space(m MsgItem) f64 {
@@ -967,7 +1098,11 @@ fn (chat ChatItem) message_name(m MsgItem) string {
 	if chat.contact_user_id > 0 && chat.contact_user_id == m.user_id && chat.contact_nickname != '' {
 		return chat.contact_nickname
 	}
-	return if m.author_display_name == '' { m.user.trim_string_left('tg ') } else { m.author_display_name }
+	return if m.author_display_name == '' {
+		m.user.trim_string_left('tg ')
+	} else {
+		m.author_display_name
+	}
 }
 
 fn message_name_width(name string) f64 {
@@ -1024,7 +1159,11 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 		ty += message_meta_h
 	}
 	if m.reply_to_id > 0 {
-		content << reply_quote('quote:${key}', if m.reply_to_id == a.chat.thread_id { 0 } else { m.reply_to_id }, a.chat, reply_source(a, m.reply_to_id),
+		content << reply_quote('quote:${key}', if m.reply_to_id == a.chat.thread_id {
+			0
+		} else {
+			m.reply_to_id
+		}, a.chat, reply_source(a, m.reply_to_id),
 			bubble_pad_x, ty, w)
 		ty += reply_quote_h + reply_gap
 	}
@@ -1152,8 +1291,10 @@ fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	pins_h := if in_thread { 0.0 } else { 40.0 }
 	list_y := top + header_h + root_h + pins_h
 	if in_thread {
-		out << reply_quote('thread_root', 0, a.chat, a.thread_root, pad, top + header_h + reply_gap,
-			b.width - 2 * pad, show_deleted: a.is_admin)
+		out << reply_quote('thread_root', 0, a.chat, a.thread_root, pad,
+			top + header_h + reply_gap, b.width - 2 * pad,
+			show_deleted: a.is_admin
+		)
 	}
 	if !in_thread {
 		out << secondary_button('open_pinned_messages', tr('Pinned messages'),
@@ -1179,7 +1320,11 @@ fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	typing_h := 20.0
 	available_h := b.height - list_y - bottom - status_h - reply_h - typing_h - 20
 	previous_field_h := a.composer_layout.height
-	field, field_h := chat_composer(mut a, if in_thread { tr('Write a thread reply') } else { tr('Message {name}').replace('{name}', title) }, field_x, field_w,
+	field, field_h := chat_composer(mut a, if in_thread {
+		tr('Write a thread reply')
+	} else {
+		tr('Message {name}').replace('{name}', title)
+	}, field_x, field_w,
 		available_h - 2 * composer_pad)
 	composer_h := if can_send { field_h + 2 * composer_pad } else { 0.0 }
 	list_h := math.max(0.0, available_h - composer_h - sticker_h)
@@ -1257,9 +1402,17 @@ fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 		m := a.msgs[i]
 		row := a.transcript_layout.rows[i]
 		y := row.y + offset
-		x := if row.right_aligned { right_edge - row.body_w - status_gap - status_w } else { left_edge }
+		x := if row.right_aligned {
+			right_edge - row.body_w - status_gap - status_w
+		} else {
+			left_edge
+		}
 		if show_avatars && row.starts_group {
-			avatar_x := if row.right_aligned { right_edge + msg_avatar_gap } else { left_edge - msg_avatar_gap - msg_avatar_size }
+			avatar_x := if row.right_aligned {
+				right_edge + msg_avatar_gap
+			} else {
+				left_edge - msg_avatar_gap - msg_avatar_size
+			}
 			children << avatar(a.chat.message_name(m), avatar_x, y, msg_avatar_size, false,
 				avatar_path(mut a, m.user_id))
 		}
