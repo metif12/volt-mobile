@@ -204,6 +204,12 @@ fn videos_dir(user_id int) string {
 	return os.join_path(platform_data_dir(), 'videos', user_id.str())
 }
 
+// Voice messages in private conversations are erased from the server once
+// every participant downloaded them, so each device keeps its own copy.
+fn local_voice_path(user_id int, chat_id int, file_id int) string {
+	return os.join_path(platform_data_dir(), 'voice', user_id.str(), '${chat_id}_${file_id}.wav')
+}
+
 fn local_image_name(chat_id int, file_id int, mime string) string {
 	return '${chat_id}_${file_id}.${mime_ext(mime)}'
 }

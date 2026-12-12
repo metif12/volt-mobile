@@ -36,13 +36,19 @@ fn (mut c Crypto) supply_image_recoveries(gen int) {
 }
 
 fn (mut c Crypto) supply_image_recovery(request ImageRecoveryRequest) ! {
-	path := find_local_image(images_dir(), request.chat_id, request.file_id) or { return }
-	if os.file_size(path) > max_download_bytes {
+	voice := local_voice_path(c.user_id, request.chat_id, request.file_id)
+	is_voice := os.is_file(voice)
+	path := if is_voice {
+		voice
+	} else {
+		find_local_image(images_dir(), request.chat_id, request.file_id) or { return }
+	}
+	if os.file_size(path) > (if is_voice { u64(voice_max_bytes) } else { u64(max_download_bytes) }) {
 		return
 	}
 	mut bytes := os.read_bytes(path)!
 	defer { unsafe { bytes.free() } }
-	if sniff_image_mime(bytes) == '' {
+	if (is_voice && voice_message_duration(bytes) == 0) || (!is_voice && sniff_image_mime(bytes) == '') {
 		return
 	}
 	mut data := if request.encrypted {
@@ -89,15 +95,29 @@ fn recover_image(mut a App, chat_id int, file_id int) {
 }
 
 fn (mut c Crypto) receive_image_recovery(gen int, chat_id int, info FileInfo) !ImageResult {
+	mut data := c.receive_file_recovery(gen, chat_id, info.id, 5 * 60 * 1000)!
+	defer { unsafe { data.free() } }
+	dir := images_dir()
+	res := c.save_downloaded_image(dir, chat_id, info, data, true)
+	if res.status != .ready {
+		return error(res.error)
+	}
+	mark_image_acked(dir, chat_id, info.id)
+	return res
+}
+
+// receive_file_recovery asks the other participants' devices for an erased
+// file and returns its data in the server's file format.
+fn (mut c Crypto) receive_file_recovery(gen int, chat_id int, file_id int, timeout_ms i64) !string {
 	mut nonce := random_bytes(16)
 	id := nonce.hex()
 	unsafe { nonce.free() }
-	path := ImageRecoveryRequest{ id: id, chat_id: chat_id, file_id: info.id }.path()
-	defer { spawn finish_image_recovery(c.api, path) }
+	path := ImageRecoveryRequest{ id: id, chat_id: chat_id, file_id: file_id }.path()
 	c.api.request('POST', path, '{}')!
-	deadline := now_ms() + 5 * 60 * 1000
+	defer { spawn finish_image_recovery(c.api, path) }
+	deadline := now_ms() + timeout_ms
 	for app().session_gen == gen && now_ms() < deadline {
-		mut data := c.api.download_file_data(path) or {
+		data := c.api.download_file_data(path) or {
 			if err.code() > 0 && err.code() < 500 {
 				return err
 			}
@@ -105,18 +125,11 @@ fn (mut c Crypto) receive_image_recovery(gen int, chat_id int, info FileInfo) !I
 			continue
 		}
 		if data != '' {
-			defer { unsafe { data.free() } }
-			dir := images_dir()
-			res := c.save_downloaded_image(dir, chat_id, info, data, true)
-			if res.status != .ready {
-				return error(res.error)
-			}
-			mark_image_acked(dir, chat_id, info.id)
-			return res
+			return data
 		}
 		time.sleep(3 * time.second)
 	}
-	return error_with_code('image request expired', 410)
+	return error_with_code('file request expired', 410)
 }
 
 fn finish_image_recovery(api Api, path string) {

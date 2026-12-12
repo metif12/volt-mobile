@@ -55,10 +55,12 @@ fn transcribe_voice_message(mut a App, message_id int) {
 	}
 	set_voice_transcript_timeout(mut a, request, 180)
 	c := a.crypto()
-	spawn fn [c, msg, request] () {
+	gen := a.session_gen
+	recoverable := !a.chat.is_saved
+	spawn fn [c, msg, request, gen, recoverable] () {
 		mut cr := c
 		path := new_voice_path()
-		saved := cr.download_voice_message(msg.chat_id, msg.file, path)
+		saved := cr.download_voice_message(gen, msg.chat_id, msg.file, path, recoverable)
 		post(-1, fn [request, path, saved] (mut a App) {
 			if a.voice_transcript.id != request || a.voice_transcript.done || !saved
 				|| !platform_foreground() {

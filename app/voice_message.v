@@ -287,10 +287,12 @@ fn play_voice_message(mut a App, message_id int) {
 		message_id: msg.id
 	}
 	c := a.crypto()
-	spawn fn [c, msg, request] () {
+	gen := a.session_gen
+	saved_chat := a.chat.is_saved
+	spawn fn [c, msg, request, gen, saved_chat] () {
 		mut cr := c
 		path := new_voice_path()
-		saved := cr.download_voice_message(msg.chat_id, msg.file, path)
+		saved := cr.download_voice_message(gen, msg.chat_id, msg.file, path, !saved_chat)
 		problem := if saved { '' } else { 'Could not load voice message. Tap to retry.' }
 		post(-1, fn [request, path, problem] (mut a App) {
 			if a.voice_playback.id != request || problem != '' || !platform_foreground() {
@@ -313,8 +315,26 @@ fn play_voice_message(mut a App, message_id int) {
 	}()
 }
 
-fn (mut c Crypto) download_voice_message(chat_id int, file FileInfo, path string) bool {
-	mut envelope := c.api.download_file(chat_id, file.id) or { return false }
+// download_voice_message copies the voice message to path for playback. It
+// prefers this device's copy, then the server, then another participant's
+// device once the server erased it.
+fn (mut c Crypto) download_voice_message(gen int, chat_id int, file FileInfo, path string, recoverable bool) bool {
+	local := local_voice_path(c.user_id, chat_id, file.id)
+	if mut cached := os.read_bytes(local) {
+		defer {
+			unsafe { cached.free() }
+		}
+		if valid_voice_copy(cached, file) {
+			write_private_file(path, cached) or { return false }
+			return true
+		}
+	}
+	mut envelope := c.api.download_file(chat_id, file.id) or {
+		if err.code() != 410 || !recoverable {
+			return false
+		}
+		c.receive_file_recovery(gen, chat_id, file.id, 2 * 60 * 1000) or { return false }
+	}
 	defer {
 		unsafe { envelope.free() }
 	}
@@ -322,11 +342,23 @@ fn (mut c Crypto) download_voice_message(chat_id int, file FileInfo, path string
 	defer {
 		unsafe { bytes.free() }
 	}
-	if bytes.len != file.size || voice_message_duration(bytes) != file.duration_ms {
+	if !valid_voice_copy(bytes, file) {
 		return false
 	}
+	write_private_file(local, bytes) or {}
 	write_private_file(path, bytes) or { return false }
 	return true
+}
+
+fn valid_voice_copy(bytes []u8, file FileInfo) bool {
+	return bytes.len == file.size && voice_message_duration(bytes) == file.duration_ms
+}
+
+// Private conversations erase voice messages once the other participants
+// downloaded them. Saved Messages keep theirs: no other participant can
+// supply a copy to this account's other devices.
+fn voice_upload_ephemeral(chat ChatItem) bool {
+	return chat.private && !chat.is_saved
 }
 
 fn send_voice_draft(mut a App) {
@@ -375,7 +407,14 @@ fn (mut c Crypto) publish_voice_message(chat ChatItem, draft VoiceDraft, mut man
 		defer {
 			unsafe { bytes.free() }
 		}
-	id := c.upload_chat_file(chat, bytes, false, .attachment)!
+		ephemeral := voice_upload_ephemeral(chat)
+		id := c.upload_chat_file(chat, bytes, ephemeral, .attachment)!
+		// The uploader counts as having a copy, so keep one before posting.
+		write_private_file(local_voice_path(c.user_id, chat.id, id), bytes) or {
+			if ephemeral {
+				return error('could not keep a local copy: ${err.msg()}')
+			}
+		}
 		manifest = FileManifest{ ...manifest, id: id }
 	}
 	return c.send_with_bridge_text(chat, file_message_text(manifest), '[Voice message]',

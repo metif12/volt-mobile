@@ -30,3 +30,16 @@ fn test_voice_duration_checks_wav_chunks_and_pcm_format() {
 	wav[22] = 2
 	assert voice_message_duration(wav) == 0
 }
+
+fn test_voice_messages_disappear_only_from_private_conversations() {
+	assert voice_upload_ephemeral(ChatItem{ id: 1, is_dm: true, private: true })
+	assert voice_upload_ephemeral(ChatItem{ id: 2, private: true })
+	assert !voice_upload_ephemeral(ChatItem{ id: 3, is_dm: true, is_saved: true, private: true })
+	assert !voice_upload_ephemeral(ChatItem{ id: 4 })
+	file := FileInfo{ id: 7, size: 8044, duration_ms: 250 }
+	mut wav := 'RIFF\x64\x1f\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x80\x3e\x00\x00\x00\x7d\x00\x00\x02\x00\x10\x00data\x40\x1f\x00\x00'.bytes()
+	wav << []u8{len: 8000}
+	assert valid_voice_copy(wav, file)
+	assert !valid_voice_copy(wav[..wav.len - 2], file)
+	assert local_voice_path(5, 4, 7).ends_with('voice/5/4_7.wav')
+}
