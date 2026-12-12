@@ -8,14 +8,15 @@ import x.json2
 
 // Discord-style :name: shortcodes for standard emoji (":see_no_evil:" -> 🙈).
 // app/emoji_shortcodes.json is a copy of volt.im's static/emoji_shortcodes.json
-// (scripts/sync-server-files.sh). It is decoded on first use.
+// (scripts/sync-server-files.sh). It is decoded on first use. Android loads it
+// from an APK asset; other platforms embed it.
 __global emoji_shortcode_map = map[string]string{}
 __global emoji_shortcodes_loaded = false
 
 fn emoji_for_shortcode(name string) ?string {
 	if !emoji_shortcodes_loaded {
 		emoji_shortcodes_loaded = true
-		emoji_shortcode_map = json2.decode[map[string]string]($embed_file('emoji_shortcodes.json').to_string()) or {
+		emoji_shortcode_map = json2.decode[map[string]string](emoji_shortcodes_json()) or {
 			eprintln('could not decode emoji shortcodes: ${err}')
 			map[string]string{}
 		}

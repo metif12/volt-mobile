@@ -65,7 +65,7 @@ public class VActivity extends Activity {
 	static final int PHOTO_PICKER_FAILED = 1;
 	static final int PHOTO_READ_FAILED = 2;
 
-	static native void nativeStartUi(String filesDir, String versionName, String emoteFiles);
+	static native void nativeStartUi(String filesDir, String versionName, String emoteFiles, byte[] emojiShortcodes);
 	static native void nativeRenderUi(double width, double height);
 	static native void nativeDrainInbox();
 	static native void nativeUiEvent(byte[] action);
@@ -134,7 +134,7 @@ public class VActivity extends Activity {
 		voltViews = new VoltViews(this);
 		activeActivity = this;
 		setContentView(voltViews.root);
-		nativeStartUi(getFilesDir().getAbsolutePath(), installedVersionName(), bundledEmotes());
+		nativeStartUi(getFilesDir().getAbsolutePath(), installedVersionName(), bundledEmotes(), bundledEmojiShortcodes());
 		if (savedInstanceState == null) receiveShare(getIntent());
 	}
 
@@ -144,6 +144,18 @@ public class VActivity extends Activity {
 			return files == null ? "" : TextUtils.join("\n", files);
 		} catch (IOException e) {
 			return "";
+		}
+	}
+
+	// Raw UTF-8: JNI's modified UTF-8 strings would mangle emoji outside the BMP.
+	private byte[] bundledEmojiShortcodes() {
+		try (InputStream in = getAssets().open("emoji_shortcodes.json")) {
+			ByteArrayOutputStream out = new ByteArrayOutputStream();
+			byte[] buffer = new byte[65536];
+			for (int n; (n = in.read(buffer)) > 0;) out.write(buffer, 0, n);
+			return out.toByteArray();
+		} catch (IOException e) {
+			return new byte[0];
 		}
 	}
 
