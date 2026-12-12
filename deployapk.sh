@@ -43,6 +43,7 @@ git -C "$server_repo" rev-parse --verify --quiet refs/heads/master >/dev/null ||
 	{ echo "volt.im server repository not found at $server_repo (set VOLT_SERVER_REPO)" >&2; exit 1; }
 server_dir=$(mktemp -d "${TMPDIR:-/tmp}/volt-apk-server.XXXXXX")
 git -C "$server_repo" archive refs/heads/master static/img/emotes static/voice_call.js static/emoji_shortcodes.json \
+	static/video-codec-notice.txt static/video-encoder.js \
 	scripts/prepare-video-codec.sh deploy/nginx-android-releases.conf deploy/activate-android-downloads.sh |
 	tar -x -C "$server_dir"
 export VOLT_SERVER_DIR="$server_dir"
