@@ -73,6 +73,8 @@ const russian_text = {
 	'Clapping hands': 'Аплодисменты'
 	'Close': 'Закрыть'
 	'Could not switch call audio': 'Не удалось переключить звук звонка'
+	'Previous image': 'Предыдущее изображение'
+	'Next image': 'Следующее изображение'
 	'Close image': 'Закрыть изображение'
 	'Close reaction picker': 'Закрыть выбор реакции'
 	'Clown face': 'Клоун'

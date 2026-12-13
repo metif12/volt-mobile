@@ -546,9 +546,11 @@ const image_zoom_step = 1.5
 const image_drag_slop = 8.0
 
 struct ImageViewer {
+	key  string
 	path string
 	size ui.ImageSize
 mut:
+	viewport   ui.Rect
 	zoom       f64 = 1.0
 	offset_x   f64
 	offset_y   f64
@@ -565,6 +567,7 @@ fn open_image(mut a App, key string) {
 	}
 	volt_dismiss_keyboard()
 	a.image_viewer = ImageViewer{
+		key:  key
 		path: st.path
 		size: ui.image_natural_size(st.path) or { ui.ImageSize{} }
 	}
@@ -599,7 +602,7 @@ fn image_viewer_offsets(image ImageViewer, b ui.Rect) (f64, f64) {
 }
 
 fn image_viewer_clamp(mut a App) {
-	x, y := image_viewer_offsets(a.image_viewer, volt_bounds())
+	x, y := image_viewer_offsets(a.image_viewer, a.image_viewer.viewport)
 	a.image_viewer.offset_x = x
 	a.image_viewer.offset_y = y
 }
@@ -666,8 +669,34 @@ fn image_viewer_event(mut a App, id string) bool {
 	return true
 }
 
-fn image_viewer(image ImageViewer, b ui.Rect, top f64) ui.Element {
-	frame := image_viewer_frame(image, b)
+// Keep the selected attachment stable as older messages arrive or downloads fail.
+fn gallery_images(a &App) ([]FileInfo, int) {
+	mut files := []FileInfo{}
+	mut selected := -1
+	for m in a.msgs {
+		f := m.file
+		if m.chat_id != a.chat.id || !f.shows_inline() || (f.blurred && !a.revealed_images[f.id]) {
+			continue
+		}
+		key := image_key(m.chat_id, f.id)
+		if a.images[key].status in [.removed, .failed] {
+			continue
+		}
+		if key == a.image_viewer.key {
+			selected = files.len
+		}
+		files << f
+	}
+	return files, selected
+}
+
+fn image_viewer(mut a App, b ui.Rect, top f64) ui.Element {
+	image := a.image_viewer
+	files, index := gallery_images(a)
+	browse := files.len > 1 && index >= 0
+	height := if browse { b.height - a.bottom_inset - 72 } else { b.height }
+	a.image_viewer.viewport = ui.rect(0, 0, b.width, height)
+	frame := image_viewer_frame(image, a.image_viewer.viewport)
 	draggable := $if android { false } $else { true }
 	mut children := [
 		ui.Element{
@@ -686,7 +715,7 @@ fn image_viewer(image ImageViewer, b ui.Rect, top f64) ui.Element {
 		},
 	]
 	$if !android {
-		y := b.height - 80
+		y := height - 80
 		children << ui.Element{
 			...ui.button('image_zoom_out', '−', ui.rect(b.width / 2 - 50, y, 44, 44), box(c_panel,
 				22), centered(0xffffff, 24, false))
@@ -698,6 +727,42 @@ fn image_viewer(image ImageViewer, b ui.Rect, top f64) ui.Element {
 				22), centered(0xffffff, 24, false))
 			accessibility_label: tr('Zoom in')
 			enabled:             image.zoom < max_image_zoom
+		}
+	}
+	if browse {
+		// Only request the visible window, including both adjacent images.
+		count := math.min(files.len, math.max(3, int((b.width - 104) / 52)))
+		first := math.max(0, math.min(index - count / 2, files.len - count))
+		left := (b.width - count * 52) / 2
+		for i in first .. first + count {
+			f := files[i]
+			key := image_key(a.chat.id, f.id)
+			st := image_state(mut a, a.chat.id, f)
+			rect := ui.rect(left + (i - first) * 52 + 2, height + 10, 48, 48)
+			if st.status != .ready {
+				children << label('…', rect, centered(c_dim, 16, false))
+				continue
+			}
+			if i == index && f.ephemeral && !st.acked {
+				ack_image(mut a, a.chat.id, f.id)
+			}
+			bg := if i == index { u32(0xffffff) } else { c_panel }
+			thumb := ui.button_view('gallery_thumb:${key}', rect, box(bg, 7), [
+				ui.image('', st.path, ui.rect(3, 3, 42, 42)),
+			])
+			children << ui.Element{
+				...ui.with_action(thumb, 'image_open:${key}')
+				accessibility_label: '${i + 1} / ${files.len} ${f.name}'
+			}
+			if i == index - 1 || i == index + 1 {
+				prev := i < index
+				x := if prev { 4.0 } else { b.width - 48 }
+				children << ui.Element{
+					...ui.button('image_open:${key}', if prev { '‹' } else { '›' },
+						ui.rect(x, height + 12, 44, 44), box(c_panel, 22), centered(0xffffff, 28, false))
+					accessibility_label: if prev { tr('Previous image') } else { tr('Next image') }
+				}
+			}
 		}
 	}
 	return ui.view('image_viewer', b, ui.BoxStyle{ transparent: true }, children)

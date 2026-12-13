@@ -70,6 +70,8 @@ const japanese_text = {
 	'Clapping hands': '拍手'
 	'Close': '閉じる'
 	'Could not switch call audio': '通話の音声出力を切り替えられませんでした'
+	'Previous image': '前の画像'
+	'Next image': '次の画像'
 	'Close image': '画像を閉じる'
 	'Close reaction picker': 'リアクションの選択を閉じる'
 	'Clown face': 'ピエロの顔'
