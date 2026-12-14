@@ -153,6 +153,29 @@ function releaseHold() {
 	if (send.disabled) abort();
 	else send.click();
 }
+// Older Android WebViews produce a live WebM with no duration. The
+// attachment converter probes this field before it will transcode to MP4.
+// Only edit Chromium's unindexed, millisecond-scale streaming header.
+function timedClip(data, ms) {
+	if (data[0] !== 0x1a) return data;
+	const marker = [0x15,0x49,0xa9,0x66]; // Segment Info
+	for (let i=0;i<Math.min(256,data.length-12);i++) {
+		if (!marker.every((b,j) => data[i+j] === b)) continue;
+		const size = data[i+4];
+		const scale = [0x2a,0xd7,0xb1,0x83,0x0f,0x42,0x40];
+		if (size < 0x87 || size+11 >= 0xff || !scale.every((b,j) => data[i+5+j] === b)) break;
+		const end = i+5+(size & 0x7f);
+		if (end > data.length || data[i-1] !== 0xff) break;
+		const result = new Uint8Array(data.length+11);
+		result.set(data.subarray(0,end));
+		result[i+4] += 11;
+		result.set([0x44,0x89,0x88],end); // Duration, 8-byte floating point
+		new DataView(result.buffer).setFloat64(end+3,ms);
+		result.set(data.subarray(end),end+11);
+		return result;
+	}
+	return data;
+}
 send.onclick = () => {
 	if (closing || send.disabled) return;
 	closing = true;
@@ -162,7 +185,7 @@ send.onclick = () => {
 		try {
 			const blob = new Blob(chunks);
 			if (!blob.size || blob.size > 20*1024*1024) return abort(-2);
-			const data = new Uint8Array(await blob.arrayBuffer());
+			const data = timedClip(new Uint8Array(await blob.arrayBuffer()),ms);
 			for (let i=0;i<data.length;i+=24576)
 				bridge(btoa(String.fromCharCode(...data.subarray(i,i+24576))));
 			bridge('',ms);
