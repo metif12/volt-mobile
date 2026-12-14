@@ -37,10 +37,11 @@ Always create a Git commit for completed feature work.
 
 ## Android release builds
 
-After implementing, checking, and committing each Android feature or fix, run
-`./deployapk.sh "<release notes>"` from the repository root to publish it. The
-script builds the ARM and universal release APKs from the latest committed
+After every Git commit, including documentation-only commits, run
+`./deployapk.sh "<release notes>"` from the repository root. Verify that both
+Android APKs are live before reporting completion.
+
+The script builds the ARM and universal release APKs from the latest committed
 `master` in a clean worktree, with server files from volt.im's committed
 `master`, and bumps the version code. It also updates the shared APKs in
-`android/build/` and publishes them. Report the change complete only after it
-is published.
+`android/build/` and publishes them.
