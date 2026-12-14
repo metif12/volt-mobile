@@ -102,7 +102,7 @@ fn (f FileInfo) shows_inline() bool {
 // declared_mime is the manifest's type, or one guessed from the name when an
 // older message has none.
 fn (f FileInfo) is_video_message() bool {
-	return f.id > 0 && f.is_video && f.mime == video_mime && !f.chunked
+	return f.id > 0 && (f.is_video || f.blurred) && f.mime == video_mime && !f.chunked
 }
 
 fn (f FileInfo) declared_mime() string {
@@ -126,7 +126,7 @@ fn file_row_text(f FileInfo) string {
 
 fn attachment_text(f FileInfo, language InterfaceLanguage) string {
 	if f.is_video_message() {
-		return translated('[Video]', language)
+		return translated(if f.blurred { '[Blurred video]' } else { '[Video]' }, language)
 	}
 	if f.is_music_message() {
 		return if f.title != '' { f.title } else { f.name }

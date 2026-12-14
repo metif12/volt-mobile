@@ -8,6 +8,10 @@ import os
 import ui
 
 fn video_attachment_button(mut a App, msg MsgItem, frame ui.Rect) ui.Element {
+	if msg.file.blurred && !a.revealed_images[msg.file.id] {
+		return ui.button('image_reveal:${msg.file.id}', tr('Reveal video'), frame, box(c_panel, 8),
+			centered(c_accent, 13, true))
+	}
 	mut caption := tr('Download video')
 	mut enabled := true
 	if st := a.images[image_key(msg.chat_id, msg.file.id)] {
@@ -43,6 +47,9 @@ fn open_video_attachment(mut a App, message_id int) {
 	for msg in items {
 		if msg.id != message_id || !msg.file.is_video_message() || msg.chat_id != a.chat.id {
 			continue
+		}
+		if msg.file.blurred && !a.revealed_images[msg.file.id] {
+			return
 		}
 		key := image_key(msg.chat_id, msg.file.id)
 		if st := a.images[key] {

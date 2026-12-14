@@ -773,28 +773,26 @@ fn send_image_dialog(b ui.Rect, top f64, bottom f64, pending PendingImage) ui.El
 	width := math.min(300.0, b.width - 2 * pad)
 	button_w := width - 24
 	usable_height := b.height - top - bottom
-	choices_height := if video { 156.0 } else { 206.0 }
+	choices_height := 206.0
 	preview_height := if pending.preview_path == '' {
 		0.0
 	} else {
 		math.max(0.0, math.min(button_w, usable_height - choices_height - 2 * pad - 8))
 	}
 	choice_y := if preview_height > 0 { 58.0 + preview_height } else { 50.0 }
-	send_y := if video { choice_y } else { choice_y + 50 }
+	send_y := choice_y + 50
 	height := send_y + 106
 	mut options := [
 		label(if video { tr('Send video?') } else { tr('Send image?') },
 			ui.rect(12, 8, button_w, 36), centered(c_text, 17, true)),
+		ui.button('send_blurred_image', tr('Send blurred'), ui.rect(12, choice_y, button_w, 44),
+			box(c_input, 8), centered(c_accent, 15, true)),
 		ui.button('send_normal_image', if video { tr('Send video') } else { tr('Send image') },
 			ui.rect(12, send_y, button_w, 44),
 			box(c_input, 8), centered(c_text, 15, true)),
 		ui.button('cancel_image', tr('Cancel'), ui.rect(12, send_y + 50, button_w, 44),
 			box(c_panel, 8), centered(c_dim, 15, false)),
 	]
-	if !video {
-		options.insert(1, ui.button('send_blurred_image', tr('Send blurred'), ui.rect(12, choice_y, button_w, 44),
-			box(c_input, 8), centered(c_accent, 15, true)))
-	}
 	if preview_height > 0 {
 		frame := ui.image_fit_rect(.contain, button_w, preview_height, pending.manifest.width,
 			pending.manifest.height, 0.5, 0.5)
@@ -1227,11 +1225,11 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 		ty += message_meta_h
 	}
 	if m.reply_to_id > 0 {
-		content << reply_quote('quote:${key}', if m.reply_to_id == a.chat.thread_id {
+		content << reply_quote(mut a, 'quote:${key}', if m.reply_to_id == a.chat.thread_id {
 			0
 		} else {
 			m.reply_to_id
-		}, a.chat, reply_source(a, m.reply_to_id),
+		}, reply_source(a, m.reply_to_id),
 			bubble_pad_x, ty, w)
 		ty += reply_quote_h + reply_gap
 	}
@@ -1367,7 +1365,7 @@ fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	pins_h := if in_thread { 0.0 } else { 40.0 }
 	list_y := top + header_h + root_h + pins_h
 	if in_thread {
-		out << reply_quote('thread_root', 0, a.chat, a.thread_root, pad,
+		out << reply_quote(mut a, 'thread_root', 0, a.thread_root, pad,
 			top + header_h + reply_gap, b.width - 2 * pad,
 			show_deleted: a.is_admin
 		)
@@ -1549,7 +1547,7 @@ fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	}
 	if reply_h > 0 {
 		thread_w := if in_thread { 0.0 } else { 96.0 }
-		out << reply_quote('reply_draft', 0, a.chat, reply_source(a, a.reply_to_id), pad, y + reply_gap,
+		out << reply_quote(mut a, 'reply_draft', 0, reply_source(a, a.reply_to_id), pad, y + reply_gap,
 			bar_w - action_w - thread_w - 4)
 		if !in_thread {
 			out << ui.button('thread:${a.reply_to_id}', tr('Start thread'), ui.rect(b.width - pad - action_w - thread_w,

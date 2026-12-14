@@ -470,9 +470,8 @@ fn send_image(mut a App, blurred bool) {
 	a.reply_to_id = 0
 	manifest := FileManifest{
 		...pending.manifest
-		// Older clients show a file row and keep the image out of the transcript.
-		is_image: !blurred && !pending.manifest.is_video
-		blurred:  blurred && !pending.manifest.is_video
+		is_image: !pending.manifest.is_video
+		blurred:  blurred
 	}
 	client_id := rand.uuid_v4()
 	bytes := pending.bytes
@@ -510,6 +509,17 @@ fn send_image(mut a App, blurred bool) {
 	}()
 }
 
+// Keep the upload type internally, but omit media flags on hidden attachments
+// so older clients cannot display them without a reveal action.
+fn media_message_text(manifest FileManifest, file_id int) string {
+	return file_message_text(FileManifest{
+		...manifest
+		id:       file_id
+		is_video: manifest.is_video && !manifest.blurred
+		is_image: manifest.is_image && !manifest.blurred
+	})
+}
+
 // The uploader counts as having a copy. Persist it before posting the message.
 fn (mut c Crypto) send_media(chat ChatItem, bytes []u8, manifest FileManifest, client_id string, reply_to_id int) !MsgItem {
 	if manifest.is_video && bytes.len > max_video_bytes {
@@ -523,10 +533,7 @@ fn (mut c Crypto) send_media(chat ChatItem, bytes []u8, manifest FileManifest, c
 	if manifest.ephemeral {
 		mark_image_acked(dir, chat.id, file_id)
 	}
-	text := file_message_text(FileManifest{
-		...manifest
-		id: file_id
-	})
+	text := media_message_text(manifest, file_id)
 	bridge_text := if manifest.is_video { '[Video]' } else { '[Image]' }
 	return c.send_with_bridge_text(chat, text, bridge_text, client_id, reply_to_id)
 }

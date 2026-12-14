@@ -415,7 +415,10 @@ fn media_tile(mut a App, msg MsgItem, frame ui.Rect) ui.Element {
 	mut children := []ui.Element{}
 	mut note := tr('Image link')
 	mut name := note
-	if msg.file.shows_inline() {
+	if msg.file.blurred && !a.revealed_images[msg.file.id] {
+		note = tr('Blurred image')
+		name = note
+	} else if msg.file.shows_inline() {
 		name = if msg.file.name != '' { msg.file.name } else { tr('Image') }
 		st := image_state(mut a, msg.chat_id, msg.file)
 		if st.status == .ready {

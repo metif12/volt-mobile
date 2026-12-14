@@ -269,3 +269,46 @@ fn test_circle_roundtrip_and_ordinary_video_fallback() {
 	assert circle_manifest(bytes, 60001, false) == none
 	assert circle_manifest('invalid'.bytes(), 500, false) == none
 }
+
+fn test_blurred_video_uses_web_flags_and_requires_reveal_before_download() {
+	manifest := FileManifest{ name: 'video.mp4', mime: video_mime, is_video: true, blurred: true }
+	msg := msg_item(ApiMsg{ id: 23, chat_id: 7, user: 'Anton' }, media_message_text(manifest, 9))
+	assert msg.file.is_video_message() && !msg.file.shows_inline()
+	assert msg.file.blurred && !msg.file.is_video && !msg.file.is_image
+	assert msg.text == '[Blurred video]'
+	assert !(FileInfo{ ...msg.file, chunked: true }).is_video_message()
+	mut a := App{ chat: ChatItem{ id: 7 }, msgs: [msg] }
+	frame := ui.rect(0, 0, 180, 44)
+	assert video_attachment_button(mut a, msg, frame).id == 'image_reveal:9'
+	open_video_attachment(mut a, 23)
+	assert a.images.len == 0
+	a.images['7:9'] = ImageState{ status: .ready, path: 'video.mp4' }
+	assert video_attachment_button(mut a, msg, frame).id == 'image_reveal:9'
+	a.revealed_images[9] = true
+	assert video_attachment_button(mut a, msg, frame).id == 'video:23'
+	assert reply_quote(mut a, 'quote', 23, msg, 0, 0, 180).children.last().text == '[Blurred video]'
+}
+
+fn test_reply_photo_uses_cache_and_never_exposes_hidden_or_deleted_images() {
+	mut a := App{ chat: ChatItem{ id: 7 }, image_workers: max_image_workers }
+	raw := ApiMsg{ id: 23, chat_id: 7, user: 'Anton' }
+	photo := FileManifest{ name: 'photo.png', mime: 'image/png', is_image: true, ephemeral: true }
+	msg := msg_item(raw, media_message_text(photo, 9))
+	hidden := msg_item(raw, media_message_text(FileManifest{ ...photo, blurred: true }, 9))
+	assert reply_quote(mut a, 'quote', 23, hidden, 0, 0, 180).children.len == 2
+	assert media_tile(mut a, hidden, ui.rect(0, 0, 120, 120)).children[0].image_path == ''
+	assert a.image_queue.len == 0
+	assert reply_quote(mut a, 'quote', 23, msg, 0, 0, 180).children.last().text == '[Image]'
+	assert a.image_queue.len == 1
+	a.images['7:9'] = ImageState{ status: .ready, path: 'photo.png' }
+	for id in ['reply_draft', 'thread_root', 'quote'] {
+		quote := reply_quote(mut a, id, 23, msg, 0, 0, 180)
+		assert quote.children[0].image_path == 'photo.png'
+		assert quote.action_id == 'reply_jump:23'
+	}
+	assert !a.images['7:9'].acking
+	a.revealed_images[9] = true
+	assert reply_quote(mut a, 'quote', 23, hidden, 0, 0, 180).children.len == 2
+	deleted := MsgItem{ ...msg, is_deleted: true }
+	assert reply_quote(mut a, 'quote', 23, deleted, 0, 0, 180).children.len == 2
+}

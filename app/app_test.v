@@ -37,9 +37,9 @@ fn test_transcript_reply_quote_targets_original_message() {
 		chat:   ChatItem{ id: 12 }
 		msgs:   [source, MsgItem{ id: 24, chat_id: 12, reply_to_id: 23 }]
 	}
-	quote := reply_quote('quote:24', a.msgs[1].reply_to_id, a.chat, source, 0, 0, 100)
+	quote := reply_quote(mut a, 'quote:24', a.msgs[1].reply_to_id, source, 0, 0, 100)
 	assert quote.action_id == 'reply_jump:23'
-	assert reply_quote('reply_draft', 0, a.chat, source, 0, 0, 100).action_id == ''
+	assert reply_quote(mut a, 'reply_draft', 0, source, 0, 0, 100).action_id == ''
 	jump_to_chat_message(mut a, quote.action_id.all_after(':').int())
 	assert a.media.scroll_id == 23
 	assert a.media.highlight_id == 23

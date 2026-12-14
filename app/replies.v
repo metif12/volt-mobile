@@ -147,7 +147,7 @@ struct ReplyQuoteView {
 	show_deleted bool
 }
 
-fn reply_quote(id string, target int, chat ChatItem, source MsgItem, x f64, y f64, width f64, view ReplyQuoteView) ui.Element {
+fn reply_quote(mut a App, id string, target int, source MsgItem, x f64, y f64, width f64, view ReplyQuoteView) ui.Element {
 	w := math.min(reply_quote_max_w, width)
 	stripe := math.min(4.0 / w, 1.0)
 	// Two stops at the same position keep the stripe sharp and clipped to the card.
@@ -162,15 +162,25 @@ fn reply_quote(id string, target int, chat ChatItem, source MsgItem, x f64, y f6
 			ui.gradient_stop(c_panel, 1))
 	} }
 	author, text := if show_deleted {
-		tr('Message deleted'), deleted_message_preview(chat, source)
+		tr('Message deleted'), deleted_message_preview(a.chat, source)
 	} else {
-		reply_preview(chat, source)
+		reply_preview(a.chat, source)
 	}
 	frame := ui.rect(x, y, w, reply_quote_h)
-	content := [
-		label(author, ui.rect(12, 4, w - 22, 18), style(c_accent_text, 12, true)),
-		label(text, ui.rect(12, 22, w - 22, 18), style(c_dim, 12, false)),
-	]
+	mut content := []ui.Element{}
+	mut left := 12.0
+	// Quotes never reveal hidden media or acknowledge an ephemeral attachment.
+	if w >= 96 && source.id > 0 && source.user != '' && !source.is_deleted
+		&& !source.decrypt_failed && source.file.shows_inline() && !source.file.blurred {
+		chat_id := if source.chat_id > 0 { source.chat_id } else { a.chat.id }
+		st := image_state(mut a, chat_id, source.file)
+		if st.status == .ready {
+			content << ui.image('', st.path, ui.rect(left, 6, 32, 32))
+			left += 38
+		}
+	}
+	content << label(author, ui.rect(left, 4, w - left - 10, 18), style(c_accent_text, 12, true))
+	content << label(text, ui.rect(left, 22, w - left - 10, 18), style(c_dim, 12, false))
 	if target > 0 {
 		return ui.Element{
 			...ui.button_view(id, frame, bg, content)

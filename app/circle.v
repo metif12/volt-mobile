@@ -9,7 +9,7 @@ import ui
 fn C.volt_ios_circle(html &char, cb fn ()) int
 
 fn (f FileInfo) is_circle_message() bool {
-	return f.is_circle && f.is_video_message() && f.duration_ms in 1 .. 60001
+	return !f.blurred && f.is_circle && f.is_video_message() && f.duration_ms in 1 .. 60001
 		&& f.size > 0 && f.size <= max_video_bytes
 }
 
