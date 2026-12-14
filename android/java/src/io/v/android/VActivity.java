@@ -106,7 +106,7 @@ public class VActivity extends Activity {
 	private ClipboardManager clipboard;
 	private int photoRequest;
 	private CircleRecorder circle;
-	boolean holdingCircle;
+	boolean holdingRecorder;
 	private float circleX, circleY;
 
 	@Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
@@ -114,16 +114,18 @@ public class VActivity extends Activity {
 		if (action == android.view.MotionEvent.ACTION_DOWN) {
 			circleX = e.getRawX();
 			circleY = e.getRawY();
-		} else if (holdingCircle) {
+		} else if (holdingRecorder) {
 			float distance = 68 * getResources().getDisplayMetrics().density;
 			if (action == android.view.MotionEvent.ACTION_CANCEL || circleX - e.getRawX() > distance) {
-				holdingCircle = false;
+				holdingRecorder = false;
 				if (circle != null) circle.close(0, null);
+				else voltViews.event("record_cancel");
 			} else if (circleY - e.getRawY() > distance) {
-				holdingCircle = false;
+				holdingRecorder = false;
 			} else if (action == android.view.MotionEvent.ACTION_UP) {
-				holdingCircle = false;
+				holdingRecorder = false;
 				if (circle != null) circle.releaseHold();
+				else voltViews.event("record_release");
 			}
 		}
 		return super.dispatchTouchEvent(e);
@@ -861,7 +863,7 @@ public class VActivity extends Activity {
 
 	void circleFinished(int request, int duration, byte[] data) {
 		circle = null;
-		holdingCircle = false;
+		holdingRecorder = false;
 		if (duration > 0 && data != null && data.length > 4 && data[0] == 0x1a) {
 			// Older WebViews only record WebM. Normalize it with the attachment encoder.
 			videoAttachment = new VideoAttachment(this, request);

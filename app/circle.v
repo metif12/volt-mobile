@@ -37,7 +37,7 @@ fn circle_manifest(bytes []u8, duration int, ephemeral bool) ?FileManifest {
 	}
 }
 
-fn start_circle(mut a App) {
+fn start_circle(mut a App, camera string) {
 	if a.screen != .chat || !thread_can_send(a) || a.chat.id <= 0 || a.chat.bot_id != 0
 		|| a.call.phase != .idle || a.voice_draft.id != 0 || a.photo_pick.request != 0
 		|| a.pending_image.bytes.len > 0 {
@@ -46,7 +46,13 @@ fn start_circle(mut a App) {
 	stop_music(mut a)
 	stop_voice_playback(mut a)
 	volt_dismiss_keyboard()
-	page := $embed_file('circle.html').to_string().replace('>CANCEL<', '>' + tr('Cancel').to_upper() + '<')
+	if camera !in ['rear', 'front'] {
+		a.choosing_camera = true
+		return
+	}
+	page := $embed_file('circle.html').to_string()
+		.replace('>CANCEL<', '>' + tr('Cancel').to_upper() + '<')
+		.replace('start(false, true, true)', 'start(${camera == 'front'}, ${a.circle_settings.zoom}, ${a.circle_settings.static_zoom})')
 	request := $if android {
 		C.volt_android_pick_photo(0, &char(page.str), false, true)
 	} $else $if ios {

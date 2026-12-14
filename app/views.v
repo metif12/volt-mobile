@@ -1386,7 +1386,7 @@ fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 		(if paste { action_w } else { 0.0 }) + (if music { action_w } else { 0.0 })
 	mic := a.call.phase == .idle && a.chat.bot_id == 0 && voice_media_available()
 	stickers := sticker_picker_available(a)
-	field_w := bar_w - field_x - action_w - composer_pad - (if mic { action_w } else { 0.0 }) - if stickers {
+	field_w := bar_w - field_x - action_w - composer_pad - if stickers {
 		action_w
 	} else {
 		0.0
@@ -1565,19 +1565,15 @@ fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	mut bar := [field]
 	send_frame := ui.rect(bar_w - action_w - composer_pad, button_y, action_w, action_w)
 	if mic && photo && a.composer_seed == '' && volt_text('composer') == '' {
-		bar << icon_button('record_circle', tr('Record video message'), 'video', '📹',
+		bar << icon_button('record_message', if a.video_mode { tr('Record video message') } else { tr('Record voice message') },
+			if a.video_mode { 'video' } else { 'mic' }, if a.video_mode { '📹' } else { '🎙' },
 			send_frame, box(c_outgoing, action_w / 2), c_accent, 21, a.photo_pick.request == 0)
 	} else {
 		bar << icon_button('send', tr('Send message'), 'send', '↑', send_frame,
 			box(c_outgoing, 9), c_accent, 20, true)
 	}
-	if mic {
-		bar << icon_button('record_voice', tr('Record voice message'), 'mic', '🎙',
-			ui.rect(bar_w - 2 * action_w - composer_pad, button_y, action_w, action_w),
-			action_bg, c_dim, 20, true)
-	}
 	if stickers {
-		sticker_x := bar_w - 2 * action_w - composer_pad - if mic { action_w } else { 0.0 }
+		sticker_x := bar_w - 2 * action_w - composer_pad
 		picking := a.sticker_picker
 		bar << icon_button('toggle_stickers', tr('Stickers'), 'sticker', '☺', ui.rect(sticker_x,
 			button_y, action_w, action_w), if picking { box(c_outgoing, 9) } else { action_bg },
@@ -1658,7 +1654,12 @@ fn settings_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	language_y := name_setting.frame.y + name_setting.frame.height + 16
 	language := language_setting(a, ui.rect(pad, language_y, row_width, 0))
 	content << language
-	appearance_y := language_y + language.frame.height + 20
+	mut appearance_y := language_y + language.frame.height + 20
+	$if android || ios {
+		video_settings := circle_settings_view(a, ui.rect(pad, appearance_y, row_width, 0))
+		content << video_settings
+		appearance_y += video_settings.frame.height + 12
+	}
 	content << label(tr('APPEARANCE'), ui.rect(pad, appearance_y, row_width, 18), style(c_dim, 11, true))
 	mut y := appearance_y + 23
 	alignment_label := tr('Show my messages on the left')

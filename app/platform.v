@@ -17,6 +17,7 @@ $if ios {
 }
 
 fn C.volt_android_set_back_enabled(enabled int)
+fn C.volt_ios_record_events(cb fn (int))
 fn C.volt_ios_observe_keyboard(cb fn ())
 fn C.volt_ios_keyboard_height() f64
 fn C.volt_ios_safe_bottom() f64
@@ -83,6 +84,13 @@ fn platform_data_dir() string {
 
 fn platform_init() {
 	$if ios {
+		C.volt_ios_record_events(fn (phase int) {
+			on_event(match phase {
+				0 { 'record_hold' }
+				1 { 'record_release' }
+				else { 'record_cancel' }
+			})
+		})
 		C.volt_ios_observe_keyboard(fn () {
 			volt_refresh()
 		})

@@ -14,7 +14,7 @@
 @@ -1492 +1497,5 @@
 -			new_button_view(el.frame, el.text, el.box, el.text_style.color, el.text_style.size, el.text_style.bold, el.text_style.font_family, el.text_style.lines)
 +			button := new_button_view(el.frame, el.text, el.box, el.text_style.color, el.text_style.size, el.text_style.bold, el.text_style.font_family, el.text_style.lines)
-+			if el.id == 'record_circle' {
++			if el.id == 'record_message' {
 +				macos.msg_void1(macos.get_class('VoltCircleRecorder'), 'installHold:', button)
 +			}
 +			button

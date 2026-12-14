@@ -16,6 +16,10 @@
 @end
 
 static VoltCircleRecorder *volt_circle;
+static void (*volt_record_event)(int);
+static void volt_ios_record_events(void (*event)(int)) {
+	volt_record_event = event;
+}
 static NSString *const volt_circle_url = @"volt-circle://localhost/";
 
 @implementation VoltCircleRecorder
@@ -94,12 +98,22 @@ static NSString *const volt_circle_url = @"volt-circle://localhost/";
 	if (hold.state == UIGestureRecognizerStateBegan) {
 		start = p;
 		locked = NO;
-		[(UIButton *)hold.view sendActionsForControlEvents:UIControlEventTouchUpInside];
-	} else if (volt_circle && !locked) {
-		if (hold.state == UIGestureRecognizerStateCancelled || start.x-p.x > 68) [volt_circle finish:0];
-		else if (start.y-p.y > 68) locked = YES;
-		else if (hold.state == UIGestureRecognizerStateEnded)
-			[volt_circle->web evaluateJavaScript:@"if(typeof releaseHold==='function')releaseHold()" completionHandler:nil];
+		volt_record_event(0);
+	} else if (!locked) {
+		if (hold.state == UIGestureRecognizerStateCancelled || start.x-p.x > 68) {
+			locked = YES;
+			if (volt_circle) [volt_circle finish:0];
+			else volt_record_event(2);
+		} else if (start.y-p.y > 68) {
+			locked = YES;
+		} else if (hold.state == UIGestureRecognizerStateEnded) {
+			VoltCircleRecorder *recorder = volt_circle;
+			if (!recorder) volt_record_event(1);
+			else if (recorder->web.loading) [recorder finish:0];
+			else [recorder->web evaluateJavaScript:@"releaseHold()" completionHandler:^(id result, NSError *error) {
+				if (error) [recorder finish:0];
+			}];
+		}
 	}
 }
 @end

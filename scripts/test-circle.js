@@ -21,3 +21,31 @@ assert.deepEqual(result.subarray(-4), source.subarray(-4));
 for (const data of [Buffer.from('0000ftypisom'), source.subarray(0, 60)]) {
 	assert.equal(timedClip(data, 8870), data);
 }
+
+// Exercise the actual capture function with a camera returning an unexpected lens.
+async function checkCamera() {
+	let reported = 'user', stopped = false;
+	const video = {play: async () => {}};
+	const track = {getSettings: () => ({facingMode: reported}), stop: () => { stopped = true; }};
+	const camera = {getTracks: () => [track], getVideoTracks: () => [track]};
+	const context = {
+		video, camera: null, closing: false, document: {body: {style: {}}},
+		torch: {classList: {remove() {}}},
+		navigator: {mediaDevices: {getUserMedia: async options => {
+			assert.equal(options.video.facingMode.exact, 'environment');
+			return camera;
+		}}},
+	};
+	const openCamera = vm.runInNewContext(script.slice(script.indexOf('async function openCamera'),
+		script.indexOf('torch.onclick')) + '\nopenCamera', context);
+	for (reported of ['user', undefined]) {
+		stopped = false;
+		await assert.rejects(openCamera(false), /direction/);
+		assert(stopped);
+		assert.equal(video.srcObject, undefined);
+	}
+	reported = 'environment';
+	await openCamera(false);
+	assert.equal(video.srcObject, camera);
+}
+checkCamera().catch(error => { console.error(error); process.exitCode = 1; });

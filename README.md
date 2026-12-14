@@ -81,10 +81,13 @@ to release while the copy differs from the server's `master`.
   history. Sign in with your Telegram phone number, then select a channel or
   paste its link. Volt connects directly to Telegram and saves the tracks on
   this device. A repeat import skips files already saved.
-- To send a video circle on Android or iOS, hold the camera beside the
-  microphone in an empty composer. Release to send, slide left to cancel,
-  or slide up to keep recording hands-free. You can also tap the camera
-  to start hands-free. Pause, switch cameras, or zoom while recording.
+- In an empty mobile composer, tap the microphone to switch to video circles.
+  Tap the camera to switch back to voice. Hold to record, release to send,
+  slide left to cancel, or slide up for hands-free recording.
+  **Settings → Camera in Video Messages** defaults to **Ask**. Choose a
+  camera for each hands-free clip or save **Rear** or **Front** on this device.
+  **Zoom Slider** shows the zoom controls. **Static Zoom** keeps your selected
+  zoom after you lift your finger. You can pause or switch cameras while recording.
   At one minute the recording pauses for you to send or cancel.
   Circles play silently in chat. Tap to restart with sound, then tap again
   to pause or resume.

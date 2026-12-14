@@ -13,7 +13,8 @@ main svg{transform:rotate(-90deg)}
 button{font:inherit;color:inherit;border:0;background:transparent;border-radius:50%;width:46px;height:46px;padding:0;touch-action:manipulation}
 button:disabled{opacity:.4}
 nav,aside{display:flex;border-radius:30px;padding:2px;background:black;position:absolute}
-nav{top:103%;left:50%;transform:translateX(-50%)}
+nav{top:103%;left:50%;transform:translateX(-50%);touch-action:none}
+nav[hidden]{display:none}
 .active,#send{background:var(--blue);color:#073754}
 footer{position:absolute;bottom:max(14px,env(safe-area-inset-bottom));width:100%;height:80px;display:flex;align-items:center;justify-content:center;background:black}
 aside{left:10px;bottom:100%}
@@ -54,7 +55,7 @@ ctx.arc(240,240,240,0,2*Math.PI);
 ctx.clip();
 const send = $('#send'), pause = $('#pause'), flip = $('#flip'), torch = $('#torch');
 let camera, audio, recorder, timer, started, elapsed = 0, zoom = 1;
-let front = true, closing = false, light = false, busy = false;
+let front = false, closing = false, light = false, busy = false;
 const chunks = [];
 
 function bridge(data, duration) {
@@ -111,19 +112,43 @@ function togglePause() {
 	$('time').classList.toggle('still', recorder.state !== 'recording');
 }
 pause.onclick = togglePause;
-$('nav').querySelectorAll('button').forEach(b => b.onclick = () => {
-	$('nav .active').classList.remove('active');
-	b.classList.add('active');
-	zoom = parseInt(b.textContent);
-});
+function setupZoom(visible, sticky) {
+	const nav = $('nav');
+	nav.hidden = !visible;
+	if (!visible) return;
+	const buttons = Array.from(nav.querySelectorAll('button'));
+	function select(b) {
+		nav.querySelector('.active').classList.remove('active');
+		b.classList.add('active');
+		zoom = parseInt(b.textContent);
+	}
+	for (const b of buttons) b.onclick = () => select(sticky ? b : buttons[0]);
+	nav.onpointerdown = e => {
+		if (!buttons.includes(e.target)) return;
+		nav.setPointerCapture(e.pointerId);
+		select(e.target);
+	};
+	nav.onpointermove = e => {
+		if (!nav.hasPointerCapture(e.pointerId)) return;
+		const target = document.elementFromPoint(e.clientX,e.clientY);
+		if (buttons.includes(target)) select(target);
+	};
+	nav.onlostpointercapture = () => { if (!sticky) select(buttons[0]); };
+}
 async function openCamera(selfie) {
 	camera?.getTracks().forEach(t => t.stop());
 	camera = await navigator.mediaDevices.getUserMedia({video:{
-		facingMode: selfie ? 'user' : 'environment', width:{ideal:720}, height:{ideal:720}
+		facingMode: {exact: selfie ? 'user' : 'environment'}, width:{ideal:720}, height:{ideal:720}
 	}});
 	if (closing) return release();
 	const track = camera.getVideoTracks()[0];
-	front = (track.getSettings().facingMode || (selfie ? 'user' : 'environment')) === 'user';
+	// Never attach a substitute selfie stream to the preview or canvas.
+	const facing = track.getSettings().facingMode;
+	if (facing !== (selfie ? 'user' : 'environment')) {
+		camera.getTracks().forEach(t => t.stop());
+		throw new Error('Camera direction could not be verified');
+	}
+	front = selfie;
 	video.srcObject = camera;
 	await video.play();
 	light = false;
@@ -145,7 +170,11 @@ flip.onclick = async () => {
 	busy = true;
 	const old = front;
 	try { await openCamera(!old); }
-	catch { try { await openCamera(old); } catch { abort(-1); } }
+	catch {
+		// A failed switch to the rear camera must never reopen the selfie camera.
+		if (old) return abort(-1);
+		try { await openCamera(false); } catch { abort(-1); }
+	}
 	busy = false;
 };
 function releaseHold() {
@@ -194,10 +223,11 @@ send.onclick = () => {
 	recorder.stop();
 	release();
 };
-async function start() {
+async function start(selfie, showZoom, staticZoom) {
+	setupZoom(showZoom, staticZoom);
 	audio = await navigator.mediaDevices.getUserMedia({audio:true});
 	if (closing) return release();
-	await openCamera(true);
+	await openCamera(selfie);
 	if (closing) return release();
 	draw();
 	// A stable canvas track keeps camera changes and digital zoom in one clip.
@@ -215,5 +245,5 @@ async function start() {
 	$('time').classList.remove('still');
 	timer = setInterval(tick, 1000/24);
 }
-start().catch(() => abort(-1));
+start(false, true, true).catch(() => abort(-1));
 </script>

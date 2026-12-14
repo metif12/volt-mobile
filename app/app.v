@@ -297,6 +297,10 @@ mut:
 	photo_pick      PhotoPick
 	pending_image   PendingImage
 	revealed_images map[int]bool
+	video_mode      bool
+	choosing_camera bool
+	circle_settings CircleSettings
+	circle_save_failed bool
 	voice_draft     VoiceDraft
 	voice_transcript VoiceTranscript
 	music           MusicState
@@ -384,6 +388,7 @@ fn start(mut a App) {
 	platform_init()
 	dir := platform_data_dir()
 	a.language = load_interface_language(dir)
+	a.circle_settings = load_circle_settings(dir)
 	a.active_language = effective_interface_language(a.language)
 	os.rmdir_all(avatars_dir()) or {}
 	s := load_session() or { return }
@@ -614,6 +619,7 @@ fn logout(mut a App, reason string) {
 	a.typing_updates.close()
 	a.typing_updates = chan TypingUpdate{cap: 8}
 	close_voice_transcript(mut a)
+	a.choosing_camera = false
 	clear_voice_draft(mut a)
 	stop_voice_playback(mut a)
 	finish_voice_call(mut a, '', voice_exit_signal(a.call.phase))
@@ -759,6 +765,7 @@ fn open_chat_scope(mut a App, chat ChatItem) {
 	reset_history_search(mut a)
 	a.pin_pending.clear()
 	reset_chat_media(mut a)
+	a.choosing_camera = false
 	clear_voice_draft(mut a)
 	stop_voice_playback(mut a)
 	a.image_viewer = ImageViewer{}

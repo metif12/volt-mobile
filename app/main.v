@@ -135,6 +135,9 @@ fn build() ui.Element {
 	if a.pending_image.bytes.len > 0 {
 		children << send_image_dialog(b, top, a.bottom_inset, a.pending_image)
 	}
+	if a.choosing_camera && a.screen == .chat {
+		children << camera_choice(b)
+	}
 	if a.voice_draft.id != 0 {
 		children << voice_draft_view(a, b)
 	}
@@ -325,8 +328,20 @@ fn on_event(id string) {
 		volt_refresh()
 		return
 	}
+	if a.choosing_camera {
+		if id in ['use_camera:rear', 'use_camera:front'] {
+			a.choosing_camera = false
+			start_circle(mut a, id.all_after(':'))
+		} else if id in ['back', 'record_cancel', 'cancel_camera', 'cancel_camera_backdrop'] {
+			a.choosing_camera = false
+		}
+		volt_refresh()
+		return
+	}
 	if a.voice_draft.id != 0 {
 		match id {
+			'record_release' { release_voice_draft(mut a) }
+			'record_cancel' { clear_voice_draft(mut a) }
 			'voice_stop' { stop_voice_draft(mut a) }
 			'voice_preview' { preview_voice_draft(mut a) }
 			'voice_send' { send_voice_draft(mut a) }
@@ -590,11 +605,18 @@ fn on_event(id string) {
 				open_music_profile(mut a, a.chat.contact_user_id, a.chat.display_name())
 			}
 		}
-		'record_circle' {
-			start_circle(mut a)
+		'camera:ask', 'camera:rear', 'camera:front', 'circle_zoom', 'circle_static' {
+			update_circle_settings(mut a, id)
 		}
-		'record_voice' {
-			start_voice_draft(mut a)
+		'record_message' {
+			a.video_mode = !a.video_mode
+		}
+		'record_hold' {
+			if a.video_mode {
+				start_circle(mut a, a.circle_settings.camera)
+			} else {
+				start_voice_draft(mut a)
+			}
 		}
 		'send' {
 			send_current(mut a)

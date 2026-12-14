@@ -330,7 +330,7 @@ final class VoltViews {
 
 	private static boolean isModal(String id) {
 		return id.equals("image_viewer") || id.equals("reaction_picker") || id.equals("send_image_dialog")
-			|| id.equals("voice_call") || id.equals("media_gallery") || id.equals("voice_message_dialog")
+			|| id.equals("voice_call") || id.equals("media_gallery") || id.equals("voice_message_dialog") || id.equals("camera_choice")
 			|| id.equals("history_search") || id.equals("voice_transcript_dialog")
 			|| id.equals("message_actions_dialog");
 	}
@@ -466,11 +466,12 @@ final class VoltViews {
 			view.setLongClickable(false);
 		}
 		item.hadLongAction = !longAction.isEmpty();
-		if (action.equals("record_circle")) {
+		if (action.equals("record_message")) {
 			view.setOnLongClickListener(new View.OnLongClickListener() {
 				@Override public boolean onLongClick(View v) {
-					activity.holdingCircle = true;
-					event(action);
+					activity.holdingRecorder = true;
+					// Start before the corresponding UP or CANCEL can arrive.
+					VActivity.nativeUiEvent("record_hold".getBytes(StandardCharsets.UTF_8));
 					return true;
 				}
 			});

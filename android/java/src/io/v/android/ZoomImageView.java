@@ -35,7 +35,7 @@ final class ZoomImageView extends ImageView {
 	private final ActionListener listener;
 	private float scale = 1.0f;
 
-	ZoomImageView(Context context, ActionListener listener) {
+	ZoomImageView(Context context, final ActionListener listener) {
 		super(context);
 		this.listener = listener;
 		setScaleType(ScaleType.MATRIX);

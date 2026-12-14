@@ -27,6 +27,7 @@ final class CircleRecorder {
 	private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 	private WebView web;
 	private boolean closed;
+	private boolean loaded;
 
 	CircleRecorder(VActivity activity, int request, String page) {
 		this.activity = activity;
@@ -45,7 +46,11 @@ final class CircleRecorder {
 	}
 
 	void releaseHold() {
-		if (web != null) web.evaluateJavascript("if (typeof releaseHold === 'function') releaseHold()", null);
+		if (web == null || !loaded) {
+			close(0, null);
+			return;
+		}
+		web.evaluateJavascript("releaseHold()", null);
 	}
 
 	void show() {
@@ -59,6 +64,9 @@ final class CircleRecorder {
 			web.getSettings().setJavaScriptEnabled(true);
 			web.getSettings().setMediaPlaybackRequiresUserGesture(false);
 			web.setWebViewClient(new WebViewClient() {
+				@Override public void onPageFinished(WebView view, String url) {
+					loaded = ORIGIN.equals(url);
+				}
 				@Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
 					return true;
 				}

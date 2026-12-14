@@ -91,7 +91,7 @@ case "$mode" in
 		if [[ "$mode" == release-universal ]]; then
 			archs+=,x86_64
 			variant=universal
-			emote_encoding=(-m 6 -q 83 -resize 256 0)
+			emote_encoding=(-m 6 -q 81 -resize 256 0)
 			output="$out_dir/volt-release-universal.apk"
 		fi
 		archs="${VOLT_ARCHS:-$archs}"

@@ -35,6 +35,7 @@ struct VoiceDraft {
 	path string
 mut:
 	phase       VoiceDraftPhase
+	send_on_stop bool
 	manifest    FileManifest
 	client_id   string
 	reply_to_id int
@@ -133,6 +134,16 @@ fn start_voice_draft(mut a App) {
 	schedule_voice_poll(mut a)
 }
 
+fn release_voice_draft(mut a App) {
+	if a.voice_draft.phase == .opening {
+		// Don't start recording after the user has let go during a permission prompt.
+		clear_voice_draft(mut a)
+	} else if a.voice_draft.phase == .recording {
+		a.voice_draft.send_on_stop = true
+		stop_voice_draft(mut a)
+	}
+}
+
 fn stop_voice_draft(mut a App) {
 	if a.voice_draft.phase == .recording {
 		a.voice_draft.phase = .stopping
@@ -180,6 +191,9 @@ fn finish_voice_draft(mut a App) {
 		duration_ms: duration
 	}
 	a.voice_draft.phase = .ready
+	if draft.send_on_stop {
+		send_voice_draft(mut a)
+	}
 }
 
 fn schedule_voice_poll(mut a App) {
