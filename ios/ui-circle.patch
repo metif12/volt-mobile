@@ -1,0 +1,20 @@
+--- a/uikit/ui_ios.v
++++ b/uikit/ui_ios.v
+@@ -1076 +1076,2 @@
+-	image_view := macos.msg_id_rect(macos.alloc('UIImageView'), 'initWithFrame:', native_rect(frame))
++	class_name := if path.starts_with('circle:') { 'VoltCirclePlayer' } else { 'UIImageView' }
++	image_view := macos.msg_id_rect(macos.alloc(class_name), 'initWithFrame:', native_rect(frame))
+@@ -1088 +1089,5 @@
+-	symbol := path.starts_with('symbol:')
++	if path.starts_with('circle:') {
++		macos.msg_void1(image_view, 'setCirclePath:', macos.nsstring(path['circle:'.len..]))
++		return
++	}
++	symbol := path.starts_with('symbol:')
+@@ -1492 +1497,5 @@
+-			new_button_view(el.frame, el.text, el.box, el.text_style.color, el.text_style.size, el.text_style.bold, el.text_style.font_family, el.text_style.lines)
++			button := new_button_view(el.frame, el.text, el.box, el.text_style.color, el.text_style.size, el.text_style.bold, el.text_style.font_family, el.text_style.lines)
++			if el.id == 'record_circle' {
++				macos.msg_void1(macos.get_class('VoltCircleRecorder'), 'installHold:', button)
++			}
++			button

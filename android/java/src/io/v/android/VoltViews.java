@@ -33,6 +33,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewGroup.LayoutParams;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
@@ -123,6 +124,12 @@ final class VoltViews {
 
 	void setResumed(boolean resumed) {
 		this.resumed = resumed;
+		for (Mounted item : mounted.values()) {
+			if (item.view instanceof CirclePlayer) {
+				if (resumed) ((CirclePlayer)item.view).resumePreview();
+				else ((CirclePlayer)item.view).release();
+			}
+		}
 		requestFrame();
 	}
 
@@ -360,6 +367,8 @@ final class VoltViews {
 						@Override public void onAction(String action) { event(action); }
 					});
 				}
+				String path = node.getString("path");
+				if (path.startsWith("circle:")) return new CirclePlayer(activity, path.substring(7));
 				return new ImageView(activity);
 			default:
 				throw new JSONException("Unknown Volt control " + kind);
@@ -457,6 +466,15 @@ final class VoltViews {
 			view.setLongClickable(false);
 		}
 		item.hadLongAction = !longAction.isEmpty();
+		if (action.equals("record_circle")) {
+			view.setOnLongClickListener(new View.OnLongClickListener() {
+				@Override public boolean onLongClick(View v) {
+					activity.holdingCircle = true;
+					event(action);
+					return true;
+				}
+			});
+		}
 
 	}
 

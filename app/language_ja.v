@@ -276,6 +276,7 @@ const japanese_text = {
 	'Select up to 2 minutes.': '2分以内の範囲を選択してください。'
 	'Read': '既読'
 	'Received': '受信済み'
+	'Record video message': 'ビデオメッセージを録画'
 	'Record voice message': '音声メッセージを録音'
 	'Recording is too short': '録音が短すぎます'
 	'Recording is too short or could not be read': '録音が短すぎるか、読み込めませんでした'

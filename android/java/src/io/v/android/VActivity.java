@@ -73,7 +73,10 @@ public class VActivity extends Activity {
 	static native void nativeInit();
 	static native void nativeOnForeground(boolean foreground);
 	static native void nativeOnOpenChat(int chatId, int serverId);
-	static native void nativeOnPhotoPicked(int request, int status, byte[] bytes, int width, int height);
+	static native void nativeOnPhotoPicked(int request, int status, byte[] bytes, int width, int height, int duration);
+	static void photoPicked(int request, int status, byte[] bytes, int width, int height) {
+		nativeOnPhotoPicked(request, status, bytes, width, height, 0);
+	}
 	static native void nativeOnVoiceEvent(int generation, String kind, byte[] value);
 	static native boolean nativeStartConnection(String path, int generation);
 	static native void nativeStopConnection();
@@ -102,6 +105,29 @@ public class VActivity extends Activity {
 	private boolean backEnabled;
 	private ClipboardManager clipboard;
 	private int photoRequest;
+	private CircleRecorder circle;
+	boolean holdingCircle;
+	private float circleX, circleY;
+
+	@Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+		int action = e.getActionMasked();
+		if (action == android.view.MotionEvent.ACTION_DOWN) {
+			circleX = e.getRawX();
+			circleY = e.getRawY();
+		} else if (holdingCircle) {
+			float distance = 68 * getResources().getDisplayMetrics().density;
+			if (action == android.view.MotionEvent.ACTION_CANCEL || circleX - e.getRawX() > distance) {
+				holdingCircle = false;
+				if (circle != null) circle.close(0, null);
+			} else if (circleY - e.getRawY() > distance) {
+				holdingCircle = false;
+			} else if (action == android.view.MotionEvent.ACTION_UP) {
+				holdingCircle = false;
+				if (circle != null) circle.releaseHold();
+			}
+		}
+		return super.dispatchTouchEvent(e);
+	}
 	private int photoPngLimit;
 	private final ArrayDeque<byte[]> pendingShares = new ArrayDeque<>();
 	private boolean workspaceOpened;
@@ -258,6 +284,7 @@ public class VActivity extends Activity {
 
 	@Override
 	protected void onStop() {
+		if (circle != null) circle.close(0, null);
 		transcription.interrupt();
 		voiceMessages.close();
 		super.onStop();
@@ -321,6 +348,7 @@ public class VActivity extends Activity {
 	@Override
 	public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
 		super.onRequestPermissionsResult(requestCode, permissions, results);
+		if (requestCode == CircleRecorder.PERMISSION && circle != null) circle.show();
 		if (requestCode == VoiceCall.MIC_PERMISSION) voiceCall.permissionResult();
 		if (requestCode == VoiceCall.CAMERA_PERMISSION) voiceCall.cameraPermissionResult();
 		if (requestCode == VoiceMessageAudio.MIC_PERMISSION) voiceMessages.permissionResult();
@@ -328,6 +356,7 @@ public class VActivity extends Activity {
 
 	@Override
 	protected void onDestroy() {
+		if (circle != null) circle.close(0, null);
 		if (voiceCall.stop()) nativeDrainInbox();
 		if (telegramMusic != null) telegramMusic.close();
 		apkUpdate.close();
@@ -341,7 +370,7 @@ public class VActivity extends Activity {
 		connectionClient.detach();
 		if (connection == connectionClient) connection = null;
 		if (photoRequest != 0) {
-			nativeOnPhotoPicked(photoRequest, PHOTO_OK, null, 0, 0);
+			photoPicked(photoRequest, PHOTO_OK, null, 0, 0);
 		}
 		super.onDestroy();
 	}
@@ -651,7 +680,8 @@ public class VActivity extends Activity {
 			if (backCallback == null) {
 				backCallback = new OnBackInvokedCallback() {
 					public void onBackInvoked() {
-						voltViews.event("back");
+						if (circle != null) circle.close(0, null);
+						else voltViews.event("back");
 					}
 				};
 			}
@@ -667,7 +697,8 @@ public class VActivity extends Activity {
 	@Override
 	public void onBackPressed() {
 		if (backEnabled) {
-			voltViews.event("back");
+			if (circle != null) circle.close(0, null);
+			else voltViews.event("back");
 		} else {
 			super.onBackPressed();
 		}
@@ -731,7 +762,7 @@ public class VActivity extends Activity {
 		runOnUiThread(new Runnable() {
 			public void run() {
 				if (isFinishing() || isDestroyed() || photoRequest != 0 || videoAttachment != null) {
-					nativeOnPhotoPicked(request, PHOTO_PICKER_FAILED, null, 0, 0);
+					photoPicked(request, PHOTO_PICKER_FAILED, null, 0, 0);
 					return;
 				}
 				photoRequest = request;
@@ -740,7 +771,7 @@ public class VActivity extends Activity {
 					openPhotoPicker();
 				} catch (ActivityNotFoundException | SecurityException e) {
 					photoRequest = 0;
-					nativeOnPhotoPicked(request, PHOTO_PICKER_FAILED, null, 0, 0);
+					photoPicked(request, PHOTO_PICKER_FAILED, null, 0, 0);
 				}
 			}
 		});
@@ -779,12 +810,12 @@ public class VActivity extends Activity {
 		final int pngLimit = photoPngLimit;
 		photoRequest = 0;
 		if (resultCode != RESULT_OK) {
-			nativeOnPhotoPicked(request, PHOTO_OK, null, 0, 0);
+			photoPicked(request, PHOTO_OK, null, 0, 0);
 			return;
 		}
 		final Uri uri = data == null ? null : data.getData();
 		if (uri == null) {
-			nativeOnPhotoPicked(request, PHOTO_READ_FAILED, null, 0, 0);
+			photoPicked(request, PHOTO_READ_FAILED, null, 0, 0);
 			return;
 		}
 		String mime = getContentResolver().getType(uri);
@@ -794,7 +825,7 @@ public class VActivity extends Activity {
 	public void prepareSharedMedia(final int request, String source, boolean video) {
 		Uri uri = Uri.parse(source);
 		if (isFinishing() || isDestroyed() || photoRequest != 0 || videoAttachment != null || !canReadSharedUri(uri)) {
-			nativeOnPhotoPicked(request, PHOTO_READ_FAILED, null, 0, 0);
+			photoPicked(request, PHOTO_READ_FAILED, null, 0, 0);
 			return;
 		}
 		prepareMedia(request, uri, 0, video);
@@ -814,9 +845,36 @@ public class VActivity extends Activity {
 		}, "Volt photo picker").start();
 	}
 
-	void videoPrepared(int request, int status, byte[] video) {
+	public void recordCircle(final int request, final String page) {
+		runOnUiThread(new Runnable() {
+			public void run() {
+				if (isFinishing() || isDestroyed() || circle != null || videoAttachment != null) {
+					photoPicked(request, 7, null, 0, 0);
+					return;
+				}
+				CirclePlayer.silence();
+				circle = new CircleRecorder(VActivity.this, request, page);
+				circle.start();
+			}
+		});
+	}
+
+	void circleFinished(int request, int duration, byte[] data) {
+		circle = null;
+		holdingCircle = false;
+		if (duration > 0 && data != null && data.length > 4 && data[0] == 0x1a) {
+			// Older WebViews only record WebM. Normalize it with the attachment encoder.
+			videoAttachment = new VideoAttachment(this, request);
+			videoAttachment.convertCircle(data, duration);
+			return;
+		}
+		int status = duration == -1 ? 7 : duration < 0 ? 5 : 0;
+		nativeOnPhotoPicked(request, status, data, 0, 0, duration);
+	}
+
+	void videoPrepared(int request, int status, byte[] video, int duration) {
 		videoAttachment = null;
-		nativeOnPhotoPicked(request, status, video, 0, 0);
+		nativeOnPhotoPicked(request, status, video, 0, 0, duration);
 	}
 
 	public void playVideo(final String path) {
@@ -857,13 +915,13 @@ public class VActivity extends Activity {
 				out.reset();
 				if (photo.compress(Bitmap.CompressFormat.JPEG, quality, out)
 						&& out.size() > 0 && out.size() <= MAX_IMAGE_BYTES) {
-					nativeOnPhotoPicked(request, PHOTO_OK, out.toByteArray(), width, height);
+					photoPicked(request, PHOTO_OK, out.toByteArray(), width, height);
 					return;
 				}
 			}
-			nativeOnPhotoPicked(request, PHOTO_READ_FAILED, null, 0, 0);
+			photoPicked(request, PHOTO_READ_FAILED, null, 0, 0);
 		} catch (IOException | RuntimeException e) {
-			nativeOnPhotoPicked(request, PHOTO_READ_FAILED, null, 0, 0);
+			photoPicked(request, PHOTO_READ_FAILED, null, 0, 0);
 		} finally {
 			if (photo != null) {
 				photo.recycle();
@@ -889,11 +947,11 @@ public class VActivity extends Activity {
 				if (scaled != photo) scaled.recycle();
 			}
 			if (encoded && out.size() > 0 && out.size() <= limit) {
-				nativeOnPhotoPicked(request, PHOTO_OK, out.toByteArray(), width, height);
+				photoPicked(request, PHOTO_OK, out.toByteArray(), width, height);
 				return;
 			}
 		}
-		nativeOnPhotoPicked(request, PHOTO_READ_FAILED, null, 0, 0);
+		photoPicked(request, PHOTO_READ_FAILED, null, 0, 0);
 	}
 
 	private Bitmap decodePhoto(Uri uri, final int maxSide) throws IOException {

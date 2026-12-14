@@ -66,6 +66,35 @@ public final class VideoAttachment {
 		public void run() { finish(ENCODE_FAILED, null); }
 	};
 	private File source;
+	private int circleDuration;
+
+	void convertCircle(final byte[] data, int duration) {
+		circleDuration = duration;
+		new Thread(new Runnable() {
+			public void run() {
+				File temp = null;
+				try {
+					temp = File.createTempFile("volt-circle-", ".webm", activity.getCacheDir());
+					try (FileOutputStream out = new FileOutputStream(temp)) { out.write(data); }
+				} catch (IOException e) {
+					if (temp != null) temp.delete();
+					temp = null;
+				}
+				final File file = temp;
+				MAIN.post(new Runnable() {
+					public void run() {
+						if (finished) {
+							if (file != null) file.delete();
+							return;
+						}
+						if (file == null) { finish(ENCODE_FAILED, null); return; }
+						source = file;
+						prepareCodec(new VideoEditor.Selection(0, circleDuration, 480, "0,0,1000,1000"));
+					}
+				});
+			}
+		}, "Volt video message").start();
+	}
 	private RandomAccessFile encoderSource;
 	private File wasm;
 	private VideoEditor editor;
@@ -296,7 +325,7 @@ public final class VideoAttachment {
 			}
 		}
 		if (source != null) source.delete();
-		activity.videoPrepared(request, status, video);
+		activity.videoPrepared(request, status, video, circleDuration);
 	}
 
 	static void play(Context context, String path) {

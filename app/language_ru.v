@@ -279,6 +279,7 @@ const russian_text = {
 	'Select up to 2 minutes.': 'Выберите отрывок до 2 минут.'
 	'Read': 'Прочитано'
 	'Received': 'Получено'
+	'Record video message': 'Записать видеосообщение'
 	'Record voice message': 'Записать голосовое сообщение'
 	'Recording is too short': 'Запись слишком короткая'
 	'Recording is too short or could not be read': 'Запись слишком короткая или её не удалось прочитать'

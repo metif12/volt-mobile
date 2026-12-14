@@ -287,6 +287,8 @@ fn ack_local_media(mut a App, chat_id int, file_id int, dir string) {
 // ── Sending ───────────────────────────────────────────────────────
 
 struct PhotoPick {
+	circle      bool
+	thread_id   int
 	request     int
 	chat_id     int
 	session_gen int
@@ -349,6 +351,20 @@ fn finish_photo_pick(mut a App, photo PhotoResult) {
 	}
 	if photo.problem != '' {
 		a.status = photo.problem
+	} else if pick.circle {
+		if photo.bytes.len == 0 || a.chat.thread_id != pick.thread_id || !thread_can_send(a) {
+			return
+		}
+		manifest := circle_manifest(photo.bytes, photo.duration_ms, a.chat.private) or {
+			a.status = 'Could not compress the video.'
+			return
+		}
+		transferred = true
+		a.pending_image = PendingImage{
+			bytes:    photo.bytes
+			manifest: manifest
+		}
+		send_image(mut a, false)
 	} else if is_mp4(photo.bytes) {
 		transferred = true
 		choose_image_visibility(mut a, photo.bytes, video_mime, 0, 0, 'video', '')

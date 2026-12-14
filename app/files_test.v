@@ -251,3 +251,21 @@ fn test_gallery_navigation_and_preview_window() {
 	assert last.children.filter(it.id.starts_with('image_open:')).map(it.id) == ['image_open:7:7']
 	assert a.image_viewer.path == '8.png'
 }
+
+fn test_circle_roundtrip_and_ordinary_video_fallback() {
+	bytes := '0000ftypisom'.bytes()
+	manifest := circle_manifest(bytes, 60000, true) or { panic('valid recording') }
+	text := file_message_text(FileManifest{ ...manifest, id: 27 })
+	file := parse_file_message(text) or { panic('missing manifest') }
+	assert file.ephemeral && file.is_circle_message()
+	assert file.is_video_message()
+	assert file.width == 480 && file.height == 480
+	assert file.duration_ms == 60000
+	assert !(FileInfo{ ...file, is_circle: false }).is_circle_message()
+	assert !(FileInfo{ ...file, is_video: false }).is_circle_message()
+	assert !(FileInfo{ ...file, chunked: true }).is_circle_message()
+	assert !(FileInfo{ ...file, duration_ms: 60001 }).is_circle_message()
+	assert circle_manifest(bytes, 0, false) == none
+	assert circle_manifest(bytes, 60001, false) == none
+	assert circle_manifest('invalid'.bytes(), 500, false) == none
+}

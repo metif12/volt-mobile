@@ -1,0 +1,196 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>
+*{box-sizing:border-box;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+body{margin:0;overflow:hidden;background:#000e;color:white;font:500 16px system-ui;--blue:#9acdfc;--size:min(94vw,58vh)}
+video{position:absolute;width:1px;height:1px;opacity:.01}
+main{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);width:var(--size);height:var(--size)}
+canvas,main svg{position:absolute;width:100%;height:100%;border-radius:50%}
+canvas{background:#151515;inset:1%;width:98%;height:98%}
+main svg{transform:rotate(-90deg)}
+button{font:inherit;color:inherit;border:0;background:transparent;border-radius:50%;width:46px;height:46px;padding:0;touch-action:manipulation}
+button:disabled{opacity:.4}
+nav,aside{display:flex;border-radius:30px;padding:2px;background:black;position:absolute}
+nav{top:103%;left:50%;transform:translateX(-50%)}
+.active,#send{background:var(--blue);color:#073754}
+footer{position:absolute;bottom:max(14px,env(safe-area-inset-bottom));width:100%;height:80px;display:flex;align-items:center;justify-content:center;background:black}
+aside{left:10px;bottom:100%}
+button svg{width:24px;height:24px;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+#pause{position:absolute;bottom:112%;right:12px;background:#171e25;color:#a5bace;width:40px;height:40px}
+#send{position:absolute;right:-5px;width:86px;height:86px;box-shadow:0 0 0 12px #9acdfc55}
+#send svg{width:31px;height:31px;fill:currentColor;stroke:none}
+#cancel{color:var(--blue);width:auto;padding:0 10px}
+time{position:absolute;left:7%;font-variant-numeric:tabular-nums}
+time:before{content:"";display:inline-block;width:10px;height:10px;border-radius:100%;background:#ff536a;margin-right:12px;animation:blink 1s infinite alternate}
+.still:before{animation:none;background:#666}
+@keyframes blink{to{opacity:.2}}
+@media(max-height:540px){main{top:35%;--size:52vh}nav{left:-35%;top:30%;flex-direction:column}footer{height:55px}}
+</style>
+<video muted autoplay playsinline></video>
+<main>
+<canvas width="480" height="480"></canvas>
+<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="49" pathLength="60000" stroke="white" stroke-width=".9" stroke-linecap="round" stroke-dasharray="0 60000" fill="none"/></svg>
+<nav><button class="active">1×</button><button>2</button><button>5</button></nav>
+</main>
+<footer>
+<aside>
+<button id="flip" aria-label="Switch camera"><svg viewBox="0 0 24 24"><path d="M2 4v6h6M22 20v-6h-6M2 10a10 10 0 0 1 19-2M22 14a10 10 0 0 1-19 2"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg></button>
+<button disabled id="torch" aria-label="Flash"><svg viewBox="0 0 24 24"><path d="M14 2 5 14h6l-1 8 9-12h-6Z"/></svg></button>
+</aside>
+<button id="pause" aria-label="Pause or resume" disabled>❚❚</button>
+<time class="still">0:00,0</time>
+<button id="cancel">CANCEL</button>
+<button id="send" aria-label="Send" disabled><svg viewBox="0 0 24 24"><path d="M3 3 22 12 3 21 5 13 15 12 5 11Z"/></svg></button>
+</footer>
+<script>
+const $ = s => document.querySelector(s);
+const video = $('video'), canvas = $('canvas'), ctx = canvas.getContext('2d');
+// Keep pixels outside the preview private even in a rectangular MP4 player.
+ctx.fillRect(0,0,480,480);
+ctx.beginPath();
+ctx.arc(240,240,240,0,2*Math.PI);
+ctx.clip();
+const send = $('#send'), pause = $('#pause'), flip = $('#flip'), torch = $('#torch');
+let camera, audio, recorder, timer, started, elapsed = 0, zoom = 1;
+let front = true, closing = false, light = false, busy = false;
+const chunks = [];
+
+function bridge(data, duration) {
+	if (window.VoltCircle) {
+		if (data) VoltCircle.append(data);
+		else VoltCircle.finish(duration);
+	} else {
+		window.webkit.messageHandlers.circle.postMessage(data || duration);
+	}
+}
+function release() {
+	clearInterval(timer);
+	camera?.getTracks().forEach(t => t.stop());
+	audio?.getTracks().forEach(t => t.stop());
+}
+function abort(status = 0) {
+	closing = true;
+	release();
+	bridge('', status);
+}
+$('#cancel').onclick = () => abort();
+function draw() {
+	if (!video.videoWidth || video.readyState < 2) return;
+	const w = video.videoWidth, h = video.videoHeight, side = Math.min(w,h)/zoom;
+	ctx.setTransform(front ? -1 : 1, 0, 0, 1, front ? 480 : 0, 0);
+	ctx.drawImage(video,(w-side)/2,(h-side)/2,side,side,0,0,480,480);
+}
+function duration() {
+	return Math.min(60000, Math.round(elapsed + (recorder.state === 'recording' ? performance.now()-started : 0)));
+}
+function tick() {
+	if (closing) return;
+	if (recorder.state === 'recording') draw();
+	const ms = duration();
+	$('time').textContent = Math.floor(ms/60000)+':'+String(Math.floor(ms/1000)%60).padStart(2,'0')+','+Math.floor(ms/100)%10;
+	$('circle').setAttribute('stroke-dasharray',ms+' 60000');
+	send.disabled = ms < 500;
+	if (ms >= 60000 && recorder.state === 'recording') {
+		togglePause();
+		clearInterval(timer);
+	}
+}
+function togglePause() {
+	if (recorder.state === 'recording') {
+		elapsed = duration();
+		recorder.pause();
+		pause.textContent = '▶';
+		pause.disabled = elapsed >= 60000;
+	} else {
+		started = performance.now();
+		recorder.resume();
+		pause.textContent = '❚❚';
+	}
+	$('time').classList.toggle('still', recorder.state !== 'recording');
+}
+pause.onclick = togglePause;
+$('nav').querySelectorAll('button').forEach(b => b.onclick = () => {
+	$('nav .active').classList.remove('active');
+	b.classList.add('active');
+	zoom = parseInt(b.textContent);
+});
+async function openCamera(selfie) {
+	camera?.getTracks().forEach(t => t.stop());
+	camera = await navigator.mediaDevices.getUserMedia({video:{
+		facingMode: selfie ? 'user' : 'environment', width:{ideal:720}, height:{ideal:720}
+	}});
+	if (closing) return release();
+	const track = camera.getVideoTracks()[0];
+	front = (track.getSettings().facingMode || (selfie ? 'user' : 'environment')) === 'user';
+	video.srcObject = camera;
+	await video.play();
+	light = false;
+	document.body.style.background = '';
+	torch.classList.remove('active');
+	torch.disabled = !front && !track.getCapabilities?.().torch;
+}
+torch.onclick = async () => {
+	try {
+		if (!camera || closing) return;
+		if (front) document.body.style.background = light ? '' : 'white';
+		else await camera.getVideoTracks()[0].applyConstraints({advanced:[{torch:!light}]});
+		light = !light;
+		torch.classList.toggle('active', light);
+	} catch { torch.disabled = true; }
+};
+flip.onclick = async () => {
+	if (busy || !recorder || closing || elapsed >= 60000) return;
+	busy = true;
+	const old = front;
+	try { await openCamera(!old); }
+	catch { try { await openCamera(old); } catch { abort(-1); } }
+	busy = false;
+};
+function releaseHold() {
+	if (closing) return;
+	if (send.disabled) abort();
+	else send.click();
+}
+send.onclick = () => {
+	if (closing || send.disabled) return;
+	closing = true;
+	send.disabled = pause.disabled = flip.disabled = torch.disabled = true;
+	const ms = duration();
+	recorder.onstop = async () => {
+		try {
+			const blob = new Blob(chunks);
+			if (!blob.size || blob.size > 20*1024*1024) return abort(-2);
+			const data = new Uint8Array(await blob.arrayBuffer());
+			for (let i=0;i<data.length;i+=24576)
+				bridge(btoa(String.fromCharCode(...data.subarray(i,i+24576))));
+			bridge('',ms);
+		} catch { abort(-2); }
+	};
+	recorder.stop();
+	release();
+};
+async function start() {
+	audio = await navigator.mediaDevices.getUserMedia({audio:true});
+	if (closing) return release();
+	await openCamera(true);
+	if (closing) return release();
+	draw();
+	// A stable canvas track keeps camera changes and digital zoom in one clip.
+	const stream = canvas.captureStream(24);
+	stream.addTrack(audio.getAudioTracks()[0]);
+	const types = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', window.VoltCircle ? 'video/webm;codecs=vp8,opus' : 'video/mp4'];
+	const mimeType = types.find(t => MediaRecorder.isTypeSupported(t));
+	if (!mimeType) return abort(-2);
+	recorder = new MediaRecorder(stream,{mimeType,videoBitsPerSecond:1100000,audioBitsPerSecond:64000});
+	recorder.ondataavailable = e => chunks.push(e.data);
+	recorder.onerror = () => abort(-2);
+	recorder.start();
+	started = performance.now();
+	pause.disabled = false;
+	$('time').classList.remove('still');
+	timer = setInterval(tick, 1000/24);
+}
+start().catch(() => abort(-1));
+</script>

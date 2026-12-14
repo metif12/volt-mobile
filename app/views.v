@@ -963,6 +963,9 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 			image_w = math.min(image_w, inner_limit)
 			inner_w = math.max(inner_w, image_w)
 			body_h = image_h
+		} else if m.file.inline_circle() && !m.is_deleted {
+			inner_w = math.max(inner_w, math.min(236.0, inner_limit))
+			body_h = math.min(236.0, inner_limit)
 		} else if m.file.is_music_message() && !m.is_deleted {
 			inner_w = math.max(inner_w, 228.0)
 			body_h = music_message_h
@@ -1237,6 +1240,12 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 			content << image_message(mut a, m, ui.rect(bubble_pad_x, ty, row.image_w, row.image_h))
 		}
 		ty += row.image_h
+	} else if m.file.inline_circle() && !m.is_deleted {
+		side := math.min(236.0, w)
+		if show_image {
+			content << circle_message(mut a, m, ui.rect(bubble_pad_x, ty, side, side))
+		}
+		ty += side
 	} else if m.file.is_music_message() && !m.is_deleted {
 		content << music_message_button(mut a, m, ui.rect(bubble_pad_x, ty, w, music_message_h))
 		ty += music_message_h
@@ -1293,6 +1302,8 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 	frame := ui.rect(x, y, row.body_w, row.end - row.y)
 	bg := if m.is_deleted {
 		deleted_message_box()
+	} else if m.file.inline_circle() && m.id != a.media.highlight_id {
+		ui.BoxStyle{ transparent: true }
 	} else {
 		message_bubble_style(own, a.appearance.saved.bubble_transparency,
 			m.id > 0 && m.id == a.media.highlight_id)
@@ -1551,12 +1562,15 @@ fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	}
 	button_y := composer_pad + field_h - composer_button_h
 	action_bg := ui.BoxStyle{ transparent: true, radius: 9 }
-	mut bar := [
-		field,
-		icon_button('send', tr('Send message'), 'send', '↑',
-			ui.rect(bar_w - action_w - composer_pad, button_y, action_w, action_w),
-			box(c_outgoing, 9), c_accent, 20, true),
-	]
+	mut bar := [field]
+	send_frame := ui.rect(bar_w - action_w - composer_pad, button_y, action_w, action_w)
+	if mic && photo && a.composer_seed == '' && volt_text('composer') == '' {
+		bar << icon_button('record_circle', tr('Record video message'), 'video', '📹',
+			send_frame, box(c_outgoing, action_w / 2), c_accent, 21, a.photo_pick.request == 0)
+	} else {
+		bar << icon_button('send', tr('Send message'), 'send', '↑', send_frame,
+			box(c_outgoing, 9), c_accent, 20, true)
+	}
 	if mic {
 		bar << icon_button('record_voice', tr('Record voice message'), 'mic', '🎙',
 			ui.rect(bar_w - 2 * action_w - composer_pad, button_y, action_w, action_w),

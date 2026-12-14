@@ -590,6 +590,9 @@ fn on_event(id string) {
 				open_music_profile(mut a, a.chat.contact_user_id, a.chat.display_name())
 			}
 		}
+		'record_circle' {
+			start_circle(mut a)
+		}
 		'record_voice' {
 			start_voice_draft(mut a)
 		}

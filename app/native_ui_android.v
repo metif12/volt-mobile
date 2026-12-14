@@ -143,7 +143,7 @@ fn append_android_node(mut nodes []AndroidNode, el ui.Element, parent int, index
 		path:        el.image_path
 		enabled:     el.enabled
 		press:       press
-		long_action: if el.long_press || press || el.kind == .button { long_action } else { '' }
+		long_action: if el.long_press || press || el.kind == .button || el.image_path.starts_with('circle:') { long_action } else { '' }
 		secure:      el.secure
 		autocorrect: el.autocorrect
 		padding:     el.padding_left
