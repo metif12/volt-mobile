@@ -21,7 +21,6 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.MediaController;
-import android.widget.VideoView;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -301,9 +300,8 @@ public final class VideoAttachment {
 
 	static void play(Context context, String path) {
 		Dialog dialog = new Dialog(context);
-		final VideoView player = new VideoView(context);
+		final ZoomVideoView player = new ZoomVideoView(context);
 		MediaController controls = new MediaController(context);
-		controls.setAnchorView(player);
 		player.setMediaController(controls);
 		dialog.setContentView(player);
 		dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
@@ -312,6 +310,5 @@ public final class VideoAttachment {
 		player.setVideoPath(path);
 		dialog.show();
 		dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-		player.start();
 	}
 }
