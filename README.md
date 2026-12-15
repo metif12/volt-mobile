@@ -153,9 +153,9 @@ android/build.sh run        # install and launch on a connected device
 
 The APK is signed with vab's debug key. Android 7.0 (API 24) or newer.
 Release builds use `-prod`, optimize native code for size, and package smaller
-copies of the chat emotes. The ARM APK uses 128-pixel-wide emotes and
-recompresses the archive before signing. The universal APK uses 256-pixel-wide
-emotes. Builds and publishing enforce a 5 MB limit for both APKs.
+copies of the chat emotes. The ARM APK uses 128-pixel-wide emotes and the
+universal APK uses 256-pixel-wide emotes. Both builds recompress the archive
+before signing. Builds and publishing enforce a 5 MB limit for both APKs.
 
 To enable Telegram channel import, set `TELEGRAM_API_ID` and `TELEGRAM_API_HASH`
 in the Android build environment to the

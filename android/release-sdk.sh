@@ -8,7 +8,6 @@ set -euo pipefail
 
 sdk=$(cd -- "${1:?Missing Android SDK directory}" && pwd -P)
 staging="${2:?Missing staging directory}"
-variant="${3:-universal}"
 mkdir -p "$staging/build-tools"
 for entry in "$sdk"/*; do
 	[ "${entry##*/}" = build-tools ] || ln -s "$entry" "$staging/"
@@ -20,12 +19,11 @@ for tools in "$sdk"/build-tools/*; do
 	mkdir "$staged_tools"
 	for tool in "$tools"/*; do
 		case "${tool##*/}" in
-			aapt) continue ;;
-			zipalign) [[ "$variant" != arm ]] || continue ;;
+			aapt|zipalign) continue ;;
 		esac
 		ln -s "$tool" "$staged_tools/"
 	done
-	if [[ "$variant" == arm && -x "$tools/zipalign" ]]; then
+	if [[ -x "$tools/zipalign" ]]; then
 		ln -s "$tools/zipalign" "$staged_tools/zipalign-original"
 		cat > "$staged_tools/zipalign" <<'EOF'
 #!/usr/bin/env bash

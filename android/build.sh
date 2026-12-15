@@ -122,7 +122,7 @@ link_inputs=
 trap 'rm -rf "$package_inputs" ${link_inputs:+"$link_inputs"}' EXIT
 if [[ "$mode" == release* ]]; then
 	release_sdk="$package_inputs/sdk"
-	bash "$script_dir/release-sdk.sh" "${ANDROID_SDK_ROOT:?Set ANDROID_SDK_ROOT to your Android SDK}" "$release_sdk" "$variant"
+	bash "$script_dir/release-sdk.sh" "${ANDROID_SDK_ROOT:?Set ANDROID_SDK_ROOT to your Android SDK}" "$release_sdk"
 	# Clang splits these edits on spaces, so stage the map at a space-free path.
 	link_inputs=$(mktemp -d /tmp/volt-android-link.XXXXXX)
 	cp "$script_dir/libvolt.map" "$link_inputs/libvolt.map"
