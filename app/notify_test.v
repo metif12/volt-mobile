@@ -155,3 +155,18 @@ fn test_recovery_requests_coalesce_while_worker_is_busy() {
 	request_notification_recovery(requests)
 	assert requests.len == 1
 }
+
+fn test_notification_recovery_survives_restart_without_replaying_old_inbox() {
+	assert notification_recovery_start(500, 10000) == 6400
+	assert notification_recovery_start(9900, 10000) == 9900
+	assert notification_recovery_start(0, 10000) == 6400
+	assert notification_recovery_start(11000, 10000) == 6400
+	chat := ApiChat{ id: 7, user1_id: 5, last_msg_id: 3, nr_unread: 3 }
+	page := [ApiMsg{ chat_id: 7, user: 'bob', id: 1, time: 9800 },
+		ApiMsg{ chat_id: 7, user: 'bob', id: 2, time: 9901 },
+		ApiMsg{ chat_id: 7, user: 'bob', id: 3, time: 9990 }]
+	assert missed_notifications(chat, page, notification_recovery_start(9900, 10000), 0).map(it.id) == [
+		2,
+		3,
+	]
+}

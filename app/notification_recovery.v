@@ -6,6 +6,13 @@ module main
 
 import time
 
+// Recover recent unread messages across process death, but never reach
+// back before the current login or replay an entire old inbox.
+fn notification_recovery_start(login_time i64, now i64) i64 {
+	earliest := now - 3600
+	return if login_time > earliest && login_time <= now { login_time } else { earliest }
+}
+
 struct NotificationSnapshot {
 	servers   []ApiServer
 	all_chats []ApiChat
@@ -48,13 +55,28 @@ fn missed_notifications(chat ApiChat, page []ApiMsg, since i64, seen int) []ApiM
 
 // Keep REST reads off both the socket and the live notification worker.
 fn recover_notifications(api Api, since i64, alive fn () bool, requests chan bool, messages chan ApiMsg, mut notifier Notifier) {
-	for {
-		_ := <-requests or { return }
+	// A half-open socket may never call on_open again. Check shortly after startup
+	// even if the first connection fails, and retry independently of it.
+	mut delay := 5 * time.second
+	for alive() {
+		select {
+			_ := <-requests {
+			}
+			delay {
+			}
+		}
+		delay = 2 * time.minute
 		if !alive() {
 			return
 		}
-		snapshot := api.get[NotificationSnapshot]('/allchats') or { continue }
-		notifier.set_api_servers(snapshot.servers)
+		snapshot := api.get[NotificationSnapshot]('/allchats') or {
+			// Keep direct messages working if the aggregate endpoint fails.
+			dms := api.dm_chats() or { continue }
+			NotificationSnapshot{ all_chats: dms }
+		}
+		if snapshot.servers.len > 0 {
+			notifier.set_api_servers(snapshot.servers)
+		}
 		for chat in snapshot.all_chats {
 			if !alive() {
 				return

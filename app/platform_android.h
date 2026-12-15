@@ -477,20 +477,21 @@ static jstring volt_jstring(JNIEnv *env, const char *utf8) {
 	return out;
 }
 
-static void volt_android_notify(int generation, int chat_id, int server_id, int msg_id, const char *sender,
+static int volt_android_notify(int generation, int user_id, int chat_id, int server_id, int msg_id, const char *sender,
 		const char *conversation, const char *text, long long time_ms) {
 	int attached = 0;
 	JNIEnv *env = volt_static_env(&attached);
 	if (env == NULL) {
-		return;
+		return 0;
 	}
 	jmethodID method = (*env)->GetStaticMethodID(env, volt_activity_class, "notifyMessage",
-		"(IIIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;J)V");
+		"(IIIIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;J)Z");
+	jboolean posted = JNI_FALSE;
 	jstring jsender = volt_jstring(env, sender);
 	jstring jconversation = volt_jstring(env, conversation);
 	jstring jtext = volt_jstring(env, text);
 	if (method != NULL && jsender != NULL && jconversation != NULL && jtext != NULL) {
-		(*env)->CallStaticVoidMethod(env, volt_activity_class, method, (jint)generation, (jint)chat_id,
+		posted = (*env)->CallStaticBooleanMethod(env, volt_activity_class, method, (jint)generation, (jint)user_id, (jint)chat_id,
 			(jint)server_id, (jint)msg_id, jsender, jconversation, jtext, (jlong)time_ms);
 	}
 	if (jsender != NULL) {
@@ -503,6 +504,7 @@ static void volt_android_notify(int generation, int chat_id, int server_id, int 
 		(*env)->DeleteLocalRef(env, jtext);
 	}
 	volt_static_release(env, attached);
+	return posted == JNI_TRUE;
 }
 
 // volt_static_call calls a static VActivity method taking one int ("(I)V"),

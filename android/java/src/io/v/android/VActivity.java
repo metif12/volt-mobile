@@ -93,8 +93,6 @@ public class VActivity extends Activity {
 	// The application context, for calls from native threads that may run
 	// while no activity exists.
 	static Context appContext;
-	// Per chat: the newest message notified, so duplicate messages alert once.
-	static final HashMap<Integer, Integer> notifiedIds = new HashMap<Integer, Integer>();
 	// Per chat: the lines its notification shows.
 	static final HashMap<Integer, ArrayList<String[]>> notifiedLines = new HashMap<Integer, ArrayList<String[]>>();
 
@@ -443,45 +441,30 @@ public class VActivity extends Activity {
 			PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 	}
 
-	// Called from the app's socket thread through JNI: adds a message to its
-	// chat's notification. conversation is empty for direct messages and
-	// names the group or channel otherwise.
-	static void notifyMessage(final int generation, final int chatId, final int serverId, final int msgId,
-			final String sender, final String conversation, final String text, final long timeMs) {
-		mainHandler.post(new Runnable() {
-			public void run() {
-				if (ConnectionService.isRunning(generation)) {
-					showMessageNotification(chatId, serverId, msgId, sender, conversation, text, timeMs);
-				}
-			}
-		});
-	}
-
-	private static void showMessageNotification(int chatId, int serverId, int msgId, String sender, String conversation,
-			String text, long timeMs) {
+	// Called on the service's single notification worker. Only acknowledge
+	// a message after Android accepts it, so a failed post can be retried.
+	static boolean notifyMessage(int generation, int userId, int chatId, int serverId, int msgId,
+			String sender, String conversation, String text, long timeMs) {
 		Context ctx = appContext;
-		if (ctx == null) {
-			return;
-		}
-		ArrayList<String[]> lines;
-		synchronized (notifiedIds) {
-			Integer last = notifiedIds.get(chatId);
-			if (last != null && last >= msgId) {
-				return;
+		if (ctx == null || !ConnectionService.isRunning(generation)) return false;
+		try {
+			android.content.SharedPreferences delivered =
+				ctx.getSharedPreferences("message-alerts-" + userId, Context.MODE_PRIVATE);
+			String key = Integer.toString(chatId);
+			if (delivered.getInt(key, 0) >= msgId) return true;
+			NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+			if (!nm.areNotificationsEnabled()) return false;
+			if (Build.VERSION.SDK_INT >= 26) {
+				NotificationChannel channel = nm.getNotificationChannel(CHANNEL_MESSAGES);
+				if (channel == null || channel.getImportance() == NotificationManager.IMPORTANCE_NONE) return false;
 			}
-			notifiedIds.put(chatId, msgId);
-			lines = notifiedLines.get(chatId);
-			if (lines == null) {
-				lines = new ArrayList<String[]>();
-				notifiedLines.put(chatId, lines);
+			ArrayList<String[]> lines;
+			synchronized (notifiedLines) {
+				ArrayList<String[]> previous = notifiedLines.get(chatId);
+				lines = previous == null ? new ArrayList<String[]>() : new ArrayList<String[]>(previous);
 			}
 			lines.add(new String[] {sender, text, Long.toString(timeMs)});
-			while (lines.size() > NOTIFICATION_LINES) {
-				lines.remove(0);
-			}
-			lines = new ArrayList<String[]>(lines);
-		}
-		try {
+			while (lines.size() > NOTIFICATION_LINES) lines.remove(0);
 			Notification.MessagingStyle style = new Notification.MessagingStyle(
 				VoltLanguage.resources(ctx).getText(R.string.notification_you));
 			if (!conversation.isEmpty()) {
@@ -507,10 +490,18 @@ public class VActivity extends Activity {
 			if (Build.VERSION.SDK_INT < 26) {
 				b.setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL);
 			}
-			NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-			nm.notify(NOTIFICATION_TAG, chatId, b.build());
-		} catch (Exception e) {
-			// No permission, or the system refused: the message is still in the app.
+			synchronized (notifiedLines) {
+				if (!ConnectionService.isRunning(generation)) return false;
+				if (ConnectionService.currentViewing() != chatId) {
+					nm.notify(NOTIFICATION_TAG, chatId, b.build());
+					notifiedLines.put(chatId, lines);
+				}
+				delivered.edit().putInt(key, msgId).apply();
+			}
+			return true;
+		} catch (RuntimeException e) {
+			android.util.Log.w("Volt", "Could not post message notification", e);
+			return false;
 		}
 	}
 
@@ -525,7 +516,7 @@ public class VActivity extends Activity {
 		if (client != null) mainHandler.post(new Runnable() {
 			public void run() { client.seenChat(chatId); }
 		});
-		synchronized (notifiedIds) {
+		synchronized (notifiedLines) {
 			notifiedLines.remove(chatId);
 		}
 		NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -558,8 +549,7 @@ public class VActivity extends Activity {
 	}
 
 	static void clearMessageNotificationHistory() {
-		synchronized (notifiedIds) {
-			notifiedIds.clear();
+		synchronized (notifiedLines) {
 			notifiedLines.clear();
 		}
 	}

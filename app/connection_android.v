@@ -12,7 +12,7 @@ fn C.volt_android_connection_alive(generation int) int
 fn C.volt_android_service_viewing() int
 fn C.volt_android_deliver_socket_frame(generation int, frame &u8, size int, call_id &char, caller &char, kind int, expires_at i64)
 fn C.volt_android_next_socket_frame(session int, size &int) &char
-fn C.volt_android_notify(generation int, chat_id int, server_id int, msg_id int, sender &char, conversation &char, text &char, time_ms i64)
+fn C.volt_android_notify(generation int, user_id int, chat_id int, server_id int, msg_id int, sender &char, conversation &char, text &char, time_ms i64) int
 
 // ConnectionService runs in its own process, including during a sticky
 // restart. Its socket and notification worker have no activity dependency.
@@ -28,7 +28,8 @@ fn start_android_connection(path &char, generation int) int {
 	requests := chan bool{cap: 1}
 	mut notifier := &Notifier{}
 	notifier.set_user(s.user_id, s.username)
-	recovery := spawn recover_notifications(api, time.now().unix(), alive, requests, messages, mut notifier)
+	since := notification_recovery_start(os.file_last_mod_unix(session_path), time.now().unix())
+	recovery := spawn recover_notifications(api, since, alive, requests, messages, mut notifier)
 	dir := os.dir(session_path)
 	spawn android_message_notifications(s, api, dir, generation, alive, messages, mut notifier)
 	spawn fn [api, generation, alive, messages, requests, recovery] () {
@@ -91,11 +92,12 @@ fn android_message_notifications(s Session, api Api, dir string, generation int,
 	mut servers_checked := i64(0)
 	for alive() {
 		raw := <-messages or { break }
-		if !notifier.observe(raw) || raw.user_id == s.user_id || raw.user == s.username {
+		if raw.id <= notifier.last_observed(raw.chat_id) {
 			continue
 		}
 		viewing := C.volt_android_service_viewing()
-		if viewing == raw.chat_id {
+		if viewing == raw.chat_id || raw.user_id == s.user_id || raw.user == s.username {
+			notifier.observe(raw)
 			continue
 		}
 		if !raw.is_dm && time.now().unix() - servers_checked >= 60 {
@@ -124,10 +126,14 @@ fn android_message_notifications(s Session, api Api, dir string, generation int,
 				} else {
 					note.text
 				}
-				C.volt_android_notify(generation, note.chat_id, note.server_id, note.msg_id,
+				if C.volt_android_notify(generation, s.user_id, note.chat_id, note.server_id, note.msg_id,
 					&char(note.sender.str), &char(note.conversation.str), &char(text.str),
-					note.time_ms)
+					note.time_ms) == 0 {
+					// Leave failed posts eligible for the next unread check.
+					continue
+				}
 			}
+			notifier.observe(raw)
 		}
 	}
 }
