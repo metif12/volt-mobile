@@ -7,9 +7,9 @@ module main
 import math
 import ui
 
-const quick_reactions = ['👍', '❤️', '🔥', '👏', '😁', '🎉', '👎', '🥰', '🤔',
+const quick_reactions = ['👍', '❤️', '🔥', '😁', '👏', '🎉', '👎', '🥰', '🤔',
 	'😢', '😱', '🤡']
-const quick_reaction_names = ['Thumbs up', 'Heart', 'Fire', 'Clapping hands', 'Grinning face',
+const quick_reaction_names = ['Thumbs up', 'Heart', 'Fire', 'Grinning face', 'Clapping hands',
 	'Party popper', 'Thumbs down', 'Smiling face with hearts', 'Thinking face', 'Crying face',
 	'Face screaming in fear', 'Clown face']
 const reaction_chip_h = 28.0
@@ -64,15 +64,10 @@ fn reaction_picker(b ui.Rect, bottom f64) ui.Element {
 	width := math.min(304.0, b.width - 2 * pad)
 	cell := (width - 16) / 6
 	height := 2 * cell + 16
-	nice_emoji := platform_nice_emoji_state() == nice_emoji_ready
 	mut buttons := []ui.Element{cap: quick_reactions.len}
 	for i, emoji in quick_reactions {
 		buttons << ui.Element{
-			...ui.button('reaction_choice:${emoji}', if emoji == '❤️' && !nice_emoji {
-				'❤︎'
-			} else {
-				emoji
-			},
+			...ui.button('reaction_choice:${emoji}', emoji,
 				ui.rect(8 + (i % 6) * cell, 8 + (i / 6) * cell, cell, cell),
 				box(c_input, 8), centered(c_text, 23, false))
 			accessibility_label: tr(quick_reaction_names[i])
@@ -110,7 +105,7 @@ fn reaction_chip(m MsgItem, reaction ApiReaction, user_id int, frame ui.Rect) ui
 	emoji := reaction.name
 	index := quick_reactions.index(if emoji == '❤' { '❤️' } else { emoji })
 	name := if index >= 0 { tr(quick_reaction_names[index]) } else { emoji }
-	display := if emoji == '❤' && platform_nice_emoji_state() == nice_emoji_ready {
+	display := if emoji == '❤' {
 		'❤️'
 	} else {
 		emoji
