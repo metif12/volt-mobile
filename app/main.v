@@ -112,6 +112,9 @@ fn build() ui.Element {
 	if a.history_search.open && a.screen == .chat {
 		children << history_search_view(a, b, content_top)
 	}
+	if a.storage.open {
+		children << storage_view(mut a, b, content_top)
+	}
 	if a.rename_contact.open {
 		children << contact_rename_dialog(a, b)
 	}
@@ -156,6 +159,10 @@ fn build() ui.Element {
 }
 
 fn go_back(mut a App) {
+	if a.storage.open {
+		close_storage(mut a)
+		return
+	}
 	if a.music.profile.user_id > 0 {
 		close_music_profile(mut a)
 		return
@@ -299,6 +306,11 @@ fn on_event(id string) {
 	mut a := app()
 	if a.call.is_modal(a.call_notice) || (a.call.minimized && id == 'call_restore') {
 		voice_action(mut a, id)
+		volt_refresh()
+		return
+	}
+	if a.storage.open {
+		storage_action(mut a, id)
 		volt_refresh()
 		return
 	}
@@ -470,6 +482,9 @@ fn on_event(id string) {
 		}
 		'open_pinned_messages' {
 			open_pinned_messages(mut a)
+		}
+		'open_storage' {
+			open_storage(mut a)
 		}
 		'open_history_search' {
 			open_history_search(mut a)

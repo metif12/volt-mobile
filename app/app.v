@@ -277,6 +277,7 @@ mut:
 	stickers          StickerPacks
 	image_viewer      ImageViewer
 	media             ChatMedia
+	storage           StorageState
 	// The Android draft's layout and Send tap are processed on the UI thread.
 	composer_layout ComposerLayout
 	typing_outgoing TypingUpdate
@@ -652,6 +653,7 @@ fn logout(mut a App, reason string) {
 	a.message_delete = MessageDelete{}
 	reset_history_search(mut a)
 	a.pin_pending.clear()
+	a.storage = StorageState{}
 	reset_chat_media(mut a)
 	a.image_viewer = ImageViewer{}
 	discard_pending_image(mut a)
@@ -758,6 +760,7 @@ fn open_chat_scope(mut a App, chat ChatItem) {
 	close_contact_rename(mut a)
 	reset_history_search(mut a)
 	a.pin_pending.clear()
+	a.storage = StorageState{}
 	reset_chat_media(mut a)
 	clear_voice_draft(mut a)
 	stop_voice_playback(mut a)

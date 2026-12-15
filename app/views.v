@@ -1468,6 +1468,9 @@ fn settings_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	content << ui.button('open_sticker_packs', tr('Sticker packs') + '  ›', ui.rect(pad, y, row_width,
 		48), bordered_box(c_panel, 10, c_line), centered(c_text, 15, false))
 	y += 56
+	content << ui.button('open_storage', tr('Storage') + '  ›', ui.rect(pad, y, row_width, 48),
+		bordered_box(c_panel, 10, c_line), centered(c_text, 15, false))
+	y += 56
 	rows := [
 		[tr('Server'), base_url.all_after('://')],
 		[tr('Version'), platform_app_version()],
