@@ -73,19 +73,42 @@ fn build() ui.Element {
 	content_top := top + if a.call.minimized { call_return_bar_h } else { 0.0 }
 	has_player := a.music.track.id != '' && a.screen in [.home, .chat, .music, .settings]
 	b := ui.rect(0, 0, full.width, full.height - if has_player { music_player_h } else { 0.0 })
-	mut children := match a.screen {
-		.login { login_screen(a, b, top) }
-		.unlock { unlock_screen(a, b, top) }
-		.home { home_screen(mut a, b, content_top) }
-		.chat {
+	mut children := []ui.Element{}
+	if two_pane(b.width) && a.screen in [.home, .chat] {
+		list_w, content_w := two_pane_widths(b.width)
+		children << ui.view('chat_list_pane', ui.rect(0, 0, list_w, b.height), box(c_bg, 0), home_screen(mut a,
+			ui.rect(0, 0, list_w, b.height), content_top))
+		conversation := if a.screen == .chat {
 			if a.thread_browser.open {
-				thread_browser_view(a, b, content_top)
+				thread_browser_view(a, ui.rect(0, 0, content_w, b.height), content_top)
 			} else {
-				chat_screen(mut a, b, content_top)
+				chat_screen(mut a, ui.rect(0, 0, content_w, b.height), content_top)
 			}
+		} else {
+			[empty_conversation(content_w, b.height)]
 		}
-		.settings { settings_screen(mut a, b, content_top) }
-		.music { music_library_view(a, b, content_top) }
+		children << ui.view('conversation_pane', ui.rect(list_w, 0, content_w, b.height), box(c_bg,
+			0), conversation)
+	} else if two_pane(b.width) && a.screen == .settings {
+		content_w := if b.width > settings_max_w { settings_max_w } else { b.width }
+		children << ui.view('settings_pane', ui.rect((b.width - content_w) / 2, 0, content_w,
+			b.height), box(c_bg, 0), settings_screen(mut a, ui.rect(0, 0, content_w, b.height),
+			content_top))
+	} else {
+		children = match a.screen {
+			.login { login_screen(a, b, top) }
+			.unlock { unlock_screen(a, b, top) }
+			.home { home_screen(mut a, b, content_top) }
+			.chat {
+				if a.thread_browser.open {
+					thread_browser_view(a, b, content_top)
+				} else {
+					chat_screen(mut a, b, content_top)
+				}
+			}
+			.settings { settings_screen(mut a, b, content_top) }
+			.music { music_library_view(a, b, content_top) }
+		}
 	}
 	if a.call.minimized {
 		children << primary_button('call_restore', tr('Return to call'),

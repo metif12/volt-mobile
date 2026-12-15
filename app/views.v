@@ -380,12 +380,23 @@ fn empty_note(text string, y f64, width f64) ui.Element {
 	return label(text, ui.rect(pad, y, width - 2 * pad, 22), centered(c_dim, 15, false))
 }
 
+// empty_conversation fills the wide layout's conversation pane until a chat
+// is open.
+fn empty_conversation(width f64, height f64) ui.Element {
+	return label(tr('Select a chat to start messaging'), ui.rect(0, height / 2 - 12, width, 24),
+		ui.TextStyle{
+		color: c_dim
+		size:  15
+		align: .center
+	})
+}
+
 fn home_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	if a.chat_list_timer == 0 && (a.dms.len > 0 || a.channels.len > 0) {
 		a.chat_list_timer = volt_after(30, fn () {
 			mut a := app()
 			a.chat_list_timer = 0
-			if a.screen == .home {
+			if a.screen == .home || two_pane(volt_bounds().width) {
 				volt_refresh()
 			}
 		})
