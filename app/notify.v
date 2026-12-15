@@ -89,6 +89,9 @@ fn (mut n Notifier) notification(raw ApiMsg, item MsgItem, foreground bool) ?Mes
 	if user_id == 0 || raw.user_id == user_id || raw.user == username {
 		return none
 	}
+	if raw.is_deleted {
+		return none
+	}
 	if foreground && viewing == raw.chat_id {
 		return none
 	}

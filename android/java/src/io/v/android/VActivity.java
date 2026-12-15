@@ -467,17 +467,12 @@ public class VActivity extends Activity {
 			if (last != null && last >= msgId) {
 				return;
 			}
-			notifiedIds.put(chatId, msgId);
-			lines = notifiedLines.get(chatId);
-			if (lines == null) {
-				lines = new ArrayList<String[]>();
-				notifiedLines.put(chatId, lines);
-			}
+			ArrayList<String[]> history = notifiedLines.get(chatId);
+			lines = history == null ? new ArrayList<String[]>() : new ArrayList<String[]>(history);
 			lines.add(new String[] {sender, text, Long.toString(timeMs)});
 			while (lines.size() > NOTIFICATION_LINES) {
 				lines.remove(0);
 			}
-			lines = new ArrayList<String[]>(lines);
 		}
 		try {
 			Notification.MessagingStyle style = new Notification.MessagingStyle(
@@ -508,7 +503,13 @@ public class VActivity extends Activity {
 			NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
 			nm.notify(NOTIFICATION_TAG, chatId, b.build());
 		} catch (Exception e) {
-			// No permission, or the system refused: the message is still in the app.
+			// No permission, or the system refused: the message is still in the
+			// app, and the state stays as it was so the next one still notifies.
+			return;
+		}
+		synchronized (notifiedIds) {
+			notifiedIds.put(chatId, msgId);
+			notifiedLines.put(chatId, lines);
 		}
 	}
 

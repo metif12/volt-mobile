@@ -54,6 +54,12 @@ fn test_own_messages_do_not_notify() {
 	assert n.notification(raw, item, false) == none
 }
 
+fn test_deleted_messages_do_not_notify() {
+	mut n := new_test_notifier()
+	raw, item := live(7, 0, true, 9, 'bob', 'gone')
+	assert n.notification(ApiMsg{ ...raw, is_deleted: true }, item, false) == none
+}
+
 fn test_group_notifies_community_needs_mention() {
 	mut n := new_test_notifier()
 	raw, item := live(8, 1, false, 9, 'bob', 'dinner?')
