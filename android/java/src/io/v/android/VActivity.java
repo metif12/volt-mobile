@@ -16,6 +16,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -27,9 +28,11 @@ import android.graphics.ImageDecoder;
 import android.graphics.Matrix;
 import android.graphics.Rect;
 import android.media.ExifInterface;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
@@ -41,6 +44,8 @@ import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 import android.widget.Toast;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -312,6 +317,14 @@ public class VActivity extends Activity {
 		if (requestCode == VoiceCall.MIC_PERMISSION) voiceCall.permissionResult();
 		if (requestCode == VoiceCall.CAMERA_PERMISSION) voiceCall.cameraPermissionResult();
 		if (requestCode == VoiceMessageAudio.MIC_PERMISSION) voiceMessages.permissionResult();
+		if (requestCode == GALLERY_PERMISSION) {
+			String path = pendingGalleryPath;
+			boolean video = pendingGalleryVideo;
+			pendingGalleryPath = null;
+			if (path != null && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+				saveMediaToGallery(path, video);
+			}
+		}
 	}
 
 	@Override
@@ -811,6 +824,74 @@ public class VActivity extends Activity {
 		runOnUiThread(new Runnable() {
 			public void run() { VideoAttachment.play(VActivity.this, path); }
 		});
+	}
+
+	private static final int GALLERY_PERMISSION = 3;
+	private String pendingGalleryPath;
+	private boolean pendingGalleryVideo;
+
+	// Called from V: copies a downloaded attachment into the photo gallery.
+	// Returns 0 saved, 1 waiting for the storage permission, 2 failed.
+	public int saveToGallery(String path, boolean video) {
+		if (Build.VERSION.SDK_INT < 29
+				&& checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+			pendingGalleryPath = path;
+			pendingGalleryVideo = video;
+			requestPermissions(new String[] {Manifest.permission.WRITE_EXTERNAL_STORAGE}, GALLERY_PERMISSION);
+			return 1;
+		}
+		return saveMediaToGallery(path, video) ? 0 : 2;
+	}
+
+	private boolean saveMediaToGallery(String path, boolean video) {
+		File source = new File(path);
+		if (!source.isFile()) return false;
+		String name = source.getName();
+		String mime = video ? "video/mp4"
+			: name.endsWith(".png") ? "image/png"
+			: name.endsWith(".webp") ? "image/webp"
+			: name.endsWith(".gif") ? "image/gif" : "image/jpeg";
+		try {
+			if (Build.VERSION.SDK_INT < 29) {
+				File dir = new File(Environment.getExternalStoragePublicDirectory(
+					video ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES), "Volt");
+				if (!dir.isDirectory() && !dir.mkdirs()) return false;
+				File target = new File(dir, name);
+				try (InputStream in = new FileInputStream(source);
+						OutputStream out = new FileOutputStream(target)) {
+					copyStream(in, out);
+				}
+				MediaScannerConnection.scanFile(this, new String[] {target.getAbsolutePath()}, null, null);
+				return true;
+			}
+			ContentValues values = new ContentValues();
+			values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+			values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+			values.put(MediaStore.MediaColumns.RELATIVE_PATH,
+				(video ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES) + "/Volt");
+			values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+			Uri target = getContentResolver().insert(video
+				? MediaStore.Video.Media.EXTERNAL_CONTENT_URI : MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+				values);
+			if (target == null) return false;
+			try (InputStream in = new FileInputStream(source);
+					OutputStream out = getContentResolver().openOutputStream(target)) {
+				if (out == null) throw new IOException("No gallery stream");
+				copyStream(in, out);
+			}
+			values.clear();
+			values.put(MediaStore.MediaColumns.IS_PENDING, 0);
+			getContentResolver().update(target, values, null, null);
+			return true;
+		} catch (IOException | RuntimeException e) {
+			return false;
+		}
+	}
+
+	private static void copyStream(InputStream in, OutputStream out) throws IOException {
+		byte[] buffer = new byte[64 * 1024];
+		int read;
+		while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
 	}
 
 	// Called from the native attachment worker.

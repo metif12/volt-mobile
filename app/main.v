@@ -726,6 +726,8 @@ fn on_event(id string) {
 				begin_message_edit(mut a, id.all_after(':').int())
 			} else if id.starts_with('pin:') {
 				toggle_message_pin(mut a, id.all_after(':').int())
+			} else if id.starts_with('save_to_gallery:') {
+				save_message_to_gallery(mut a, id.all_after(':').int())
 			} else if id.starts_with('delete:') {
 				begin_message_delete(mut a, id.all_after(':').int())
 			} else if id.starts_with('reply_jump:') {

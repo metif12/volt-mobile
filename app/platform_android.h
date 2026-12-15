@@ -341,6 +341,26 @@ static void volt_android_play_video(const char *path) {
 	volt_android_release_env(env, activity, attached);
 }
 
+static int volt_android_save_to_gallery(const char *path, int video) {
+	jobject activity = NULL;
+	int attached = 0;
+	JNIEnv *env = volt_android_env(&activity, &attached);
+	if (env == NULL) return 2;
+	jclass cls = (*env)->GetObjectClass(env, activity);
+	jmethodID method = (*env)->GetMethodID(env, cls, "saveToGallery", "(Ljava/lang/String;Z)I");
+	int result = 2;
+	if (method != NULL) {
+		jstring file = (*env)->NewStringUTF(env, path);
+		if (file != NULL) {
+			result = (int)(*env)->CallIntMethod(env, activity, method, file, video ? JNI_TRUE : JNI_FALSE);
+			(*env)->DeleteLocalRef(env, file);
+		}
+	}
+	(*env)->DeleteLocalRef(env, cls);
+	volt_android_release_env(env, activity, attached);
+	return result;
+}
+
 static void volt_android_free_buffer(void *data) {
 	free(data);
 }

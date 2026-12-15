@@ -25,6 +25,8 @@ fn C.volt_android_save_clipboard_image(path &char) int
 fn C.volt_android_pick_photo(png_limit int, shared_uri &char, video bool) int
 fn C.volt_android_play_video(path &char)
 fn C.volt_ios_play_video(path &char)
+fn C.volt_android_save_to_gallery(path &char, video int) int
+fn C.volt_ios_save_to_gallery(path &char, video int, done fn (int)) int
 fn C.volt_android_take_photo(result &C.VoltPhotoResult) int
 fn C.volt_android_free_buffer(data voidptr)
 fn C.volt_ios_pick_photo(png_limit int, translate fn (&char) &char, cb fn ()) int
@@ -260,6 +262,20 @@ fn platform_play_video(path string) {
 		C.volt_ios_play_video(&char(path.str))
 	} $else {
 		os.open_uri(path) or {}
+	}
+}
+
+// platform_save_to_gallery copies a downloaded image or video into the
+// device's photo gallery. Returns 0 saved, 1 permission missing, 2 failed or
+// 3 pending (iOS reports the outcome through gallery_saved).
+fn platform_save_to_gallery(path string, video bool) int {
+	$if android {
+		return C.volt_android_save_to_gallery(&char(path.str), if video { 1 } else { 0 })
+	} $else $if ios {
+		return C.volt_ios_save_to_gallery(&char(path.str), if video { 1 } else { 0 },
+			gallery_saved)
+	} $else {
+		return 2
 	}
 }
 
