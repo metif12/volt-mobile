@@ -118,3 +118,40 @@ fn test_notification_text_is_shortened() {
 	assert short.runes().len == notification_text_max + 1
 	assert short.ends_with('…')
 }
+
+fn test_recovery_only_replays_unread_messages_from_the_connection_gap() {
+	chat := ApiChat{ id: 7, user1_id: 5, last_msg_id: 5, nr_unread: 3 }
+	mut page := []ApiMsg{}
+	for id in 1 .. 7 {
+		page << ApiMsg{ id: id, chat_id: 7, time: 100 + id, user: 'bob' }
+	}
+	assert missed_notifications(chat, page, 100, 0).map(it.id) == [3, 4, 5]
+	assert missed_notifications(chat, page, 104, 0).map(it.id) == [4, 5]
+	assert missed_notifications(chat, page, 100, 4).map(it.id) == [5]
+	assert missed_notifications(chat, page, 100, 5).len == 0
+	assert missed_notifications(chat, page, 100, 0).all(it.is_dm)
+}
+
+fn test_recovery_preserves_community_filter_and_deduplicates_live_messages() {
+	mut n := new_test_notifier()
+	chat := ApiChat{ id: 9, server_id: 2, last_msg_id: 100, nr_unread: 1 }
+	raw, item := live(9, 0, false, 9, 'bob', 'hello')
+	recovered := missed_notifications(chat, [raw], 0, 0)
+	assert recovered.len == 1
+	assert recovered[0].server_id == 2
+	assert n.observe(recovered[0])
+	assert n.notification(recovered[0], item, true) == none
+	assert !n.observe(raw)
+	assert n.last_observed(9) == 100
+	assert n.last_observed(7) == 0
+}
+
+fn test_recovery_requests_coalesce_while_worker_is_busy() {
+	requests := chan bool{cap: 1}
+	request_notification_recovery(requests)
+	request_notification_recovery(requests)
+	assert requests.len == 1
+	assert <-requests
+	request_notification_recovery(requests)
+	assert requests.len == 1
+}

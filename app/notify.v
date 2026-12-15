@@ -29,6 +29,7 @@ mut:
 	username string
 	viewing  int // chat id on screen, or viewing_nothing
 	servers  map[int]NotifyServer
+	observed map[int]int
 }
 
 struct MessageNotification {
@@ -149,4 +150,31 @@ fn viewing_for(a &App) int {
 		.chat { a.chat.id }
 		else { viewing_nothing }
 	}
+}
+
+fn (mut n Notifier) set_api_servers(servers []ApiServer) {
+	n.set_servers(servers.map(ServerItem{
+		id:           it.id
+		name:         it.name
+		long_name:    it.long_name
+		is_community: it.is_community
+	}))
+}
+
+fn (mut n Notifier) last_observed(chat_id int) int {
+	n.mu.lock()
+	defer { n.mu.unlock() }
+	return n.observed[chat_id]
+}
+
+// Include messages suppressed while viewing a chat so a later reconnect
+// cannot turn those into alerts after the user leaves the chat.
+fn (mut n Notifier) observe(raw ApiMsg) bool {
+	n.mu.lock()
+	defer { n.mu.unlock() }
+	if raw.id <= n.observed[raw.chat_id] {
+		return false
+	}
+	n.observed[raw.chat_id] = raw.id
+	return true
 }

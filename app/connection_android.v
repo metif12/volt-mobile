@@ -25,12 +25,17 @@ fn start_android_connection(path &char, generation int) int {
 		return C.volt_android_connection_alive(generation) != 0
 	}
 	messages := chan ApiMsg{cap: 64}
+	requests := chan bool{cap: 1}
+	mut notifier := &Notifier{}
+	notifier.set_user(s.user_id, s.username)
+	recovery := spawn recover_notifications(api, time.now().unix(), alive, requests, messages, mut notifier)
 	dir := os.dir(session_path)
-	spawn android_message_notifications(s, api, dir, generation, alive, messages)
-	spawn fn [api, generation, alive, messages] () {
-		run_socket(api.token, alive, fn [generation] () {
+	spawn android_message_notifications(s, api, dir, generation, alive, messages, mut notifier)
+	spawn fn [api, generation, alive, messages, requests, recovery] () {
+		run_socket(api.token, alive, fn [generation, requests] () {
+			request_notification_recovery(requests)
 			deliver_android_frame(generation, '', VoiceSignal{}, 0)
-		}, fn [generation, alive, messages] (frame string) {
+		}, fn [generation, alive, messages, requests] (frame string) {
 			if !alive() {
 				return
 			}
@@ -60,10 +65,13 @@ fn start_android_connection(path &char, generation int) int {
 					messages <- raw {
 					}
 					else {
+						request_notification_recovery(requests)
 					}
 				}
 			}
 		})
+		requests.close()
+		recovery.wait()
 		messages.close()
 	}()
 	return 1
@@ -74,18 +82,16 @@ fn deliver_android_frame(generation int, frame string, signal VoiceSignal, kind 
 		&char(signal.from_username.str), kind, signal.expires_at)
 }
 
-fn android_message_notifications(s Session, api Api, dir string, generation int, alive fn () bool, messages chan ApiMsg) {
+fn android_message_notifications(s Session, api Api, dir string, generation int, alive fn () bool, messages chan ApiMsg, mut notifier Notifier) {
 	mut crypto := Crypto{
 		api:     api
 		user_id: s.user_id
 		keys:    &KeyCache{}
 	}
-	mut notifier := &Notifier{}
-	notifier.set_user(s.user_id, s.username)
 	mut servers_checked := i64(0)
 	for alive() {
 		raw := <-messages or { break }
-		if raw.user_id == s.user_id || raw.user == s.username {
+		if !notifier.observe(raw) || raw.user_id == s.user_id || raw.user == s.username {
 			continue
 		}
 		viewing := C.volt_android_service_viewing()
@@ -94,12 +100,7 @@ fn android_message_notifications(s Session, api Api, dir string, generation int,
 		}
 		if !raw.is_dm && time.now().unix() - servers_checked >= 60 {
 			if servers := api.servers() {
-				notifier.set_servers(servers.map(ServerItem{
-					id:           it.id
-					name:         it.name
-					long_name:    it.long_name
-					is_community: it.is_community
-				}))
+				notifier.set_api_servers(servers)
 				servers_checked = time.now().unix()
 			}
 		}
