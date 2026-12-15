@@ -71,6 +71,10 @@ fn apply_message_change(mut a App, msg MsgItem) {
 	if a.screen != .chat || a.chat.id != msg.chat_id {
 		return
 	}
+	if a.chat_pins.any(it.id == msg.id) || msg.pinned_at > 0 {
+		// The pinned bar reloads on the next build.
+		a.chat_pins_loaded = false
+	}
 	if msg.id == a.chat.thread_id {
 		update_thread_root(mut a, msg)
 		return

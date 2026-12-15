@@ -1109,9 +1109,46 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 	return ui.view('bubble:${key}', frame, bg, content)
 }
 
+// pinned_bar shows the latest pin; tapping cycles to the previous one.
+fn pinned_bar(a &App, b ui.Rect, y f64) ui.Element {
+	pin := a.chat_pins[a.pin_index]
+	mut text := display_message_text(pin, a.active_language)
+	if text == '' {
+		text = tr('Pinned message')
+	}
+	width := b.width - 2 * pad
+	text_w := math.max(1.0, width - 84)
+	return ui.view('pinned_bar', ui.rect(pad, y, width, 32), bordered_box(c_input, 16, c_line),
+		[
+		ui.Element{
+			...ui.button('open_pinned_messages', '≡ƒôî', ui.rect(0, 0, 40, 32), ui.BoxStyle{
+				transparent: true
+			}, centered(c_accent, 15, false))
+			accessibility_label: tr('Pinned messages')
+		},
+		ui.Element{
+			...ui.button_view('pinned_jump', ui.rect(40, 0, text_w, 32), ui.BoxStyle{
+				transparent: true
+			}, [
+				label(text, ui.rect(0, 0, text_w, 32), style(c_text, 13, false)),
+			])
+			accessibility_label: tr('Show pinned message')
+		},
+		ui.Element{
+			...ui.button('pinned_hide', '├ù', ui.rect(40 + text_w, 0, 44, 32), ui.BoxStyle{
+				transparent: true
+			}, centered(c_dim, 18, false))
+			accessibility_label: tr('Hide pinned message')
+		},
+	])
+}
+
 fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	mut out := []ui.Element{}
 	in_thread := a.chat.thread_id > 0
+	if !in_thread {
+		load_chat_pins(mut a)
+	}
 	chat_name := if a.chat.server_id > 0 { '# ${a.chat.name}' } else { a.chat.display_name() }
 	title := if in_thread { tr('Thread') } else { chat_name }
 	subtitle := if in_thread {
@@ -1149,15 +1186,14 @@ fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	status_h := if status != '' { 28.0 } else { 0.0 }
 	reply_h := if a.reply_to_id > 0 { reply_quote_h + 2 * reply_gap } else { 0.0 }
 	root_h := if in_thread { reply_quote_h + 2 * reply_gap } else { 0.0 }
-	pins_h := if in_thread { 0.0 } else { 40.0 }
+	pins_h := if in_thread || a.chat_pins.len == 0 || a.pins_hidden { 0.0 } else { 40.0 }
 	list_y := top + header_h + root_h + pins_h
 	if in_thread {
 		out << reply_quote('thread_root', 0, a.chat, a.thread_root, pad, top + header_h + reply_gap,
 			b.width - 2 * pad, show_deleted: a.is_admin)
 	}
-	if !in_thread {
-		out << secondary_button('open_pinned_messages', tr('Pinned messages'),
-			ui.rect(pad, top + header_h + 4, b.width - 2 * pad, 32), true)
+	if !in_thread && a.chat_pins.len > 0 && !a.pins_hidden {
+		out << pinned_bar(a, b, top + header_h + 4)
 	}
 	can_send := thread_can_send(a)
 	bar_w := b.width - 2 * pad

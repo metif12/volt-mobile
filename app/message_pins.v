@@ -51,6 +51,74 @@ fn (api Api) set_message_pin(chat_id int, message_id int, pinned bool) !ApiMsg {
 	return json2.decode[ApiMsg](body)
 }
 
+// newest_pins keeps the pinned messages, the newest pin first.
+fn newest_pins(pins []MsgItem) []MsgItem {
+	mut pinned := pins.filter(it.pinned_at > 0)
+	pinned.sort(a.pinned_at > b.pinned_at)
+	return pinned
+}
+
+// next_pin_index moves the pinned bar to the previous pin, wrapping around.
+fn next_pin_index(index int, count int) int {
+	if count <= 0 {
+		return 0
+	}
+	return (index + 1) % count
+}
+
+// load_chat_pins fetches the open chat's pins for the bar under the header.
+fn load_chat_pins(mut a App) {
+	if a.screen != .chat || a.chat.id <= 0 || a.chat.thread_id != 0 {
+		return
+	}
+	if a.chat_pins_chat != a.chat.id {
+		a.chat_pins_chat = a.chat.id
+		a.chat_pins = []
+		a.chat_pins_loaded = false
+		a.chat_pins_loading = false
+		a.pin_index = 0
+		a.pins_hidden = false
+	}
+	if a.chat_pins_loaded || a.chat_pins_loading {
+		return
+	}
+	a.chat_pins_loading = true
+	gen := a.session_gen
+	chat_id := a.chat.id
+	c := a.crypto()
+	spawn fn [gen, chat_id, c] () {
+		mut cr := c
+		mut pins := []MsgItem{}
+		mut loaded := false
+		if raw := c.api.get[[]ApiMsg]('/chats/${chat_id}/pins') {
+			mut tried := map[string]bool{}
+			for pin in raw {
+				pins << cr.decrypt_item(pin, mut tried)
+			}
+			loaded = true
+		}
+		post(gen, fn [chat_id, pins, loaded] (mut a App) {
+			if a.screen != .chat || a.chat.id != chat_id || a.chat_pins_chat != chat_id {
+				return
+			}
+			a.chat_pins_loading = false
+			a.chat_pins_loaded = true
+			if !loaded {
+				return
+			}
+			previous := if a.chat_pins.len > 0 { a.chat_pins[0].id } else { 0 }
+			a.chat_pins = newest_pins(pins)
+			if a.chat_pins.len > 0 && a.chat_pins[0].id != previous {
+				// A newly pinned message brings the bar back.
+				a.pins_hidden = false
+			}
+			if a.pin_index >= a.chat_pins.len {
+				a.pin_index = 0
+			}
+		})
+	}()
+}
+
 fn open_pinned_messages(mut a App) {
 	if a.screen != .chat || a.chat.id <= 0 || a.chat.thread_id != 0 {
 		return

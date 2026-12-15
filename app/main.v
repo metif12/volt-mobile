@@ -471,6 +471,16 @@ fn on_event(id string) {
 		'open_pinned_messages' {
 			open_pinned_messages(mut a)
 		}
+		'pinned_jump' {
+			if a.chat_pins.len > 0 {
+				pin := a.chat_pins[a.pin_index]
+				a.pin_index = next_pin_index(a.pin_index, a.chat_pins.len)
+				jump_to_chat_message(mut a, pin.id)
+			}
+		}
+		'pinned_hide' {
+			a.pins_hidden = true
+		}
 		'open_history_search' {
 			open_history_search(mut a)
 		}
