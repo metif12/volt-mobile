@@ -662,6 +662,8 @@ struct MsgRow {
 	lines         []MessageLine
 	image_w       f64 // An image message's box; 0 for text.
 	image_h       f64
+	preview_url   string // A link preview card under the text, when ready.
+	preview_h     f64
 	reactions     []ui.Rect
 }
 
@@ -791,6 +793,18 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 			inner_w = math.max(inner_w, math.ceil(line_width) + 2)
 			body_h = math.max(line_h, body_h)
 		}
+		mut preview_url := ''
+		mut preview_h := 0.0
+		url := link_preview_url(m)
+		if url != '' {
+			if st := app().link_previews[url] {
+				if st.status == .ready {
+					preview_url = url
+					preview_h = link_preview_h + link_preview_gap
+					inner_w = math.max(inner_w, math.min(inner_limit, link_preview_w))
+				}
+			}
+		}
 		status := message_change_label(m)
 		change_space := if status != '' { edited_message_h } else { 0.0 }
 		if change_space > 0 {
@@ -800,7 +814,7 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 			inner_w = math.max(inner_w, 285)
 		}
 		end := y + 2 * bubble_pad_y + meta_space + quote_space + body_h + change_space + reaction_space +
-			bot_keyboard_height(m)
+			bot_keyboard_height(m) + preview_h
 		layout.rows << MsgRow{
 			y:             y
 			end:           end
@@ -810,6 +824,8 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 			lines:         lines
 			image_w:       image_w
 			image_h:       image_h
+			preview_url:   preview_url
+			preview_h:     preview_h
 			reactions:     reactions
 		}
 		y = end
@@ -1072,6 +1088,17 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 		}
 		if row.lines.len == 0 {
 			ty += line_h
+		}
+		if row.preview_h > 0 {
+			content << link_preview_card(mut a, row.preview_url, ui.rect(bubble_pad_x, ty,
+				math.min(w, link_preview_w), link_preview_h))
+			ty += row.preview_h
+		} else {
+			url := link_preview_url(m)
+			if url != '' {
+				// Fetch only once the message is on screen.
+				link_preview(mut a, url)
+			}
 		}
 	}
 	change_label := message_change_label(m)
