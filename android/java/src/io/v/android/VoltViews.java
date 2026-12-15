@@ -22,6 +22,7 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -30,7 +31,9 @@ import android.util.Log;
 import android.util.LruCache;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewGroup.LayoutParams;
@@ -67,6 +70,7 @@ final class VoltViews {
 	private static final int ACCESSIBILITY_HIDDEN = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS;
 	private static final int RIPPLE_COLOR = 0x227f9dc7;
 	private static final int SCROLL_MOUNT_STEP_DP = 24;
+	private static final int PULL_REFRESH_DP = 64;
 	private static final int IMAGE_CACHE_BYTES = 12 * 1024 * 1024;
 
 	final FrameLayout root;
@@ -340,7 +344,7 @@ final class VoltViews {
 			case "view":
 				return new FrameLayout(activity);
 			case "scroll":
-				return new NativeScroll(activity);
+				return new NativeScroll(activity, node.getString("id"));
 			case "label":
 				return new TextView(activity);
 			case "button":
@@ -650,15 +654,107 @@ final class VoltViews {
 
 	private final class NativeScroll extends ScrollView {
 		final FrameLayout content;
+		private final String id;
+		private final boolean pullRefresh;
+		private final Paint pullPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 		private Integer requestedOffset;
 		int renderedY;
+		private float pullStartY;
+		private float pullDistance;
+		private boolean pulling;
+		private boolean pullArmed;
+		private boolean refreshing;
+		private long refreshStart;
 
-		NativeScroll(Context context) {
+		NativeScroll(Context context, String id) {
 			super(context);
+			this.id = id;
+			pullRefresh = id.startsWith("list_");
 			setFillViewport(true);
 			setDescendantFocusability(FOCUS_AFTER_DESCENDANTS);
 			content = new FrameLayout(context);
 			addView(content, new ScrollView.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+		}
+
+		// Pulling down at the top of a list reloads it. The drag is tracked
+		// here rather than read from the scroll offset, so the gesture does
+		// not depend on how the platform draws overscroll.
+		@Override public boolean dispatchTouchEvent(MotionEvent event) {
+			if (pullRefresh) trackPull(event);
+			return super.dispatchTouchEvent(event);
+		}
+
+		private void trackPull(MotionEvent event) {
+			if (refreshing) return;
+			switch (event.getActionMasked()) {
+				case MotionEvent.ACTION_DOWN:
+					pullStartY = event.getY();
+					pullDistance = 0;
+					pullArmed = false;
+					pulling = getScrollY() <= 0;
+					break;
+				case MotionEvent.ACTION_MOVE:
+					if (!pulling) break;
+					if (getScrollY() > 0) {
+						// The drag scrolled the list instead: not a pull.
+						pulling = false;
+						pullDistance = 0;
+						invalidate();
+						break;
+					}
+					pullDistance = Math.max(0, (event.getY() - pullStartY) / density);
+					boolean armed = pullDistance >= PULL_REFRESH_DP;
+					if (armed != pullArmed) {
+						pullArmed = armed;
+						if (armed) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+					}
+					invalidate();
+					break;
+				case MotionEvent.ACTION_UP:
+				case MotionEvent.ACTION_CANCEL:
+					if (event.getActionMasked() == MotionEvent.ACTION_UP && pulling && pullArmed) startPullRefresh();
+					pulling = false;
+					pullArmed = false;
+					pullDistance = 0;
+					invalidate();
+					break;
+			}
+		}
+
+		private void startPullRefresh() {
+			refreshing = true;
+			refreshStart = SystemClock.uptimeMillis();
+			event("refresh:" + id);
+			postInvalidateOnAnimation();
+		}
+
+		@Override protected void dispatchDraw(Canvas canvas) {
+			super.dispatchDraw(canvas);
+			if (!pullRefresh) return;
+			if (refreshing) {
+				float elapsed = (SystemClock.uptimeMillis() - refreshStart) / 1000f;
+				if (elapsed < 1.2f) {
+					drawPullIndicator(canvas, 1, elapsed * 360);
+					postInvalidateOnAnimation();
+					return;
+				}
+				refreshing = false;
+			}
+			if (pullDistance > 0) {
+				drawPullIndicator(canvas, Math.min(1, pullDistance / PULL_REFRESH_DP), pullDistance * 3);
+			}
+		}
+
+		private void drawPullIndicator(Canvas canvas, float progress, float angle) {
+			float radius = 9 * density;
+			float cx = getWidth() / 2f;
+			float cy = 22 * density;
+			pullPaint.setStyle(Paint.Style.STROKE);
+			pullPaint.setStrokeWidth(2 * density);
+			pullPaint.setStrokeCap(Paint.Cap.ROUND);
+			pullPaint.setColor(pullArmed || refreshing ? 0xff96a3ff : 0xff9298ac);
+			pullPaint.setAlpha((int)Math.min(255, 255 * progress));
+			canvas.drawArc(new RectF(cx - radius, cy - radius, cx + radius, cy + radius), angle, 270, false, pullPaint);
 		}
 
 		void applyOffset(int offset) {

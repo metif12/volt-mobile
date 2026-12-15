@@ -765,6 +765,8 @@ fn on_event(id string) {
 						break
 					}
 				}
+			} else if id.starts_with('refresh:') {
+				refresh_list(mut a, id.all_after(':'))
 			}
 		}
 	}

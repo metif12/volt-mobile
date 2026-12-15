@@ -716,6 +716,26 @@ fn load_home(mut a App) {
 	}()
 }
 
+// refresh_list reloads the data behind a list the user pulled down.
+fn refresh_list(mut a App, id string) {
+	$if ios {
+		// Stop the native refresh spinner once the reload has had time to finish.
+		volt_after(0.8, fn [id] () {
+			ui.end_pull_refresh(id)
+		})
+	}
+	if a.screen != .home || a.busy {
+		return
+	}
+	if id.starts_with('list_channels_') {
+		if a.server.id > 0 {
+			open_server(mut a, a.server)
+		}
+		return
+	}
+	load_home(mut a)
+}
+
 fn open_server(mut a App, server ServerItem) {
 	a.server = server
 	a.channels = []
