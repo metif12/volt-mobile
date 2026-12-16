@@ -236,6 +236,15 @@ fn login_screen(a &App, b ui.Rect, top f64) []ui.Element {
 			form_h += 18
 		}
 	}
+	form << secondary_button('register', tr('Create account'), ui.rect(card_pad, form_h,
+		field_w, 44), !a.busy)
+	form_h += 50
+	for line in volt_wrap_text_to_width(tr('Sign up in your browser, then return here to sign in.'),
+		style(c_dim, 13, false), field_w) {
+		form << label(line, ui.rect(card_pad, form_h, field_w, 18), centered(c_dim, 13, false))
+		form_h += 18
+	}
+	form_h += 12
 	language := language_setting(a, ui.rect(card_pad, form_h, field_w, 0))
 	form << language
 	form_h += language.frame.height + 18

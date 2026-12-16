@@ -37,17 +37,20 @@ fn test_mobile_login_renders_the_selected_language() {
 	a.language = .russian
 	russian := login_screen(a, bounds, 0).last()
 	assert russian.children.any(it.id == 'login_user' && it.placeholder == 'Имя пользователя')
+	assert russian.children.any(it.id == 'register' && it.text == 'Создать аккаунт')
 	assert russian.children.any(it.id == 'login' && it.text == 'Войти')
 	a.active_language = .japanese
 	a.language = .japanese
 	japanese := login_screen(a, bounds, 0).last()
 	assert japanese.children.any(it.id == 'login_user' && it.placeholder == 'ユーザー名')
+	assert japanese.children.any(it.id == 'register' && it.text == 'アカウントを作成')
 	assert japanese.children.any(it.id == 'login' && it.text == 'ログイン')
 	picker := japanese.children.filter(it.id == 'interface_language')[0]
 	assert picker.children.any(it.id == 'language:ja' && it.accessibility_label == '日本語, 選択済み')
 	a.active_language = .english
 	a.language = .english
 	english := login_screen(a, bounds, 0).last()
+	assert english.children.any(it.id == 'register' && it.text == 'Create account')
 	assert english.children.any(it.id == 'login' && it.text == 'Sign in')
 }
 

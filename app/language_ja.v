@@ -330,6 +330,8 @@ const japanese_text = {
 	'Show my messages on the left': '自分のメッセージを左側に表示'
 	'Show in chat': 'チャットで表示'
 	'Show {name} from {author} in chat': '{author}の「{name}」をチャットで表示'
+	'Create account': 'アカウントを作成'
+	'Sign up in your browser, then return here to sign in.': 'ブラウザで登録後、ここに戻ってログインしてください。'
 	'Sign in': 'ログイン'
 	'Sign out': 'ログアウト'
 	'Signing in…': 'ログイン中…'

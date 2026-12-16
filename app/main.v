@@ -496,6 +496,15 @@ fn on_event(id string) {
 		'open_history_search' {
 			open_history_search(mut a)
 		}
+		'register' {
+			if a.screen == .login && !a.busy {
+				a.status = if platform_open_browser(base_url + '/register', false) {
+					''
+				} else {
+					'Could not open the link'
+				}
+			}
+		}
 		'login_next' {
 			volt_focus('login_pass')
 		}

@@ -333,6 +333,8 @@ const russian_text = {
 	'Show my messages on the left': 'Показывать мои сообщения слева'
 	'Show in chat': 'Показать в чате'
 	'Show {name} from {author} in chat': 'Показать «{name}» от {author} в чате'
+	'Create account': 'Создать аккаунт'
+	'Sign up in your browser, then return here to sign in.': 'Зарегистрируйтесь в браузере, затем вернитесь сюда и войдите.'
 	'Sign in': 'Войти'
 	'Sign out': 'Выйти'
 	'Signing in…': 'Вход…'
