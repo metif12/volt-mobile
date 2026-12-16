@@ -9,8 +9,8 @@ import ui
 
 fn video_attachment_button(mut a App, msg MsgItem, frame ui.Rect) ui.Element {
 	if msg.file.blurred && !a.revealed_images[msg.file.id] {
-		return ui.button('image_reveal:${msg.file.id}', tr('Reveal video'), frame, box(c_panel, 8),
-			centered(c_accent, 13, true))
+		return ui.button('image_reveal:${msg.file.id}', tr('Reveal video'), frame, box(theme().panel, 8),
+			centered(theme().accent, 13, true))
 	}
 	mut caption := tr('Download video')
 	mut enabled := true
@@ -36,10 +36,10 @@ fn video_attachment_button(mut a App, msg MsgItem, frame ui.Rect) ui.Element {
 		}
 	}
 	if enabled {
-		return ui.button('video:${msg.id}', caption, frame, box(c_panel, 8),
-			centered(c_accent, 13, true))
+		return ui.button('video:${msg.id}', caption, frame, box(theme().panel, 8),
+			centered(theme().accent, 13, true))
 	}
-	return label(caption, frame, centered(c_dim, 13, false))
+	return label(caption, frame, centered(theme().dim, 13, false))
 }
 
 fn open_video_attachment(mut a App, message_id int) {

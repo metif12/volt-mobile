@@ -155,11 +155,11 @@ fn reply_quote(mut a App, id string, target int, source MsgItem, x f64, y f64, w
 	bg := if show_deleted {
 		deleted_message_box()
 	} else { ui.BoxStyle{
-		bg:       c_panel
+		bg:       theme().panel
 		radius:   8
-		gradient: ui.linear_gradient(0, ui.gradient_stop(c_accent, 0),
-			ui.gradient_stop(c_accent, stripe), ui.gradient_stop(c_panel, stripe),
-			ui.gradient_stop(c_panel, 1))
+		gradient: ui.linear_gradient(0, ui.gradient_stop(theme().accent, 0),
+			ui.gradient_stop(theme().accent, stripe), ui.gradient_stop(theme().panel, stripe),
+			ui.gradient_stop(theme().panel, 1))
 	} }
 	author, text := if show_deleted {
 		tr('Message deleted'), deleted_message_preview(a.chat, source)
@@ -179,8 +179,8 @@ fn reply_quote(mut a App, id string, target int, source MsgItem, x f64, y f64, w
 			left += 38
 		}
 	}
-	content << label(author, ui.rect(left, 4, w - left - 10, 18), style(c_accent_text, 12, true))
-	content << label(text, ui.rect(left, 22, w - left - 10, 18), style(c_dim, 12, false))
+	content << label(author, ui.rect(left, 4, w - left - 10, 18), style(theme().accent_text, 12, true))
+	content << label(text, ui.rect(left, 22, w - left - 10, 18), style(theme().dim, 12, false))
 	if target > 0 {
 		return ui.Element{
 			...ui.button_view(id, frame, bg, content)

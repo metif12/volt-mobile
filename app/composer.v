@@ -144,7 +144,7 @@ fn wrap_composer_paragraph(mut rows []ComposerRow, widths TextWidths, from int, 
 }
 
 fn chat_composer(mut a App, placeholder string, x f64, width f64, available_height f64) (ui.Element, f64) {
-	text_style := style(c_text, composer_font_size, false)
+	text_style := style(theme().text, composer_font_size, false)
 	background := ui.BoxStyle{ transparent: true }
 	$if android {
 		value := if a.composer_seed != '' { a.composer_seed } else { volt_text('composer') }
@@ -250,7 +250,7 @@ $if !android {
 		]
 		if value == '' && !focused {
 			children << label(placeholder, ui.rect(composer_text_inset, composer_text_inset,
-				text_width, composer_line_height), style(c_dim, composer_font_size, false))
+				text_width, composer_line_height), style(theme().dim, composer_font_size, false))
 		}
 		// The custom renderer draws selections in its text area. Draw the collapsed
 		// insertion point over it, using the wrapped row and live scroll offset.
@@ -263,7 +263,7 @@ $if !android {
 			top := math.max(y, composer_text_inset)
 			bottom := math.min(y + composer_line_height - 4, height - composer_text_inset)
 			if bottom > top {
-				children << ui.view('', ui.rect(caret_x, top, 2, bottom - top), box(c_text, 0), [])
+				children << ui.view('', ui.rect(caret_x, top, 2, bottom - top), box(theme().text, 0), [])
 			}
 		}
 		return ui.view('', ui.rect(x, composer_pad, width, height), ui.BoxStyle{

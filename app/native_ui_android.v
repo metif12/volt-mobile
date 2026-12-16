@@ -82,6 +82,7 @@ struct AndroidNode {
 	flags       int
 	text        string
 	hint        string
+	hint_color  u32
 	path        string
 	enabled     bool
 	press       bool
@@ -140,6 +141,7 @@ fn append_android_node(mut nodes []AndroidNode, el ui.Element, parent int, index
 		flags:       android_font_flags(t)
 		text:        el.text
 		hint:        el.placeholder
+		hint_color:  theme().dim
 		path:        el.image_path
 		enabled:     el.enabled
 		press:       press

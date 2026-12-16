@@ -237,9 +237,9 @@ fn history_search_view(a &App, b ui.Rect, top f64) ui.Element {
 	mut results := []ui.Element{}
 	if status != '' {
 		results << label(status, ui.rect(pad, 0, w, status_h), style(if search.error == '' {
-			c_dim
+			theme().dim
 		} else {
-			c_danger
+			theme().danger
 		}, 13, false))
 	}
 	end_y := status_h + search_row_h * f64(search.results.len)
@@ -257,11 +257,11 @@ fn history_search_view(a &App, b ui.Rect, top f64) ui.Element {
 		message := search.results[i]
 		y := status_h + search_row_h * f64(i)
 		results << ui.button_view('search_jump:${message.id}', ui.rect(pad, y, w,
-			search_row_h - 6), box(c_panel, 9), [
+			search_row_h - 6), box(theme().panel, 9), [
 			label('${a.chat.message_name(message)} · ${clock_time(message.time)}', ui.rect(12, 7,
-				w - 24, 20), style(c_accent_text, 12, true)),
+				w - 24, 20), style(theme().accent_text, 12, true)),
 			label(search_result_text(message, a.active_language), ui.rect(12, 28, w - 24, 24),
-				style(c_text, 14, false)),
+				style(theme().text, 14, false)),
 		])
 	}
 	if search.pins && search.error != '' {
@@ -271,14 +271,14 @@ fn history_search_view(a &App, b ui.Rect, top f64) ui.Element {
 	title := if search.pins { tr('Pinned messages') } else { tr('Search messages') }
 	mut children := [
 		page_header(b.width, top, title, '', true, false, false, false, false),
-		ui.scroll(scroll_id, ui.rect(0, list_y, b.width, list_h), c_bg, results),
+		ui.scroll(scroll_id, ui.rect(0, list_y, b.width, list_h), theme().bg, results),
 	]
 	if !search.pins {
 		children << ui.text_field_with_submit(search_field, 'search_submit', tr('Search this conversation'), search.query,
-			ui.rect(pad, field_y, w - 82, 44), field_box(), style(c_text, 15, false),
+			ui.rect(pad, field_y, w - 82, 44), field_box(), style(theme().text, 15, false),
 			ui.keyboard_default)
 		children << primary_button('search_submit', tr('Search'), ui.rect(b.width - pad - 74, field_y, 74, 44),
 			true)
 	}
-	return ui.view('history_search', b, box(c_bg, 0), children)
+	return ui.view('history_search', b, box(theme().bg, 0), children)
 }

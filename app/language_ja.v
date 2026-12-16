@@ -327,6 +327,8 @@ const japanese_text = {
 	'Use nice emoji': 'きれいな絵文字を使う'
 	'Downloading emoji…': '絵文字をダウンロード中…'
 	'Could not download the emoji. Try again.': '絵文字をダウンロードできませんでした。もう一度お試しください。'
+	'Dark theme': 'ダークテーマ'
+	'Could not save theme': 'テーマを保存できませんでした'
 	'Show my messages on the left': '自分のメッセージを左側に表示'
 	'Show in chat': 'チャットで表示'
 	'Show {name} from {author} in chat': '{author}の「{name}」をチャットで表示'

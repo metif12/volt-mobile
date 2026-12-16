@@ -86,11 +86,11 @@ fn message_actions_dialog(actions []MessageAction, b ui.Rect, top f64, bottom f6
 				ui.TextStyle{})
 			accessibility_role: 'presentation'
 		},
-		ui.view('message_actions_panel', ui.rect((b.width - width) / 2, y, width, height), box(c_panel, 12), [
-			label(tr('Message actions'), ui.rect(12, 8, width - 24, 28), centered(c_text, 16, true)),
-			ui.scroll('message_actions_list', ui.rect(12, heading_h, width - 24, list_h), c_panel, rows),
+		ui.view('message_actions_panel', ui.rect((b.width - width) / 2, y, width, height), box(theme().panel, 12), [
+			label(tr('Message actions'), ui.rect(12, 8, width - 24, 28), centered(theme().text, 16, true)),
+			ui.scroll('message_actions_list', ui.rect(12, heading_h, width - 24, list_h), theme().panel, rows),
 			link_button('cancel_message_actions', tr('Cancel'), ui.rect(12, heading_h + list_h + 4,
-				width - 24, button_h), c_accent),
+				width - 24, button_h), theme().accent),
 		]),
 	])
 }

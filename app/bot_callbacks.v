@@ -63,19 +63,19 @@ fn bot_keyboard_buttons(a &App, m MsgItem, x f64, y f64, width f64) []ui.Element
 			pending := a.bot_callback.pending && a.bot_callback.chat_id == m.chat_id
 				&& a.bot_callback.message_id == m.id
 			text_style := ui.TextStyle{
-				color: if pending { c_dim } else { c_accent_text }
+				color: if pending { theme().dim } else { theme().accent_text }
 				size:  13
 				bold:  true
 				align: .center
 				lines: 2
 			}
 			if pending {
-				elements << ui.view('', frame, box(c_input, 8), [
+				elements << ui.view('', frame, box(theme().input, 8), [
 					label(button.text, ui.rect(0, 0, cell_w, bot_button_height), text_style),
 				])
 			} else {
 				elements << ui.button('bot_callback:${m.id}:${m.revision}:${r}:${c}', button.text,
-					frame, box(c_input, 8), text_style)
+					frame, box(theme().input, 8), text_style)
 			}
 		}
 	}
@@ -148,16 +148,16 @@ fn bot_callback_feedback(state BotCallbackState, bounds ui.Rect, top f64) ui.Ele
 	x := (bounds.width - width) / 2
 	if state.alert {
 		return ui.view('', bounds, ui.BoxStyle{ bg: 0x000000, opacity: 0.4 }, [
-			ui.view('', ui.rect(x, (bounds.height - 170) / 2, width, 170), box(c_panel, 12), [
+			ui.view('', ui.rect(x, (bounds.height - 170) / 2, width, 170), box(theme().panel, 12), [
 				label(state.notice, ui.rect(14, 12, width - 28, 94),
-					ui.TextStyle{ color: c_text, size: 14, align: .center, lines: 5 }),
+					ui.TextStyle{ color: theme().text, size: 14, align: .center, lines: 5 }),
 				ui.button('dismiss_bot_callback', tr('OK'), ui.rect(14, 111, width - 28, 44),
-					box(c_input, 8), ui.TextStyle{ color: c_accent_text, size: 14, align: .center }),
+					box(theme().input, 8), ui.TextStyle{ color: theme().accent_text, size: 14, align: .center }),
 			]),
 		])
 	}
-	return ui.view('', ui.rect(x, top + 62, width, 64), box(c_input, 12), [
+	return ui.view('', ui.rect(x, top + 62, width, 64), box(theme().input, 12), [
 		label(state.notice, ui.rect(10, 5, width - 20, 54),
-			ui.TextStyle{ color: c_text, size: 13, align: .center, lines: 3 }),
+			ui.TextStyle{ color: theme().text, size: 13, align: .center, lines: 3 }),
 	])
 }

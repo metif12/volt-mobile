@@ -32,7 +32,7 @@ fn message_code_spans(source string, language string, base ui.TextStyle) []Messa
 		else { ui.code_tokens(source, ui.code_language(language)) }
 	}
 	tokens.sort(a.start < b.start)
-	palette := ui.code_editor_theme(true)
+	palette := ui.code_editor_theme(app().dark_theme)
 	return tokens.filter(it.kind !in [.plain, .operator, .punctuation, .embedded]).map(MessageSpan{
 		start: it.start
 		end:   it.end

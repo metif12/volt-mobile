@@ -71,10 +71,10 @@ fn display_name_setting(a &App, frame ui.Rect) ui.Element {
 	state := a.display_name
 	title := tr('Display name')
 	mut children := [
-		label(title, ui.rect(14, 10, width, 23), style(c_text, 15, true)),
+		label(title, ui.rect(14, 10, width, 23), style(theme().text, 15, true)),
 		ui.Element{
 			...ui.text_field_with_submit(display_name_field, 'save_display_name', a.username,
-				state.value, ui.rect(14, 38, width, 42), field_box(), style(c_text, 15, false),
+				state.value, ui.rect(14, 38, width, 42), field_box(), style(theme().text, 15, false),
 				ui.keyboard_default)
 			accessibility_label: title
 			autocorrect:         false
@@ -87,7 +87,7 @@ fn display_name_setting(a &App, frame ui.Rect) ui.Element {
 		error_text(state.error)
 	}
 	children << label(notice, ui.rect(14, 86, width, 38), ui.TextStyle{
-		color: if state.error == '' { c_dim } else { c_danger }
+		color: if state.error == '' { theme().dim } else { theme().danger }
 		size:  13
 		lines: 2
 	})
@@ -99,10 +99,10 @@ fn display_name_setting(a &App, frame ui.Rect) ui.Element {
 		},
 			ui.rect(14, 130, width, 44), !state.busy)
 	} else if state.busy {
-		children << label(tr('Loading…'), ui.rect(14, 130, width, 44), style(c_dim, 14, false))
+		children << label(tr('Loading…'), ui.rect(14, 130, width, 44), style(theme().dim, 14, false))
 	} else {
 		children << primary_button('retry_display_name', tr('Retry'), ui.rect(14, 130, width, 44), true)
 	}
 	return ui.view('display_name_setting', ui.rect(frame.x, frame.y, frame.width, 188),
-		bordered_box(c_panel, 10, c_line), children)
+		bordered_box(theme().panel, 10, theme().line), children)
 }

@@ -330,6 +330,8 @@ const russian_text = {
 	'Use nice emoji': 'Красивые эмодзи'
 	'Downloading emoji…': 'Загрузка эмодзи…'
 	'Could not download the emoji. Try again.': 'Не удалось загрузить эмодзи. Попробуйте ещё раз.'
+	'Dark theme': 'Тёмная тема'
+	'Could not save theme': 'Не удалось сохранить тему'
 	'Show my messages on the left': 'Показывать мои сообщения слева'
 	'Show in chat': 'Показать в чате'
 	'Show {name} from {author} in chat': 'Показать «{name}» от {author} в чате'

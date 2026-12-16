@@ -380,34 +380,34 @@ fn media_gallery(mut a App, b ui.Rect, top f64) ui.Element {
 			tr('Load older')
 		} else {
 			tr('Try again')
-		}, ui.rect(pad, next_y, b.width - 2 * pad, 44), c_accent)
+		}, ui.rect(pad, next_y, b.width - 2 * pad, 44), theme().accent)
 		next_y += 44
 	}
 	children << scroll_extent(next_y + pad)
-	return ui.view('media_gallery', b, box(c_bg, 0), [
+	return ui.view('media_gallery', b, box(theme().bg, 0), [
 		header,
 		media_tab('media_images', tr('Images'), ui.rect(pad, tabs_y + 6, tab_w, 36), !videos),
 		media_tab('media_videos', tr('Videos'), ui.rect(pad + tab_w + 8, tabs_y + 6, tab_w, 36), videos),
-		ui.scroll(id, ui.rect(0, y, b.width, height), c_bg, children),
+		ui.scroll(id, ui.rect(0, y, b.width, height), theme().bg, children),
 	])
 }
 
 fn media_tab(id string, title string, frame ui.Rect, selected bool) ui.Element {
-	return ui.button(id, title, frame, bordered_box(c_input, 8, if selected {
-		c_accent
+	return ui.button(id, title, frame, bordered_box(theme().input, 8, if selected {
+		theme().accent
 	} else {
-		c_line
+		theme().line
 	}),
-		centered(if selected { c_accent } else { c_text }, 14, selected))
+		centered(if selected { theme().accent } else { theme().text }, 14, selected))
 }
 
 fn media_video_tile(mut a App, msg MsgItem, frame ui.Rect) ui.Element {
 	name := if msg.file.name == '' { tr('Video') } else { msg.file.name }
-	return ui.view('media_video_tile:${msg.id}', frame, bordered_box(c_input, 8, c_line), [
-		label(name, ui.rect(4, 4, frame.width - 8, frame.height - 72), centered(c_text, 12, false)),
+	return ui.view('media_video_tile:${msg.id}', frame, bordered_box(theme().input, 8, theme().line), [
+		label(name, ui.rect(4, 4, frame.width - 8, frame.height - 72), centered(theme().text, 12, false)),
 		video_attachment_button(mut a, msg, ui.rect(4, frame.height - 67, frame.width - 8, 32)),
 		link_button('media_jump:${msg.id}', tr('Show in chat'), ui.rect(4, frame.height - 35,
-			frame.width - 8, 32), c_accent),
+			frame.width - 8, 32), theme().accent),
 	])
 }
 
@@ -433,7 +433,7 @@ fn media_tile(mut a App, msg MsgItem, frame ui.Rect) ui.Element {
 	}
 	if note != '' {
 		children << label(note, ui.rect(6, 0, frame.width - 12, frame.height), ui.TextStyle{
-			color:  c_dim
+			color:  theme().dim
 			size:   13
 			align:  .center
 			valign: .middle
@@ -441,7 +441,7 @@ fn media_tile(mut a App, msg MsgItem, frame ui.Rect) ui.Element {
 		})
 	}
 	return ui.Element{
-		...ui.button_view('media_jump:${msg.id}', frame, bordered_box(c_input, 8, c_line), children)
+		...ui.button_view('media_jump:${msg.id}', frame, bordered_box(theme().input, 8, theme().line), children)
 		accessibility_label: tr('Show {name} from {author} in chat').replace_each([
 			'{name}',
 			name,

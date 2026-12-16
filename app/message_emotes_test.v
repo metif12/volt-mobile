@@ -31,7 +31,7 @@ fn test_inline_emotes_wrap_as_images_and_preserve_links_and_literal_shortcodes()
 	}
 	url := 'https://example.com/:hehe:/path'
 	text := 'Привет :hehe::4head: :unknown: `:hehe:` ${url}'
-	text_style := style(c_text, text_size, false)
+	text_style := style(theme().text, text_size, false)
 	lines := wrap_message_text(text, text_style, 95, true, catalog)
 	mut images := []string{}
 	mut labels := []string{}
@@ -62,7 +62,7 @@ fn test_inline_emotes_wrap_as_images_and_preserve_links_and_literal_shortcodes()
 }
 
 fn test_emoji_shortcodes_become_emoji_outside_code_words_and_links() {
-	text_style := style(c_text, text_size, false)
+	text_style := style(theme().text, text_size, false)
 	text := 'Dez is 53GB :see_no_evil: :+1::thumbsup_tone2: :point_up_tone5: :man_technologist_tone1: :notreal: a:joy: 12:30:45 `:joy:` https://x.com/:joy:'
 	mut out := []string{}
 	for i, line in wrap_message_text(text, text_style, 2000, true, map[string]bool{}) {

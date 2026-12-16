@@ -397,7 +397,7 @@ final class VoltViews {
 			text.setGravity((align == 0 ? Gravity.LEFT : align == 1 ? Gravity.CENTER_HORIZONTAL : Gravity.RIGHT)
 				| (valign == 0 ? Gravity.TOP : valign == 1 ? Gravity.CENTER_VERTICAL : Gravity.BOTTOM));
 			if (text instanceof EditText) {
-				text.setHintTextColor(0xff9298ac);
+				text.setHintTextColor(rgb(node.getInt("hint_color"), 1));
 				text.setHint(node.getString("hint"));
 			} else {
 				int lines = node.getInt("lines");

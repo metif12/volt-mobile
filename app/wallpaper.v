@@ -213,14 +213,14 @@ fn wallpaper_setting(a &App, frame ui.Rect) ui.Element {
 	width := frame.width
 	action_w := width - 24
 	mut children := [
-		label(tr('Chat wallpaper'), ui.rect(12, 8, action_w, 24), style(c_text, 15, true)),
+		label(tr('Chat wallpaper'), ui.rect(12, 8, action_w, 24), style(theme().text, 15, true)),
 	]
 	mut y := 38.0
 	image := a.wallpaper.preview()
 	if image.path != '' {
 		preview_h := 116.0
 		children << wallpaper_view('wallpaper_preview', ui.rect(12, y, action_w, preview_h),
-			image, false, c_bg)
+			image, false, theme().bg)
 		y += preview_h + 8
 	}
 	picking := a.photo_pick.wallpaper && a.photo_pick.request != 0
@@ -252,14 +252,14 @@ fn wallpaper_setting(a &App, frame ui.Rect) ui.Element {
 		y += 52
 	}
 	if a.wallpaper.error != '' {
-		lines := volt_wrap_text_to_width(error_text(a.wallpaper.error), style(c_danger, 13, false),
+		lines := volt_wrap_text_to_width(error_text(a.wallpaper.error), style(theme().danger, 13, false),
 			math.max(1.0, action_w))
 		for line in lines {
-			children << label(line, ui.rect(12, y, action_w, 18), style(c_danger, 13, false))
+			children << label(line, ui.rect(12, y, action_w, 18), style(theme().danger, 13, false))
 			y += 18
 		}
 		y += 8
 	}
 	return ui.view('wallpaper_setting', ui.rect(frame.x, frame.y, width, y + 4),
-		bordered_box(c_panel, 10, c_line), children)
+		bordered_box(theme().panel, 10, theme().line), children)
 }

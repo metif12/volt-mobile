@@ -153,7 +153,7 @@ fn search_match_count(count int, language InterfaceLanguage) string {
 fn language_setting(a &App, frame ui.Rect) ui.Element {
 	button_w := (frame.width - 6) / 2
 	mut controls := [label(tr('Interface language'), ui.rect(0, 0, frame.width, 20),
-		style(c_dim, 13, true))]
+		style(theme().dim, 13, true))]
 	for i, language in [InterfaceLanguage.automatic, .english, .russian, .japanese] {
 		title := match language {
 			.automatic { tr('System default') }
@@ -165,14 +165,14 @@ fn language_setting(a &App, frame ui.Rect) ui.Element {
 		controls << ui.Element{
 			...ui.button('language:${language.code()}', title,
 				ui.rect((i % 2) * (button_w + 6), 24 + (i / 2) * 50, button_w, 44),
-				box(if selected { c_outgoing } else { c_input }, 8),
-				centered(if selected { c_accent_text } else { c_text }, 12, selected))
+				box(if selected { theme().outgoing } else { theme().input }, 8),
+				centered(if selected { theme().accent_text } else { theme().text }, 12, selected))
 			accessibility_label: if selected { '${title}, ${tr('Selected')}' } else { title }
 		}
 	}
 	if a.language_save_failed {
 		controls << label(tr('Could not save the interface language'), ui.rect(0, 122,
-			frame.width, 32), ui.TextStyle{ color: c_danger, size: 13, lines: 2 })
+			frame.width, 32), ui.TextStyle{ color: theme().danger, size: 13, lines: 2 })
 	}
 	height := if a.language_save_failed { 154.0 } else { 118.0 }
 	return ui.view('interface_language', ui.rect(frame.x, frame.y, frame.width, height),

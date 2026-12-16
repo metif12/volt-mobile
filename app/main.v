@@ -153,7 +153,7 @@ fn build() ui.Element {
 	return ui.screen(if a.screen == .chat {
 		chat_panel_color(a.appearance.saved.color)
 	} else {
-		c_bg
+		theme().bg
 	},
 		children)
 }
@@ -533,6 +533,11 @@ fn on_event(id string) {
 		'retry_display_name' {
 			if a.screen == .settings {
 				update_display_name(mut a, none)
+			}
+		}
+		'dark_theme' {
+			if a.screen == .settings {
+				toggle_dark_theme(mut a, platform_data_dir())
 			}
 		}
 		'mobile_messages_left' {

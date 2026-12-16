@@ -448,7 +448,7 @@ fn voice_message_button(a &App, msg MsgItem, frame ui.Rect) ui.Element {
 	duration := voice_duration_label(msg.file.duration_ms)
 	if !voice_media_available() {
 		return label(tr('Voice message · {duration}').replace('{duration}', duration), frame,
-			style(c_dim, 13, false))
+			style(theme().dim, 13, false))
 	}
 	text, action := if a.voice_playback.file_id != msg.file.id {
 		'▶  ${duration}', tr('Play voice message · {duration}').replace('{duration}', duration)
@@ -461,11 +461,11 @@ fn voice_message_button(a &App, msg MsgItem, frame ui.Rect) ui.Element {
 	return ui.view('voice_message:${msg.id}', frame, ui.BoxStyle{ transparent: true }, [
 		ui.Element{
 			...ui.button('play_voice:${msg.id}', text, ui.rect(0, 0, control_w, frame.height),
-				box(c_panel, 8), centered(c_text, 13, true))
+				box(theme().panel, 8), centered(theme().text, 13, true))
 			accessibility_label: action
 		},
 		ui.button('transcribe_voice:${msg.id}', tr('Transcribe'), ui.rect(control_w + 6, 0, control_w,
-			frame.height), box(c_panel, 8), centered(c_text, 13, true)),
+			frame.height), box(theme().panel, 8), centered(theme().text, 13, true)),
 	])
 }
 
@@ -488,7 +488,7 @@ fn voice_draft_view(a &App, b ui.Rect) ui.Element {
 	}
 	mut content := [
 		label(title, ui.rect(12, 6, button_w, 42), ui.TextStyle{
-			color:  c_text
+			color:  theme().text
 			size:   15
 			bold:   true
 			align:  .center
@@ -498,24 +498,24 @@ fn voice_draft_view(a &App, b ui.Rect) ui.Element {
 	]
 	if draft.phase == .recording {
 		content << ui.button('voice_stop', tr('Stop recording'), ui.rect(12, 100, button_w, 44),
-			box(c_outgoing, 9), centered(c_accent, 15, true))
+			box(theme().outgoing, 9), centered(theme().accent, 15, true))
 	}
 	if draft.phase == .ready {
 		content << ui.button('voice_preview', if a.voice_playback.playing {
 			tr('Stop preview')
 		} else {
 			tr('Play preview')
-		}, ui.rect(12, 50, button_w, 44), box(c_input, 9), centered(c_text, 15, true))
+		}, ui.rect(12, 50, button_w, 44), box(theme().input, 9), centered(theme().text, 15, true))
 		content << ui.button('voice_send', if draft.client_id != '' {
 			tr('Retry send')
 		} else {
 			tr('Send voice message')
 		},
-			ui.rect(12, 100, button_w, 44), box(c_outgoing, 9), centered(c_accent, 15, true))
+			ui.rect(12, 100, button_w, 44), box(theme().outgoing, 9), centered(theme().accent, 15, true))
 	}
 	if draft.phase != .sending {
 		content << ui.button('voice_discard', tr('Discard'), ui.rect(12, 150, button_w, 44),
-			box(c_input, 9), centered(c_dim, 15, false))
+			box(theme().input, 9), centered(theme().dim, 15, false))
 	}
 	return ui.view('voice_message_dialog', b, ui.BoxStyle{ transparent: true }, [
 		ui.Element{
@@ -524,6 +524,6 @@ fn voice_draft_view(a &App, b ui.Rect) ui.Element {
 			accessibility_role: 'presentation'
 		},
 		ui.view('voice_message_options', ui.rect((b.width - width) / 2, (b.height - height) / 2,
-			width, height), box(c_panel, 12), content),
+			width, height), box(theme().panel, 12), content),
 	])
 }

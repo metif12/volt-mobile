@@ -259,7 +259,7 @@ fn message_line_elements(line MessageLine, key string, frame ui.Rect, text_style
 	}
 	link_style := ui.TextStyle{
 		...text_style
-		color:     c_accent_text
+		color:     theme().accent_text
 		underline: true
 	}
 	runes := line.text.runes()
@@ -293,7 +293,7 @@ fn message_line_elements(line MessageLine, key string, frame ui.Rect, text_style
 				}
 				span_frame := ui.rect(span_x, frame.y, span_width, frame.height)
 				if span.format & message_code != 0 {
-					elements << ui.view('', span_frame, box(c_panel, 3), [
+					elements << ui.view('', span_frame, box(theme().panel, 3), [
 						label(span_text, ui.rect(0, 0, span_width, frame.height), span_style),
 					])
 				} else {

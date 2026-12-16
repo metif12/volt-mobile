@@ -69,7 +69,7 @@ fn reaction_picker(b ui.Rect, bottom f64) ui.Element {
 		buttons << ui.Element{
 			...ui.button('reaction_choice:${emoji}', emoji,
 				ui.rect(8 + (i % 6) * cell, 8 + (i / 6) * cell, cell, cell),
-				box(c_input, 8), centered(c_text, 23, false))
+				box(theme().input, 8), centered(theme().text, 23, false))
 			accessibility_label: tr(quick_reaction_names[i])
 		}
 	}
@@ -80,7 +80,7 @@ fn reaction_picker(b ui.Rect, bottom f64) ui.Element {
 			accessibility_label: tr('Close reaction picker')
 		},
 		ui.view('quick_reactions', ui.rect((b.width - width) / 2, b.height - bottom - height - pad,
-			width, height), box(c_panel, 12), buttons),
+			width, height), box(theme().panel, 12), buttons),
 	])
 }
 
@@ -112,9 +112,9 @@ fn reaction_chip(m MsgItem, reaction ApiReaction, user_id int, frame ui.Rect) ui
 	}
 	return ui.Element{
 		...ui.button('reaction:${m.id}:${emoji}', '${display} ${reaction.count}', frame,
-			bordered_box(if selected { c_outgoing } else { c_panel }, 14,
-				if selected { c_accent } else { c_line }),
-			centered(if selected { c_accent_text } else { c_text }, 13, false))
+			bordered_box(if selected { theme().outgoing } else { theme().panel }, 14,
+				if selected { theme().accent } else { theme().line }),
+			centered(if selected { theme().accent_text } else { theme().text }, 13, false))
 		accessibility_label: '${name}, ${reaction.count}'
 		accessibility_value: if selected { tr('Selected') } else { '' }
 	}

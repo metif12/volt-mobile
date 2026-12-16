@@ -45,7 +45,7 @@ fn send_sticker(mut a App, name string) {
 }
 
 fn sticker_section(title string, y f64, width f64) ui.Element {
-	return label(title, ui.rect(10, y + 6, width - 20, sticker_section_h - 6), style(c_dim, 11, true))
+	return label(title, ui.rect(10, y + 6, width - 20, sticker_section_h - 6), style(theme().dim, 11, true))
 }
 
 fn sticker_picker(a App, frame ui.Rect) ui.Element {
@@ -54,7 +54,7 @@ fn sticker_picker(a App, frame ui.Rect) ui.Element {
 	mut cells := []ui.Element{}
 	cells << ui.button('open_sticker_packs', tr('Sticker packs') + '  ›', ui.rect(6, 4,
 		frame.width - 12, sticker_manage_h - 8), ui.BoxStyle{ transparent: true, radius: 8 },
-		style(c_accent_text, 14, false))
+		style(theme().accent_text, 14, false))
 	mut y := sticker_manage_h
 	for pack in a.stickers.installed {
 		if pack.stickers.len == 0 {
@@ -94,7 +94,7 @@ fn sticker_picker(a App, frame ui.Rect) ui.Element {
 	y += f64((names.len + columns - 1) / columns) * sticker_cell
 	cells << scroll_extent(y)
 	return ui.Element{
-		...ui.scroll('sticker_picker', frame, c_input, cells)
+		...ui.scroll('sticker_picker', frame, theme().input, cells)
 		box: field_box()
 	}
 }

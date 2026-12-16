@@ -214,6 +214,8 @@ mut:
 	language             InterfaceLanguage
 	active_language      InterfaceLanguage = .english
 	language_save_failed bool
+	dark_theme           bool = true
+	theme_save_failed    bool
 	// Bumped on logout so results of the old session's workers are dropped.
 	session_gen int
 	// Session
@@ -387,6 +389,7 @@ fn start(mut a App) {
 	}
 	platform_init()
 	dir := platform_data_dir()
+	apply_dark_theme(mut a, load_dark_theme(dir))
 	a.language = load_interface_language(dir)
 	a.circle_settings = load_circle_settings(dir)
 	a.active_language = effective_interface_language(a.language)

@@ -29,14 +29,14 @@ fn test_transcript_quotes_keep_wrapped_links_and_inline_emotes_inside_the_rail()
 
 fn test_multiline_quote_and_code_preserve_literal_markers() {
 	text := '```\r\n> code\r\n```\r\n>word\r\n>>> One\r\n\r\n> Two'
-	lines := wrap_message_text(text, style(c_text, text_size, false), 300, false, {})
+	lines := wrap_message_text(text, style(theme().text, text_size, false), 300, false, {})
 	assert lines.map(it.text) == ['> code', '>word', 'One', '', '> Two']
 	assert lines.map(it.quoted) == [false, false, true, true, true]
 	assert lines[0].code_block
 }
 
 fn test_code_blocks_keep_indentation_blank_lines_and_literal_markup() {
-	text_style := style(c_text, text_size, false)
+	text_style := style(theme().text, text_size, false)
 	text := 'Before\n```unknown-language\n    **literal**\n\n    https://example.com\n```\nAfter'
 	lines := wrap_message_text(text, text_style, 280, true, {})
 	assert lines.map(it.text) == ['Before', '    **literal**', '', '    https://example.com', 'After']
@@ -54,7 +54,7 @@ fn test_code_blocks_keep_indentation_blank_lines_and_literal_markup() {
 
 fn test_inline_code_keeps_url_literal_and_text_after_it_linked() {
 	url := 'https://example.com/a'
-	text_style := style(c_text, text_size, false)
+	text_style := style(theme().text, text_size, false)
 	lines := wrap_message_text('``**before** `tick` ${url}`` ${url}', text_style, 700, true, {})
 	assert lines.len == 1
 	assert lines[0].text == '**before** `tick` ${url} ${url}'
@@ -67,7 +67,7 @@ fn test_inline_code_keeps_url_literal_and_text_after_it_linked() {
 }
 
 fn test_tagged_code_colors_language_tokens_and_keeps_code_text() {
-	text_style := style(c_text, text_size, false)
+	text_style := style(theme().text, text_size, false)
 	for language, source in {
 		'Go': 'func main() { println(42) }'
 		'c':  'int main(void) { return 42; }'
@@ -88,7 +88,7 @@ fn test_tagged_code_colors_language_tokens_and_keeps_code_text() {
 
 fn test_emphasis_keeps_styles_on_wrapped_quote_text_and_links() {
 	url := 'https://example.com/bold*link-that-needs-wrapping'
-	text_style := style(c_text, text_size, false)
+	text_style := style(theme().text, text_size, false)
 	lines := wrap_message_text('> ~~**New *plan***~~ **${url}**.', text_style, 115, true, {})
 	assert lines.all(it.quoted)
 	assert lines.map(it.text).join('').replace(' ', '') == 'Newplan${url}.'
@@ -143,7 +143,7 @@ fn test_message_links_keep_query_and_balanced_punctuation() {
 
 fn test_each_wrapped_part_opens_the_full_message_link() {
 	url := 'https://example.com/very/long/path/that/continues/after/wrapping?query=1#end'
-	text_style := style(c_text, text_size, false)
+	text_style := style(theme().text, text_size, false)
 	lines := wrap_message_text('See ${url}, please.', text_style, 145, true, {})
 	mut fragments := []string{}
 	for i, line in lines {

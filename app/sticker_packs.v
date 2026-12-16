@@ -396,9 +396,9 @@ fn (api Api) load_sticker_image(id int) !StickerImage {
 fn sticker_view(id int, name string, frame ui.Rect) ui.Element {
 	image := sticker_image(id)
 	if image.path == '' {
-		return ui.view('', frame, box(c_input, 8), if image.missing {
+		return ui.view('', frame, box(theme().input, 8), if image.missing {
 			[
-				label(':${name}:', ui.rect(0, 0, frame.width, frame.height), centered(c_dim, 10,
+				label(':${name}:', ui.rect(0, 0, frame.width, frame.height), centered(theme().dim, 10,
 					false)),
 			]
 		} else {
@@ -969,7 +969,7 @@ fn sticker_grid(pack ApiStickerPack, x f64, y f64, width f64) ([]ui.Element, f64
 		image := sticker_view(sticker.id, sticker.name, ui.rect((cell_w - sticker_manager_size) / 2,
 			4, sticker_manager_size, sticker_manager_size - 12))
 		caption := label(':${sticker.name}:', ui.rect(2, sticker_manager_size - 6, cell_w - 4, 16),
-			centered(c_dim, 10, false))
+			centered(theme().dim, 10, false))
 		frame := ui.rect(cx, cy, cell_w, sticker_manager_cell - 4)
 		cells << if pack.is_owner {
 			ui.Element{
@@ -989,7 +989,7 @@ fn sticker_grid(pack ApiStickerPack, x f64, y f64, width f64) ([]ui.Element, f64
 fn sticker_pack_card(a &App, pack ApiStickerPack, frame ui.Rect) ui.Element {
 	inner_w := frame.width - 24
 	mut children := [
-		label(pack.name, ui.rect(12, 10, inner_w, 22), style(c_text, 15, true)),
+		label(pack.name, ui.rect(12, 10, inner_w, 22), style(theme().text, 15, true)),
 		label(tr(if pack.stickers.len == 1 {
 			'by {creator} · 1 sticker'
 		} else {
@@ -998,7 +998,7 @@ fn sticker_pack_card(a &App, pack ApiStickerPack, frame ui.Rect) ui.Element {
 			'?'
 		} else {
 			pack.creator
-		}).replace('{count}', pack.stickers.len.str()), ui.rect(12, 32, inner_w, 18), style(c_dim,
+		}).replace('{count}', pack.stickers.len.str()), ui.rect(12, 32, inner_w, 18), style(theme().dim,
 			12, false)),
 	]
 	mut y := 56.0
@@ -1007,7 +1007,7 @@ fn sticker_pack_card(a &App, pack ApiStickerPack, frame ui.Rect) ui.Element {
 		children << cells
 		y += grid_h + 4
 	} else if pack.is_owner {
-		children << label(tr('No stickers yet.'), ui.rect(12, y, inner_w, 20), style(c_dim, 13,
+		children << label(tr('No stickers yet.'), ui.rect(12, y, inner_w, 20), style(theme().dim, 13,
 			false))
 		y += 28
 	}
@@ -1025,22 +1025,22 @@ fn sticker_pack_card(a &App, pack ApiStickerPack, frame ui.Rect) ui.Element {
 		}, ui.rect(12, y, half, 42), ready && pack.stickers.len < sticker_pack_sticker_limit)
 		children << ui.Element{
 			...ui.button('sticker_pack_delete:${pack.id}', tr('Delete pack'), ui.rect(20 + half,
-				y, half, 42), box(c_input, 8), centered(c_danger, 14, false))
+				y, half, 42), box(theme().input, 8), centered(theme().danger, 14, false))
 			enabled: ready
 		}
 	} else {
 		children << ui.Element{
 			...ui.button('sticker_pack_remove:${pack.id}', tr('Remove from my stickers'),
-				ui.rect(12, y, inner_w, 42), box(c_input, 8), centered(c_danger, 14, false))
+				ui.rect(12, y, inner_w, 42), box(theme().input, 8), centered(theme().danger, 14, false))
 			enabled: ready
 		}
 	}
 	y += 52
 	children << label(tr('Link: {url}').replace('{url}', '${base_url.all_after('://')}/stickers?pack=${pack.id}'),
-		ui.rect(12, y - 4, inner_w, 18), style(c_dim, 11, false))
+		ui.rect(12, y - 4, inner_w, 18), style(theme().dim, 11, false))
 	y += 20
 	return ui.view('sticker_pack:${pack.id}', ui.rect(frame.x, frame.y, frame.width, y),
-		bordered_box(c_panel, 12, c_line), children)
+		bordered_box(theme().panel, 12, theme().line), children)
 }
 
 fn sticker_packs_view(a &App, b ui.Rect, top f64) ui.Element {
@@ -1050,24 +1050,24 @@ fn sticker_packs_view(a &App, b ui.Rect, top f64) ui.Element {
 	mut content := []ui.Element{}
 	mut y := 16.0
 	content << label(tr('Create sticker packs, add stickers from your photos, and add packs others share with you.'),
-		ui.rect(pad, y, row_w, 36), ui.TextStyle{ color: c_dim, size: 13, lines: 2 })
+		ui.rect(pad, y, row_w, 36), ui.TextStyle{ color: theme().dim, size: 13, lines: 2 })
 	y += 44
 	if a.stickers.error != '' || a.stickers.notice != '' {
 		failed := a.stickers.error != ''
 		content << label(if failed { error_text(a.stickers.error) } else { a.stickers.notice },
 			ui.rect(pad, y, row_w, 36), ui.TextStyle{
-				color: if failed { c_danger } else { c_accent_text }
+				color: if failed { theme().danger } else { theme().accent_text }
 				size:  13
 				lines: 2
 			})
 		y += 42
 	}
 	// Add a shared pack by link.
-	content << ui.view('sticker_find_card', ui.rect(pad, y, row_w, 104), bordered_box(c_panel,
-		12, c_line), [
-		label(tr('Add a shared pack'), ui.rect(12, 10, field_w, 22), style(c_text, 15, true)),
+	content << ui.view('sticker_find_card', ui.rect(pad, y, row_w, 104), bordered_box(theme().panel,
+		12, theme().line), [
+		label(tr('Add a shared pack'), ui.rect(12, 10, field_w, 22), style(theme().text, 15, true)),
 		ui.text_field_with_submit(sticker_link_field, 'sticker_pack_find', tr('Pack link or number'),
-			'', ui.rect(12, 44, field_w - button_w - 8, 44), field_box(), style(c_text, 15,
+			'', ui.rect(12, 44, field_w - button_w - 8, 44), field_box(), style(theme().text, 15,
 				false), ui.keyboard_default),
 		primary_button('sticker_pack_find', if a.stickers.busy && !a.stickers.importing && a.stickers.shared.id == 0 {
 			tr('Loading…')
@@ -1081,23 +1081,23 @@ fn sticker_packs_view(a &App, b ui.Rect, top f64) ui.Element {
 		content << card
 		y += card.frame.height + 8
 	}
-	content << ui.view('sticker_create_card', ui.rect(pad, y, row_w, 104), bordered_box(c_panel,
-		12, c_line), [
-		label(tr('Create a pack'), ui.rect(12, 10, field_w, 22), style(c_text, 15, true)),
+	content << ui.view('sticker_create_card', ui.rect(pad, y, row_w, 104), bordered_box(theme().panel,
+		12, theme().line), [
+		label(tr('Create a pack'), ui.rect(12, 10, field_w, 22), style(theme().text, 15, true)),
 		ui.text_field_with_submit(sticker_name_field, 'sticker_pack_create', tr('Pack name'),
-			'', ui.rect(12, 44, field_w - button_w - 8, 44), field_box(), style(c_text, 15,
+			'', ui.rect(12, 44, field_w - button_w - 8, 44), field_box(), style(theme().text, 15,
 				false), ui.keyboard_default),
 		primary_button('sticker_pack_create', tr('Create'), ui.rect(field_w - button_w + 12,
 			44, button_w, 44), !a.stickers.busy),
 	])
 	y += 112
-	content << ui.view('sticker_import_card', ui.rect(pad, y, row_w, 140), bordered_box(c_panel,
-		12, c_line), [
-		label(tr('Import from Telegram'), ui.rect(12, 10, field_w, 22), style(c_text, 15, true)),
+	content << ui.view('sticker_import_card', ui.rect(pad, y, row_w, 140), bordered_box(theme().panel,
+		12, theme().line), [
+		label(tr('Import from Telegram'), ui.rect(12, 10, field_w, 22), style(theme().text, 15, true)),
 		label(tr('Animated and video stickers become still images.'), ui.rect(12, 32, field_w,
-			34), ui.TextStyle{ color: c_dim, size: 12, lines: 2 }),
+			34), ui.TextStyle{ color: theme().dim, size: 12, lines: 2 }),
 		ui.text_field_with_submit(sticker_telegram_field, 'sticker_pack_import', 't.me/addstickers/…',
-			'', ui.rect(12, 80, field_w - button_w - 8, 44), field_box(), style(c_text, 15,
+			'', ui.rect(12, 80, field_w - button_w - 8, 44), field_box(), style(theme().text, 15,
 				false), ui.keyboard_default),
 		primary_button('sticker_pack_import', if a.stickers.importing {
 			tr('Importing…')
@@ -1106,14 +1106,14 @@ fn sticker_packs_view(a &App, b ui.Rect, top f64) ui.Element {
 		}, ui.rect(field_w - button_w + 12, 80, button_w, 44), !a.stickers.busy),
 	])
 	y += 156
-	content << label(tr('MY STICKER PACKS'), ui.rect(pad, y, row_w, 18), style(c_dim, 11, true))
+	content << label(tr('MY STICKER PACKS'), ui.rect(pad, y, row_w, 18), style(theme().dim, 11, true))
 	y += 24
 	if a.stickers.installed.len == 0 {
 		content << label(if a.stickers.loaded {
 			tr('No sticker packs yet.')
 		} else {
 			tr('Loading…')
-		}, ui.rect(pad, y, row_w, 24), style(c_dim, 14, false))
+		}, ui.rect(pad, y, row_w, 24), style(theme().dim, 14, false))
 		y += 32
 	}
 	for pack in a.stickers.installed {
@@ -1126,25 +1126,25 @@ fn sticker_packs_view(a &App, b ui.Rect, top f64) ui.Element {
 	mut children := [
 		sticker_packs_header(b.width, top),
 		ui.scroll('sticker_packs_scroll', ui.rect(0, list_y, b.width, math.max(0.0,
-			b.height - list_y - a.bottom_inset)), c_bg, content),
+			b.height - list_y - a.bottom_inset)), theme().bg, content),
 	]
 	if a.stickers.upload.data.len > 0 {
 		children << sticker_upload_dialog(a, b)
 	} else if a.stickers.confirm.pack_id > 0 {
 		children << sticker_confirm_dialog(a, b)
 	}
-	return ui.view('sticker_packs', b, box(c_bg, 0), children)
+	return ui.view('sticker_packs', b, box(theme().bg, 0), children)
 }
 
 // The manager opens over other screens, so its header needs its own ids.
 fn sticker_packs_header(width f64, top f64) ui.Element {
 	y := top + (header_h - 44) / 2
-	return ui.view('sticker_packs_header', ui.rect(0, 0, width, top + header_h), box(c_bg, 0), [
-		label(tr('Sticker packs'), ui.rect(58, y + 10, width - 58 - pad, 24), style(c_text, 16,
+	return ui.view('sticker_packs_header', ui.rect(0, 0, width, top + header_h), box(theme().bg, 0), [
+		label(tr('Sticker packs'), ui.rect(58, y + 10, width - 58 - pad, 24), style(theme().text, 16,
 			true)),
-		ui.view('', ui.rect(0, top + header_h - 1, width, 1), box(c_line, 0), []),
+		ui.view('', ui.rect(0, top + header_h - 1, width, 1), box(theme().line, 0), []),
 		icon_button('close_sticker_packs', tr('Back'), 'back', '‹', ui.rect(8, y, 44, 44),
-			ui.BoxStyle{ transparent: true, radius: 9 }, c_dim, 20, true),
+			ui.BoxStyle{ transparent: true, radius: 9 }, theme().dim, 20, true),
 	])
 }
 
@@ -1157,14 +1157,14 @@ fn sticker_upload_dialog(a &App, b ui.Rect) ui.Element {
 	button_y := 196.0 + if has_error { 40.0 } else { 0.0 }
 	height := button_y + 60
 	mut children := [
-		label(tr('New sticker'), ui.rect(16, 12, field_w, 28), style(c_text, 17, true)),
+		label(tr('New sticker'), ui.rect(16, 12, field_w, 28), style(theme().text, 17, true)),
 		ui.image('sticker_upload_preview', upload.path, ui.rect((width - preview) / 2, 44,
 			preview, preview)),
 		ui.text_field_with_submit(sticker_shortcode_field, 'sticker_upload_save', tr('Shortcode'),
-			'', ui.rect(16, 148, field_w, 42), field_box(), style(c_text, 15, false),
+			'', ui.rect(16, 148, field_w, 42), field_box(), style(theme().text, 15, false),
 			ui.keyboard_default),
 		link_button('sticker_upload_cancel', tr('Cancel'), ui.rect(16, button_y, (field_w - 8) / 2,
-			44), c_dim),
+			44), theme().dim),
 		primary_button('sticker_upload_save', if upload.busy {
 			tr('Uploading…')
 		} else {
@@ -1173,7 +1173,7 @@ fn sticker_upload_dialog(a &App, b ui.Rect) ui.Element {
 	]
 	if has_error {
 		children << label(error_text(upload.error), ui.rect(16, 194, field_w, 36), ui.TextStyle{
-			color: c_danger
+			color: theme().danger
 			size:  13
 			lines: 2
 		})
@@ -1186,19 +1186,19 @@ fn sticker_confirm_dialog(a &App, b ui.Rect) ui.Element {
 	field_w := width - 32
 	children := [
 		label(a.stickers.confirm.text, ui.rect(16, 14, field_w, 60), ui.TextStyle{
-			color: c_text
+			color: theme().text
 			size:  15
 			lines: 3
 		}),
 		link_button('sticker_confirm_cancel', tr('Cancel'), ui.rect(16, 82, (field_w - 8) / 2,
-			44), c_dim),
+			44), theme().dim),
 		ui.Element{
 			...ui.button('sticker_confirm_delete', if a.stickers.busy {
 				tr('Deleting…')
 			} else {
 				tr('Delete')
-			}, ui.rect(24 + (field_w - 8) / 2, 82, (field_w - 8) / 2, 44), box(c_danger,
-				10), centered(c_nav, 15, true))
+			}, ui.rect(24 + (field_w - 8) / 2, 82, (field_w - 8) / 2, 44), box(theme().danger,
+				10), centered(theme().nav, 15, true))
 			enabled: !a.stickers.busy
 		},
 	]
@@ -1213,6 +1213,6 @@ fn sticker_dialog(id string, b ui.Rect, bottom f64, width f64, height f64, child
 			accessibility_role: 'presentation'
 		},
 		ui.view('${id}_panel', ui.rect((b.width - width) / 2, math.max(pad, (b.height - bottom - height) / 2),
-			width, height), box(c_panel, 12), children),
+			width, height), box(theme().panel, 12), children),
 	])
 }

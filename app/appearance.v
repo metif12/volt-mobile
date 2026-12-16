@@ -148,20 +148,20 @@ fn update_transparency_draft(mut a App, value f64) {
 // Match CSS color-mix(in srgb, chat-bg 80%, custom-color).
 fn chat_panel_color(color string) u32 {
 	if !valid_appearance_color(color) {
-		return c_bg
+		return theme().bg
 	}
-	custom := u32(strconv.parse_uint(color[1..], 16, 24) or { return c_bg })
+	custom := u32(strconv.parse_uint(color[1..], 16, 24) or { return theme().bg })
 	mut mixed := u32(0)
 	for shift in [0, 8, 16] {
-		channel := (4 * ((c_bg >> shift) & 0xff) + ((custom >> shift) & 0xff) + 2) / 5
+		channel := (4 * ((theme().bg >> shift) & 0xff) + ((custom >> shift) & 0xff) + 2) / 5
 		mixed |= channel << shift
 	}
 	return mixed
 }
 
 fn message_bubble_style(own bool, transparency int, highlighted bool) ui.BoxStyle {
-	background := if own { c_outgoing } else { c_input }
-	bg := if highlighted { bordered_box(background, 12, c_accent) } else { box(background, 12) }
+	background := if own { theme().outgoing } else { theme().input }
+	bg := if highlighted { bordered_box(background, 12, theme().accent) } else { box(background, 12) }
 	return ui.BoxStyle{
 		...bg
 		opacity: 1.0 - math.clamp(f64(transparency), 0.0, 100.0) / 100.0
@@ -173,9 +173,9 @@ fn appearance_setting(a &App, frame ui.Rect) ui.Element {
 	draft := a.appearance.transparency
 	ready := !a.appearance.busy
 	mut children := [
-		label(tr('Bubble transparency'), ui.rect(12, 8, w - 56, 24), style(c_text, 15, true)),
+		label(tr('Bubble transparency'), ui.rect(12, 8, w - 56, 24), style(theme().text, 15, true)),
 		label('${draft}%', ui.rect(12 + w - 52, 8, 52, 24),
-			ui.TextStyle{ color: c_dim, size: 13, align: .right }),
+			ui.TextStyle{ color: theme().dim, size: 13, align: .right }),
 		ui.slider(ui.SliderConfig{
 			id:                  transparency_slider
 			frame:               ui.rect(12, 32, w, 44)
@@ -186,23 +186,23 @@ fn appearance_setting(a &App, frame ui.Rect) ui.Element {
 			enabled:             ready
 			accessibility_label: tr('Bubble transparency')
 			style:               ui.SliderStyle{
-				track_color:       c_line
-				value_track_color: c_outgoing
-				thumb_color:       c_accent
+				track_color:       theme().line
+				value_track_color: theme().outgoing
+				thumb_color:       theme().accent
 			}
 		}),
 		appearance_preview(a, ui.rect(12, 80, w, 61)),
-		label(tr('Chat color'), ui.rect(12, 150, w, 20), style(c_text, 14, true)),
+		label(tr('Chat color'), ui.rect(12, 150, w, 20), style(theme().text, 14, true)),
 		ui.Element{
 			...ui.text_field_with_submit(appearance_color_field, 'save_chat_appearance',
 				'#1c1e26', a.appearance.saved.color, ui.rect(12, 176, w - 86, 44), field_box(),
-				style(c_text, 15, false), ui.keyboard_default)
+				style(theme().text, 15, false), ui.keyboard_default)
 			accessibility_label: tr('Chat color')
 			enabled:             ready
 			autocorrect:         false
 		},
 		secondary_button('reset_chat_color', tr('Reset'), ui.rect(w - 66, 176, 78, 44), ready),
-		label(tr('Font'), ui.rect(12, 230, w, 20), style(c_text, 14, true)),
+		label(tr('Font'), ui.rect(12, 230, w, 20), style(theme().text, 14, true)),
 	]
 	button_w := (w - 12) / 3
 	for i, font in interface_font_choices {
@@ -215,9 +215,9 @@ fn appearance_setting(a &App, frame ui.Rect) ui.Element {
 		children << ui.Element{
 			...ui.button('appearance_font:${font}', title,
 				ui.rect(12 + i * (button_w + 6), 254, button_w, 44),
-				box(if selected { c_outgoing } else { c_input }, 8),
+				box(if selected { theme().outgoing } else { theme().input }, 8),
 				ui.TextStyle{
-					...centered(if selected { c_accent_text } else { c_text }, 12, selected)
+					...centered(if selected { theme().accent_text } else { theme().text }, 12, selected)
 					font_family: interface_font_family(font, selected)
 				})
 			accessibility_label: if selected { '${title}, ${tr('Selected')}' } else { title }
@@ -226,7 +226,7 @@ fn appearance_setting(a &App, frame ui.Rect) ui.Element {
 	}
 	avatars_label := tr('Hide avatars in chats')
 	children << label(avatars_label, ui.rect(12, 308, w - 66, 44), ui.TextStyle{
-		color:  c_text
+		color:  theme().text
 		size:   14
 		lines:  2
 		valign: .middle
@@ -237,7 +237,7 @@ fn appearance_setting(a &App, frame ui.Rect) ui.Element {
 		active:              a.appearance.hide_chat_avatars
 		enabled:             ready
 		accessibility_label: avatars_label
-		style:               ui.SwitchStyle{ active_track_color: c_accent }
+		style:               ui.SwitchStyle{ active_track_color: theme().accent }
 	})
 	children << primary_button('save_chat_appearance', if ready {
 		tr('Save appearance')
@@ -247,14 +247,14 @@ fn appearance_setting(a &App, frame ui.Rect) ui.Element {
 		ui.rect(12, 362, w, 44), ready)
 	mut h := 418.0
 	if a.appearance.error != '' {
-		for line in volt_wrap_text_to_width(error_text(a.appearance.error), style(c_danger, 13, false), w) {
-			children << label(line, ui.rect(12, h - 4, w, 18), style(c_danger, 13, false))
+		for line in volt_wrap_text_to_width(error_text(a.appearance.error), style(theme().danger, 13, false), w) {
+			children << label(line, ui.rect(12, h - 4, w, 18), style(theme().danger, 13, false))
 			h += 18
 		}
 		h += 6
 	}
 	return ui.view('appearance_setting', ui.rect(frame.x, frame.y, frame.width, h),
-		bordered_box(c_panel, 10, c_line), children)
+		bordered_box(theme().panel, 10, theme().line), children)
 }
 
 fn appearance_preview(a &App, frame ui.Rect) ui.Element {
@@ -269,7 +269,7 @@ fn appearance_preview(a &App, frame ui.Rect) ui.Element {
 		children << ui.view('', ui.rect(10 + f64(i) * (w + 10), 13, w, 35),
 			message_bubble_style(i == 1, a.appearance.transparency, false), [
 				ui.label('', title, ui.rect(0, 0, w, 35), ui.TextStyle{
-					...centered(c_text, 13, false)
+					...centered(theme().text, 13, false)
 					font_family: interface_font_family(a.appearance.font, false)
 				}),
 			])

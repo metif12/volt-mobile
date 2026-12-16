@@ -158,10 +158,10 @@ fn thread_browser_view(a &App, b ui.Rect, top f64) []ui.Element {
 			reply_preview(a.chat, root)
 		}
 		count := tr('Thread replies: {count}').replace('{count}', root.thread_reply_count.str())
-		row_box := if show_deleted { deleted_message_box() } else { box(c_panel, 8) }
+		row_box := if show_deleted { deleted_message_box() } else { box(theme().panel, 8) }
 		rows << ui.button_view('thread:${root.id}', ui.rect(pad, row_y, width, 64), row_box, [
-			label('${author} · ${preview}', ui.rect(12, 10, width - 24, 25), style(c_text, 14, true)),
-			label(count, ui.rect(12, 36, width - 24, 18), style(c_dim, 12, false)),
+			label('${author} · ${preview}', ui.rect(12, 10, width - 24, 25), style(theme().text, 14, true)),
+			label(count, ui.rect(12, 36, width - 24, 18), style(theme().dim, 12, false)),
 		])
 		row_y += 72
 	}
@@ -177,7 +177,7 @@ fn thread_browser_view(a &App, b ui.Rect, top f64) []ui.Element {
 	}
 	return [
 		page_header(b.width, top, tr('Threads'), '', true, false, false, false, false),
-		ui.scroll('threads:${a.chat.id}', ui.rect(0, y, b.width, b.height - y - a.bottom_inset), c_bg, rows),
+		ui.scroll('threads:${a.chat.id}', ui.rect(0, y, b.width, b.height - y - a.bottom_inset), theme().bg, rows),
 	]
 }
 

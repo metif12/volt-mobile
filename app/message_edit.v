@@ -117,10 +117,10 @@ fn message_edit_dialog(a &App, b ui.Rect) ui.Element {
 	button_w := (field_w - 8) / 2
 	title := tr('Edit message')
 	mut fields := [
-		label(title, ui.rect(16, 12, field_w, 28), style(c_text, 17, true)),
+		label(title, ui.rect(16, 12, field_w, 28), style(theme().text, 17, true)),
 		ui.Element{
 			...ui.text_area('message_edit_text', edit.message.text, ui.rect(16, 44, field_w,
-				field_h), field_box(), style(c_text, 15, false))
+				field_h), field_box(), style(theme().text, 15, false))
 			accessibility_label: title
 			padding_left:        8
 			readonly:            edit.saving
@@ -133,7 +133,7 @@ fn message_edit_dialog(a &App, b ui.Rect) ui.Element {
 	]
 	if error_h > 0 {
 		fields << label(tr(edit.error), ui.rect(16, 50 + field_h, field_w, error_h),
-			ui.TextStyle{ color: c_danger, size: 13, lines: 2 })
+			ui.TextStyle{ color: theme().danger, size: 13, lines: 2 })
 	}
 	return ui.view('message_edit_dialog', b, ui.BoxStyle{ transparent: true }, [
 		ui.Element{
@@ -142,6 +142,6 @@ fn message_edit_dialog(a &App, b ui.Rect) ui.Element {
 			accessibility_role: 'presentation'
 		},
 		ui.view('message_edit_panel', ui.rect((b.width - width) / 2,
-			math.max(pad, (visible_h - height) / 2), width, height), box(c_panel, 12), fields),
+			math.max(pad, (visible_h - height) / 2), width, height), box(theme().panel, 12), fields),
 	])
 }

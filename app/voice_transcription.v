@@ -183,7 +183,7 @@ fn ios_transcript_result(id int, status int, text &char) {
 fn voice_transcript_view(state VoiceTranscript, bounds ui.Rect) ui.Element {
 	width := math.min(440.0, bounds.width - 2 * pad)
 	offer := !state.done && state.phase == .model_offer
-	text_style := style(if state.failed { c_danger } else { c_text }, 15, false)
+	text_style := style(if state.failed { theme().danger } else { theme().text }, 15, false)
 	text := if state.done {
 		if state.failed { error_text(state.text) } else { state.text }
 	} else {
@@ -220,15 +220,15 @@ fn voice_transcript_view(state VoiceTranscript, bounds ui.Rect) ui.Element {
 	actions := if offer {
 		[
 			ui.button('download_transcript_model', tr('Download model'),
-				ui.rect(16, action_y, button_w, 40), box(c_input, 8), centered(c_text, 14, true)),
+				ui.rect(16, action_y, button_w, 40), box(theme().input, 8), centered(theme().text, 14, true)),
 			ui.button('close_voice_transcript', tr('Cancel'),
-				ui.rect(24 + button_w, action_y, button_w, 40), box(c_input, 8),
-				centered(c_text, 14, true)),
+				ui.rect(24 + button_w, action_y, button_w, 40), box(theme().input, 8),
+				centered(theme().text, 14, true)),
 		]
 	} else {
 		[
 			ui.button('close_voice_transcript', if state.done { tr('Close') } else { tr('Cancel') },
-				ui.rect(16, action_y, width - 32, 40), box(c_input, 8), centered(c_text, 15, true)),
+				ui.rect(16, action_y, width - 32, 40), box(theme().input, 8), centered(theme().text, 15, true)),
 		]
 	}
 	return ui.view('voice_transcript_dialog', bounds, ui.BoxStyle{ transparent: true }, [
@@ -239,10 +239,10 @@ fn voice_transcript_view(state VoiceTranscript, bounds ui.Rect) ui.Element {
 			accessibility_role: 'presentation'
 		},
 		ui.view('voice_transcript_panel', ui.rect((bounds.width - width) / 2,
-			(bounds.height - height) / 2, width, height), box(c_panel, 12), [
+			(bounds.height - height) / 2, width, height), box(theme().panel, 12), [
 			label(tr('Voice message transcript'), ui.rect(16, 6, width - 32, 40),
-				ui.TextStyle{ color: c_text, size: 16, bold: true, lines: 2, valign: .middle }),
-			ui.scroll('voice_transcript_text:${state.id}', ui.rect(16, 48, width - 32, body_h), c_panel,
+				ui.TextStyle{ color: theme().text, size: 16, bold: true, lines: 2, valign: .middle }),
+			ui.scroll('voice_transcript_text:${state.id}', ui.rect(16, 48, width - 32, body_h), theme().panel,
 				body),
 			...actions,
 		]),

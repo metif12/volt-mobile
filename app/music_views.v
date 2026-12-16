@@ -79,10 +79,10 @@ fn refresh_music_profile(mut a App) {
 
 fn music_art(id string, path string, frame ui.Rect) ui.Element {
 	if path != '' && os.is_file(path) {
-		return ui.Element{ ...ui.image(id, path, frame), box: box(c_input, 7) }
+		return ui.Element{ ...ui.image(id, path, frame), box: box(theme().input, 7) }
 	}
-	return ui.view(id, frame, box(c_input, 7), [
-		label('♫', ui.rect(0, 0, frame.width, frame.height), centered(c_accent, 20, true)),
+	return ui.view(id, frame, box(theme().input, 7), [
+		label('♫', ui.rect(0, 0, frame.width, frame.height), centered(theme().accent, 20, true)),
 	])
 }
 
@@ -100,22 +100,22 @@ fn music_profile_view(mut a App, b ui.Rect) ui.Element {
 	height := if now_playing == '' { 138.0 } else { 217.0 }
 	mut children := [
 		avatar(profile.name, 16, 17, 46, false, avatar_path(mut a, profile.user_id)),
-		label(profile.name, ui.rect(74, 16, width - 90, 48), style(c_text, 17, true)),
+		label(profile.name, ui.rect(74, 16, width - 90, 48), style(theme().text, 17, true)),
 		secondary_button('close_music_profile', tr('Close'), ui.rect(16, height - 54, width - 32, 40), true),
 	]
 	if now_playing != '' {
-		children << label(tr('Now playing'), ui.rect(16, 72, width - 32, 19), style(c_accent, 12, true))
+		children << label(tr('Now playing'), ui.rect(16, 72, width - 32, 19), style(theme().accent, 12, true))
 		children << music_art('profile_album', art, ui.rect(16, 98, 50, 50))
-		children << label(now_playing, ui.rect(76, 99, width - 92, 24), style(c_text, 15, true))
+		children << label(now_playing, ui.rect(76, 99, width - 92, 24), style(theme().text, 15, true))
 		if artist != '' {
-			children << label(artist, ui.rect(76, 124, width - 92, 20), style(c_dim, 13, false))
+			children << label(artist, ui.rect(76, 124, width - 92, 20), style(theme().dim, 13, false))
 		}
 	}
 	return ui.view('music_profile', b, ui.BoxStyle{ transparent: true }, [
 		ui.button('music_profile_backdrop', '', b, ui.BoxStyle{ bg: 0x000000, opacity: 0.55 },
-			centered(c_bg, 12, false)),
+			centered(theme().bg, 12, false)),
 		ui.view('music_profile_card', ui.rect((b.width - width) / 2, (b.height - height) / 2,
-			width, height), bordered_box(c_panel, 14, c_line), children),
+			width, height), bordered_box(theme().panel, 14, theme().line), children),
 	])
 }
 
@@ -139,7 +139,7 @@ fn music_library_view(a &App, b ui.Rect, top f64) []ui.Element {
 	}
 	if a.music.status != '' {
 		views << label(tr(a.music.status), ui.rect(pad, list_y, row_w, 34),
-			ui.TextStyle{ color: c_danger, size: 13, lines: 2 })
+			ui.TextStyle{ color: theme().danger, size: 13, lines: 2 })
 		list_y += 38
 	}
 	scroll_id := 'music_library'
@@ -148,7 +148,7 @@ fn music_library_view(a &App, b ui.Rect, top f64) []ui.Element {
 	mut rows := []ui.Element{}
 	if a.music.tracks.len == 0 {
 		rows << label(tr('Your music library is empty.'), ui.rect(12, 48, row_w - 24, 52), ui.TextStyle{
-			...centered(c_dim, 14, false)
+			...centered(theme().dim, 14, false)
 			lines: 2
 		})
 	}
@@ -171,17 +171,17 @@ fn music_library_view(a &App, b ui.Rect, top f64) []ui.Element {
 		y := f64(i) * track_height
 		rows << ui.Element{
 			...ui.button_view('music_play:${track_id}', ui.rect(0, y, play_w, 58),
-				bordered_box(c_panel, 10, c_line), [
+				bordered_box(theme().panel, 10, theme().line), [
 					music_art('library_art:${track_id}', music_path(a.user_id, track_id) + '.jpg',
 						ui.rect(8, 7, 44, 44)),
-					label(track.title, ui.rect(62, 6, play_w - 100, 24), style(c_text, 15, true)),
+					label(track.title, ui.rect(62, 6, play_w - 100, 24), style(theme().text, 15, true)),
 					label(if track.artist != '' {
 						track.artist
 					} else {
 						music_time(track.duration_ms)
 					},
-						ui.rect(62, 31, play_w - 100, 19), style(c_dim, 12, false)),
-					label(play_or_pause, ui.rect(play_w - 36, 0, 32, 58), centered(c_accent, 16, true)),
+						ui.rect(62, 31, play_w - 100, 19), style(theme().dim, 12, false)),
+					label(play_or_pause, ui.rect(play_w - 36, 0, 32, 58), centered(theme().accent, 16, true)),
 				])
 			accessibility_label: '${if play_or_pause == 'Ⅱ' { tr('Pause') } else { tr('Play') }} ${track.title}'
 		}
@@ -190,7 +190,7 @@ fn music_library_view(a &App, b ui.Rect, top f64) []ui.Element {
 				70, 44), !busy)
 		}
 	}
-	views << ui.scroll(scroll_id, ui.rect(pad, list_y, row_w, list_h), c_bg, rows)
+	views << ui.scroll(scroll_id, ui.rect(pad, list_y, row_w, list_h), theme().bg, rows)
 	return views
 }
 
@@ -211,26 +211,26 @@ fn music_player_view(a &App, frame ui.Rect) ui.Element {
 	}
 	mut buttons := [
 		icon_button('music_repeat', repeat_name, repeat_icon, repeat_text, ui.rect(0, 0, 36, 44), bg,
-			if a.music.repeat == .off { c_dim } else { c_accent }, 18, true),
+			if a.music.repeat == .off { theme().dim } else { theme().accent }, 18, true),
 		icon_button('music_previous', tr('Previous track'), 'previous', '|◀', ui.rect(0, 0, 36, 44), bg,
-			c_dim, 16, true),
+			theme().dim, 16, true),
 	]
 	// Wide screens have room for the 15-second jumps as well.
 	wide := w >= 440
 	if wide {
 		buttons << icon_button('music_rewind', tr('Back 15 seconds'), '', '−15', ui.rect(0, 0, 38, 44), bg,
-			c_dim, 12, true)
+			theme().dim, 12, true)
 	}
 	buttons << icon_button('music_toggle', if a.music.playing { tr('Pause') } else { tr('Play') },
 		if a.music.playing { 'pause' } else { 'play' }, if a.music.playing { 'Ⅱ' } else { '▶' },
-		ui.rect(0, 0, 40, 44), bg, c_accent, 20, true)
+		ui.rect(0, 0, 40, 44), bg, theme().accent, 20, true)
 	if wide {
 		buttons << icon_button('music_forward', tr('Forward 15 seconds'), '', '+15', ui.rect(0, 0, 38, 44), bg,
-			c_dim, 12, true)
+			theme().dim, 12, true)
 	}
-	buttons << icon_button('music_next', tr('Next track'), 'next', '▶|', ui.rect(0, 0, 36, 44), bg, c_dim,
+	buttons << icon_button('music_next', tr('Next track'), 'next', '▶|', ui.rect(0, 0, 36, 44), bg, theme().dim,
 		16, true)
-	buttons << icon_button('music_stop', tr('Close player'), 'close', '×', ui.rect(0, 0, 36, 44), bg, c_dim,
+	buttons << icon_button('music_stop', tr('Close player'), 'close', '×', ui.rect(0, 0, 36, 44), bg, theme().dim,
 		16, true)
 	mut controls_w := 4.0
 	for button in buttons {
@@ -239,12 +239,12 @@ fn music_player_view(a &App, frame ui.Rect) ui.Element {
 	mut x := w - controls_w
 	text_w := math.max(0.0, x - 64)
 	mut children := [
-		ui.view('', ui.rect(0, 0, w, 2), box(c_line, 0), []),
-		ui.view('', ui.rect(0, 0, w * progress, 2), box(c_accent, 0), []),
+		ui.view('', ui.rect(0, 0, w, 2), box(theme().line, 0), []),
+		ui.view('', ui.rect(0, 0, w * progress, 2), box(theme().accent, 0), []),
 		music_art('playing_cover', music_path(a.user_id, track.id) + '.jpg', ui.rect(10, 9, 42, 42)),
-		label(track.title, ui.rect(60, 7, text_w, 24), style(c_text, 14, true)),
+		label(track.title, ui.rect(60, 7, text_w, 24), style(theme().text, 14, true)),
 		label('${music_time(a.music.position)} / ${music_time(track.duration_ms)}', ui.rect(60, 32, text_w, 19),
-			style(c_dim, 11, false)),
+			style(theme().dim, 11, false)),
 	]
 	for button in buttons {
 		children << ui.Element{
@@ -253,7 +253,7 @@ fn music_player_view(a &App, frame ui.Rect) ui.Element {
 		}
 		x += button.frame.width
 	}
-	return ui.view('music_player', frame, box(c_panel, 0), children)
+	return ui.view('music_player', frame, box(theme().panel, 0), children)
 }
 
 fn music_message_button(mut a App, m MsgItem, frame ui.Rect) ui.Element {
@@ -283,10 +283,10 @@ fn music_message_button(mut a App, m MsgItem, frame ui.Rect) ui.Element {
 	}
 	art := if track.id != '' { music_path(a.user_id, track.id) + '.jpg' } else { '' }
 	return ui.Element{
-		...ui.button_view('music_message:${m.id}', frame, box(c_panel, 8), [
+		...ui.button_view('music_message:${m.id}', frame, box(theme().panel, 8), [
 			music_art('message_cover:${m.id}', art, ui.rect(6, 6, 42, 42)),
-			label(title, ui.rect(56, 4, frame.width - 62, 23), style(c_text, 14, true)),
-			label(caption, ui.rect(56, 27, frame.width - 62, 22), style(c_accent, 12, true)),
+			label(title, ui.rect(56, 4, frame.width - 62, 23), style(theme().text, 14, true)),
+			label(caption, ui.rect(56, 27, frame.width - 62, 22), style(theme().accent, 12, true)),
 		])
 		accessibility_label: '${caption} ${title}'
 		enabled:             music_available() && status !in [.loading, .removed]

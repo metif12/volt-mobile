@@ -18,6 +18,16 @@
 // prototype for it, which current clang rejects.
 void WrappedNSLog(const char *message, ...);
 
+static void volt_ios_set_theme(int dark) {
+	dispatch_async(dispatch_get_main_queue(), ^{
+		for (UIWindow *window in [UIApplication sharedApplication].windows) {
+			if (window.rootViewController != nil) {
+				window.overrideUserInterfaceStyle = dark ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+			}
+		}
+	});
+}
+
 static double volt_ios_keyboard_h = 0;
 
 static const char *volt_ios_system_language(void) {
@@ -57,6 +67,16 @@ static void volt_ios_observe_keyboard(void (*cb)(void)) {
 				cb();
 			}
 		}];
+}
+
+static void volt_ios_set_theme(int dark) {
+	dispatch_async(dispatch_get_main_queue(), ^{
+		for (UIWindow *window in [UIApplication sharedApplication].windows) {
+			if (window.rootViewController != nil) {
+				window.overrideUserInterfaceStyle = dark ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+			}
+		}
+	});
 }
 
 static double volt_ios_keyboard_height(void) {
