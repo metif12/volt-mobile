@@ -321,7 +321,8 @@ mut:
 	composer_seed      string
 	incoming_share     IncomingShare
 	shared_music_uris  []string
-	share_saved_drafts map[int]string
+	chat_drafts        map[int]string
+	chat_drafts_user   int
 
 	// Platform
 	back_enabled bool
@@ -650,7 +651,7 @@ fn logout(mut a App, reason string) {
 	a.wallpaper.clear()
 	a.photo_pick = PhotoPick{}
 	a.composer_seed = ''
-	a.share_saved_drafts.clear()
+	forget_chat_drafts(mut a)
 	a.dms = []
 	a.servers = []
 	a.server = ServerItem{}
@@ -798,9 +799,13 @@ fn open_chat_scope(mut a App, chat ChatItem) {
 	a.status = ''
 	a.screen = .chat
 	volt_set_text('composer', '')
+	draft := if chat.thread_id == 0 { chat_draft(mut a, chat.id) } else { '' }
 	$if android {
-		a.composer_seed = a.share_saved_drafts[chat.id]
-		a.share_saved_drafts.delete(chat.id)
+		a.composer_seed = draft
+	} $else {
+		if draft != '' {
+			volt_set_text('composer', draft)
+		}
 	}
 	if chat.thread_id == 0 {
 		mark_read(mut a, chat.id)
@@ -957,6 +962,7 @@ fn send_current(mut a App) {
 	}
 	stop_composer_typing(mut a)
 	volt_set_text('composer', '')
+	remember_composer_draft(mut a, '')
 	send_text(mut a, expand_sticker_shortcodes(text, a.stickers.installed, a.emotes))
 }
 

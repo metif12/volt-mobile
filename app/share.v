@@ -61,10 +61,7 @@ fn update_share_destination(mut a App) {
 		return
 	}
 	if a.screen == .chat {
-		draft := volt_text('composer')
-		if draft != '' {
-			a.share_saved_drafts[a.chat.id] = draft
-		}
+		remember_composer_draft(mut a, if a.composer_seed != '' { a.composer_seed } else { volt_text('composer') })
 	}
 	go_back(mut a)
 }

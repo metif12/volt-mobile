@@ -642,6 +642,7 @@ fn on_event(id string) {
 			open_sticker_packs(mut a)
 		}
 		'composer_changed' {
+			remember_composer_draft(mut a, volt_text('composer'))
 			composer_typing_changed(mut a)
 		}
 		'cancel_reply' {
