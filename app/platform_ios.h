@@ -10,6 +10,7 @@
 
 #import <UIKit/UIKit.h>
 #import <ImageIO/ImageIO.h>
+#import <Photos/Photos.h>
 #import <PhotosUI/PhotosUI.h>
 #import <SafariServices/SafariServices.h>
 #import <objc/runtime.h>
@@ -179,6 +180,7 @@ struct VoltPhotoResult {
 	int status;
 	int width;
 	int height;
+	int duration_ms;
 	int len;
 	unsigned char *data;
 };
@@ -220,11 +222,11 @@ static NSData *volt_ios_prepare_photo(NSURL *file, NSUInteger limit, int *width,
 	return data;
 }
 
-static void volt_ios_finish_photo(int request, NSData *data, int status, int width, int height) {
+static void volt_ios_finish_media(int request, NSData *data, int status, int width, int height, int duration) {
 	if (request != volt_ios_photo_request) return;
 	volt_ios_photo_request = 0;
 	free(volt_ios_photo_result.data);
-	volt_ios_photo_result = (struct VoltPhotoResult){.request = request, .status = status, .width = width, .height = height};
+	volt_ios_photo_result = (struct VoltPhotoResult){.request = request, .status = status, .width = width, .height = height, .duration_ms = duration};
 	if (data.length > 0) {
 		volt_ios_photo_result.data = malloc(data.length);
 		if (volt_ios_photo_result.data != NULL) {
@@ -236,6 +238,12 @@ static void volt_ios_finish_photo(int request, NSData *data, int status, int wid
 	}
 	if (volt_ios_photo_cb) volt_ios_photo_cb();
 }
+
+static void volt_ios_finish_photo(int request, NSData *data, int status, int width, int height) {
+	volt_ios_finish_media(request, data, status, width, height, 0);
+}
+
+#include "circle_ios.h"
 
 @interface VoltMediaPicker : NSObject <PHPickerViewControllerDelegate>
 @property(nonatomic, assign) NSUInteger pngLimit;
@@ -314,6 +322,45 @@ static int volt_ios_take_photo(struct VoltPhotoResult *result) {
 	*result = volt_ios_photo_result;
 	volt_ios_photo_result = (struct VoltPhotoResult){0};
 	return result->request != 0;
+}
+
+// One save at a time; the pending file and callback live in these statics.
+static NSString *volt_ios_gallery_file;
+static BOOL volt_ios_gallery_video;
+static void (*volt_ios_gallery_done)(int);
+
+static void volt_ios_gallery_finish(int result) {
+	if (volt_ios_gallery_done) volt_ios_gallery_done(result);
+	volt_ios_gallery_done = NULL;
+	[volt_ios_gallery_file release];
+	volt_ios_gallery_file = nil;
+}
+
+// Saves a downloaded image or video to the photo library. Returns 3 while the
+// outcome is pending; done is then called on the main thread with 0 saved,
+// 1 no permission, or 2 failed.
+static int volt_ios_save_to_gallery(const char *path, int video, void (*done)(int)) {
+	// A save is already running; its completion updates the status.
+	if (volt_ios_gallery_file != nil) return 3;
+	NSString *file = [NSString stringWithUTF8String:path];
+	if (file == nil || ![[NSFileManager defaultManager] fileExistsAtPath:file]) return 2;
+	volt_ios_gallery_file = [file retain];
+	volt_ios_gallery_video = video != 0;
+	volt_ios_gallery_done = done;
+	[PHPhotoLibrary requestAuthorizationForAccessLevel:PHAccessLevelAddOnly handler:^(PHAuthorizationStatus status) {
+		if (status != PHAuthorizationStatusAuthorized && status != PHAuthorizationStatusLimited) {
+			dispatch_async(dispatch_get_main_queue(), ^{ volt_ios_gallery_finish(1); });
+			return;
+		}
+		NSURL *url = [NSURL fileURLWithPath:volt_ios_gallery_file];
+		[[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
+			if (volt_ios_gallery_video) [PHAssetChangeRequest creationRequestForAssetFromVideoAtFileURL:url];
+			else [PHAssetChangeRequest creationRequestForAssetFromImageAtFileURL:url];
+		} completionHandler:^(BOOL success, NSError *error) {
+			dispatch_async(dispatch_get_main_queue(), ^{ volt_ios_gallery_finish(success ? 0 : 2); });
+		}];
+	}];
+	return 3;
 }
 
 static void (*volt_ios_workspace_closed)(void);

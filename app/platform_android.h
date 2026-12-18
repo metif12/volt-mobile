@@ -252,6 +252,7 @@ struct VoltPhotoResult {
 	int status;
 	int width;
 	int height;
+	int duration_ms;
 	int len;
 	unsigned char *data;
 };
@@ -260,7 +261,7 @@ static pthread_mutex_t volt_photo_mutex = PTHREAD_MUTEX_INITIALIZER;
 static int volt_photo_request = 0;
 static struct VoltPhotoResult volt_photo_result;
 
-static int volt_android_pick_photo(int png_limit, const char *shared_uri, bool video) {
+static int volt_android_pick_photo(int png_limit, const char *shared_uri, bool video, bool circle) {
 	jobject activity = NULL;
 	int attached = 0;
 	JNIEnv *env = volt_android_env(&activity, &attached);
@@ -269,7 +270,9 @@ static int volt_android_pick_photo(int png_limit, const char *shared_uri, bool v
 	}
 	int request = 0;
 	jclass cls = (*env)->GetObjectClass(env, activity);
-	jmethodID method = shared_uri == NULL
+	jmethodID method = circle
+		? (*env)->GetMethodID(env, cls, "recordCircle", "(ILjava/lang/String;)V")
+		: shared_uri == NULL
 		? (*env)->GetMethodID(env, cls, "pickPhoto", "(II)V")
 		: (*env)->GetMethodID(env, cls, "prepareSharedMedia", "(ILjava/lang/String;Z)V");
 	jstring uri = shared_uri == NULL ? NULL : volt_jstring(env, shared_uri);
@@ -279,7 +282,9 @@ static int volt_android_pick_photo(int png_limit, const char *shared_uri, bool v
 		free(volt_photo_result.data);
 		volt_photo_result = (struct VoltPhotoResult){0};
 		pthread_mutex_unlock(&volt_photo_mutex);
-		if (uri == NULL) {
+		if (circle) {
+			(*env)->CallVoidMethod(env, activity, method, (jint)request, uri);
+		} else if (uri == NULL) {
 			(*env)->CallVoidMethod(env, activity, method, (jint)request, (jint)png_limit);
 		} else {
 			(*env)->CallVoidMethod(env, activity, method, (jint)request, uri, (jboolean)video);
@@ -295,9 +300,9 @@ static int volt_android_pick_photo(int png_limit, const char *shared_uri, bool v
 }
 
 JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeOnPhotoPicked(JNIEnv *env, jclass cls,
-		jint request, jint status, jbyteArray bytes, jint width, jint height) {
+		jint request, jint status, jbyteArray bytes, jint width, jint height, jint duration) {
 	(void)cls;
-	struct VoltPhotoResult result = {.request = request, .status = status, .width = width, .height = height};
+	struct VoltPhotoResult result = {.request = request, .status = status, .width = width, .height = height, .duration_ms = duration};
 	if (bytes != NULL) {
 		result.len = (*env)->GetArrayLength(env, bytes);
 		result.data = (unsigned char *)malloc((size_t)result.len);
@@ -339,6 +344,53 @@ static void volt_android_play_video(const char *path) {
 	(*env)->DeleteLocalRef(env, file);
 	(*env)->DeleteLocalRef(env, cls);
 	volt_android_release_env(env, activity, attached);
+}
+
+// Outcome of the last gallery save, -1 while none is waiting for V.
+static pthread_mutex_t volt_gallery_mutex = PTHREAD_MUTEX_INITIALIZER;
+static int volt_gallery_result = -1;
+
+JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeOnGallerySaved(JNIEnv *env, jclass cls, jint result) {
+	(void)env;
+	(void)cls;
+	pthread_mutex_lock(&volt_gallery_mutex);
+	volt_gallery_result = (int)result;
+	pthread_mutex_unlock(&volt_gallery_mutex);
+	volt_wake();
+}
+
+static int volt_android_take_gallery_result(void) {
+	pthread_mutex_lock(&volt_gallery_mutex);
+	int result = volt_gallery_result;
+	volt_gallery_result = -1;
+	pthread_mutex_unlock(&volt_gallery_mutex);
+	return result;
+}
+
+// Starts saving a downloaded image or video to the gallery. Returns 3 while
+// the outcome is pending (see nativeOnGallerySaved) or 2 if Java was not reached.
+static int volt_android_save_to_gallery(const char *path, int video) {
+	jobject activity = NULL;
+	int attached = 0;
+	JNIEnv *env = volt_android_env(&activity, &attached);
+	if (env == NULL) return 2;
+	jclass cls = (*env)->GetObjectClass(env, activity);
+	jmethodID method = (*env)->GetMethodID(env, cls, "saveToGallery", "(Ljava/lang/String;Z)I");
+	int result = 2;
+	if (method != NULL) {
+		jstring file = (*env)->NewStringUTF(env, path);
+		if (file != NULL) {
+			result = (int)(*env)->CallIntMethod(env, activity, method, file, video ? JNI_TRUE : JNI_FALSE);
+			if ((*env)->ExceptionCheck(env)) {
+				(*env)->ExceptionClear(env);
+				result = 2;
+			}
+			(*env)->DeleteLocalRef(env, file);
+		}
+	}
+	(*env)->DeleteLocalRef(env, cls);
+	volt_android_release_env(env, activity, attached);
+	return result;
 }
 
 static void volt_android_free_buffer(void *data) {

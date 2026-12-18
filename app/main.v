@@ -43,6 +43,9 @@ fn build() ui.Element {
 	if photo := platform_take_photo() {
 		finish_photo_pick(mut a, photo)
 	}
+	if result := platform_take_gallery_result() {
+		a.status = gallery_status(result)
+	}
 	$if android {
 		update_share_destination(mut a)
 	}
@@ -133,7 +136,7 @@ fn build() ui.Element {
 	pump_sticker_images(mut a)
 	sync_voice_video(mut a, b, top)
 	if a.image_viewer.path != '' {
-		children << image_viewer(a.image_viewer, b, top)
+		children << image_viewer(mut a, b, top)
 	}
 	if a.media.open && a.screen == .chat {
 		children << in_chat_pane(chat_pane, media_gallery(mut a, ui.rect(0, 0, chat_pane.width,
@@ -142,6 +145,12 @@ fn build() ui.Element {
 	if a.history_search.open && a.screen == .chat {
 		children << in_chat_pane(chat_pane, history_search_view(a, ui.rect(0, 0, chat_pane.width,
 			chat_pane.height), content_top))
+	}
+	if a.storage.open && (a.screen != .settings || a.music.profile.user_id > 0) {
+		close_storage(mut a)
+	}
+	if a.storage.open {
+		children << storage_view(mut a, b, content_top)
 	}
 	if a.rename_contact.open {
 		children << contact_rename_dialog(a, b)
@@ -188,6 +197,10 @@ fn build() ui.Element {
 }
 
 fn go_back(mut a App) {
+	if a.storage.open {
+		close_storage(mut a)
+		return
+	}
 	if a.music.profile.user_id > 0 {
 		close_music_profile(mut a)
 		return
@@ -324,7 +337,7 @@ fn in_chat_pane(pane ui.Rect, overlay ui.Element) ui.Element {
 fn on_key_event(event ui.KeyEvent) {
 	$if !ios && !android {
 		mut a := app()
-		if a.music.profile.user_id > 0 || a.stickers.open || a.media.open || a.history_search.open || a.rename_contact.open || a.thread_browser.open || a.reaction_target > 0
+		if a.music.profile.user_id > 0 || a.stickers.open || a.storage.open || a.media.open || a.history_search.open || a.rename_contact.open || a.thread_browser.open || a.reaction_target > 0
 			|| a.pending_image.bytes.len > 0 || a.voice_draft.id != 0 || a.message_edit.message.id > 0
 			|| a.message_delete.message.id > 0 || a.message_actions_target > 0 {
 			if event.code == .escape {
@@ -351,6 +364,12 @@ fn on_event(id string) {
 	mut a := app()
 	if a.call.is_modal(a.call_notice) || (a.call.minimized && id == 'call_restore') {
 		voice_action(mut a, id)
+		volt_refresh()
+		return
+	}
+	// The music player bar stays visible below the storage view.
+	if a.storage.open && (id == 'back' || id.starts_with('storage_')) {
+		storage_action(mut a, id)
 		volt_refresh()
 		return
 	}
@@ -389,7 +408,14 @@ fn on_event(id string) {
 		return
 	}
 	if a.image_viewer.path != '' {
-		if id == 'close_image' || id == 'back' {
+		if image_viewer_event(mut a, id) {
+			volt_refresh()
+			return
+		}
+		if id.starts_with('image_open:') {
+			open_image(mut a, id.all_after(':'))
+			volt_refresh()
+		} else if id == 'close_image' || id == 'back' {
 			go_back(mut a)
 			volt_refresh()
 		}
@@ -523,6 +549,19 @@ fn on_event(id string) {
 		'open_pinned_messages' {
 			open_pinned_messages(mut a)
 		}
+		'open_storage' {
+			open_storage(mut a)
+		}
+		'pinned_jump' {
+			if a.chat_pins.items.len > 0 {
+				pin := a.chat_pins.items[a.chat_pins.index]
+				a.chat_pins.index = next_pin_index(a.chat_pins.index, a.chat_pins.items.len)
+				jump_to_chat_message(mut a, pin.id)
+			}
+		}
+		'pinned_hide' {
+			a.chat_pins.hidden = true
+		}
 		'open_history_search' {
 			open_history_search(mut a)
 		}
@@ -645,6 +684,9 @@ fn on_event(id string) {
 				open_music_profile(mut a, a.chat.contact_user_id, a.chat.display_name())
 			}
 		}
+		'record_circle' {
+			start_circle(mut a)
+		}
 		'record_voice' {
 			start_voice_draft(mut a)
 		}
@@ -687,6 +729,9 @@ fn on_event(id string) {
 		}
 		'save_wallpaper' {
 			save_wallpaper(mut a)
+		}
+		'link_previews_enabled' {
+			set_link_previews_enabled(mut a, !a.link_previews_enabled)
 		}
 		'hide_chat_avatars' {
 			if a.screen == .settings && !a.appearance.busy {
@@ -794,6 +839,8 @@ fn on_event(id string) {
 				begin_message_edit(mut a, id.all_after(':').int())
 			} else if id.starts_with('pin:') {
 				toggle_message_pin(mut a, id.all_after(':').int())
+			} else if id.starts_with('save_to_gallery:') {
+				save_message_to_gallery(mut a, id.all_after(':').int())
 			} else if id.starts_with('delete:') {
 				begin_message_delete(mut a, id.all_after(':').int())
 			} else if id.starts_with('reply_jump:') {

@@ -7,6 +7,7 @@ module main
 // Android and desktop transport: V's net.http and net.websocket over mbedtls.
 // iOS has its own (transport_ios.v), since V's net module does not build there.
 import log
+import net
 import net.http
 import net.websocket
 import time
@@ -45,6 +46,60 @@ fn http_request(method string, url string, cookie string, body string) !HttpResu
 		status: resp.status_code
 		body:   resp.body
 	}
+}
+
+// http_get_preview fetches at most max_bytes of a page for a link preview. It
+// never follows redirects (the caller checks each hop) and gives up after
+// timeout_seconds in total, not per read.
+fn http_get_preview(url string, max_bytes int, timeout_seconds int) !PreviewHttpResult {
+	timeout := timeout_seconds * time.second
+	deadline := time.now().add(timeout)
+	mut header := http.new_header()
+	header.add(.accept, 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1')
+	resp := http.fetch(http.FetchConfig{
+		url:                          url
+		method:                       .get
+		header:                       header
+		user_agent:                   'Volt link preview'
+		read_timeout:                 timeout
+		write_timeout:                timeout
+		verify:                       ca_roots
+		in_memory_verification:       true
+		validate:                     true
+		allow_redirect:               false
+		max_retries:                  0
+		stop_copying_limit:           max_bytes
+		stop_receiving_limit:         max_bytes
+		max_total_decompressed_bytes: 4 * i64(max_bytes)
+		on_progress_body:             fn [deadline] (_ &http.Request, _ []u8, _ u64, _ u64, _ int) ! {
+			if time.now() > deadline {
+				return error('link preview timed out')
+			}
+		}
+	})!
+	body := if resp.body.len > max_bytes { resp.body[..max_bytes] } else { resp.body }
+	return PreviewHttpResult{
+		status:       resp.status_code
+		body:         body
+		content_type: resp.header.get(.content_type) or { '' }
+		location:     resp.header.get(.location) or { '' }
+	}
+}
+
+// resolve_host_ips lists the addresses a host name resolves to, as text.
+fn resolve_host_ips(host string) ![]string {
+	addrs := net.resolve_addrs('${host}:443', .unspec, .tcp)!
+	mut ips := []string{}
+	for addr in addrs {
+		text := addr.str()
+		ip := if text.starts_with('[') {
+			text.all_after('[').all_before(']')
+		} else {
+			text.all_before_last(':')
+		}
+		ips << ip.all_before('%')
+	}
+	return ips
 }
 
 fn run_socket(token string, alive fn () bool, on_open fn (), on_frame fn (string)) {
