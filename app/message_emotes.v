@@ -84,8 +84,8 @@ fn message_spans(text []rune, formats []u8, allow_links bool, emotes map[string]
 				i = token.end
 				continue
 			}
-		} else if emotes.len > 0 && text[i] == `:` {
-			end := message_emote_end(text, i)
+		} else if text[i] == `:` {
+			end := message_shortcode_end(text, i)
 			if end > 0 {
 				name := text[i + 1..end].string()
 				if emotes[name] && !discord_emote_shortcode(text, i, end) {
@@ -100,6 +100,8 @@ fn message_spans(text []rune, formats []u8, allow_links bool, emotes map[string]
 					}, 1)
 					// One rune reserves an indivisible slot for the image.
 					body.runes << `\uFFFC`
+				} else if emoji := shortcode_emoji(text, i, name) {
+					body.runes << emoji.runes()
 				} else {
 					body.runes << text[i..end + 1]
 				}
@@ -115,11 +117,20 @@ fn message_spans(text []rune, formats []u8, allow_links bool, emotes map[string]
 }
 
 fn message_emote_end(text []rune, start int) int {
+	return message_name_end(text, start, false)
+}
+
+// Like message_emote_end, but also allows `+` for emoji names such as :+1:.
+fn message_shortcode_end(text []rune, start int) int {
+	return message_name_end(text, start, true)
+}
+
+fn message_name_end(text []rune, start int, allow_plus bool) int {
 	mut i := start + 1
 	for i < text.len {
 		r := text[i]
 		if !(r >= `a` && r <= `z`) && !(r >= `A` && r <= `Z`) && !(r >= `0` && r <= `9`)
-			&& r !in [`_`, `-`] {
+			&& r !in [`_`, `-`] && !(allow_plus && r == `+`) {
 			break
 		}
 		i++
