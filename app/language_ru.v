@@ -313,6 +313,7 @@ const russian_text = {
 	'Server': 'Сервер'
 	'Servers': 'Серверы'
 	'Settings': 'Настройки'
+	'Select a chat to start messaging': 'Выберите чат, чтобы начать общение'
 	'Use nice emoji': 'Красивые эмодзи'
 	'Downloading emoji…': 'Загрузка эмодзи…'
 	'Could not download the emoji. Try again.': 'Не удалось загрузить эмодзи. Попробуйте ещё раз.'

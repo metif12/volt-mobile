@@ -384,11 +384,7 @@ fn empty_note(text string, y f64, width f64) ui.Element {
 // is open.
 fn empty_conversation(width f64, height f64) ui.Element {
 	return label(tr('Select a chat to start messaging'), ui.rect(0, height / 2 - 12, width, 24),
-		ui.TextStyle{
-		color: c_dim
-		size:  15
-		align: .center
-	})
+		centered(c_dim, 15, false))
 }
 
 fn home_screen(mut a App, b ui.Rect, top f64) []ui.Element {
@@ -396,7 +392,7 @@ fn home_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 		a.chat_list_timer = volt_after(30, fn () {
 			mut a := app()
 			a.chat_list_timer = 0
-			if a.screen == .home || two_pane(volt_bounds().width) {
+			if chat_list_visible(a) {
 				volt_refresh()
 			}
 		})
@@ -535,7 +531,7 @@ fn home_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	]
 	if !sharing {
 		if music_available() {
-			profile << icon_button('open_music', tr('Music'), '', '♫', ui.rect(b.width - 106, 9, 44, 44),
+			profile << icon_button('open_music_library', tr('Music'), '', '♫', ui.rect(b.width - 106, 9, 44, 44),
 				box(c_input, 10), c_accent, 20, true)
 		}
 		profile << icon_button('settings', tr('Settings'), 'settings', '⚙', ui.rect(b.width - 56, 9,

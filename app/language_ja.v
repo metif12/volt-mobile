@@ -310,6 +310,7 @@ const japanese_text = {
 	'Server': 'サーバー'
 	'Servers': 'サーバー'
 	'Settings': '設定'
+	'Select a chat to start messaging': 'チャットを選択してメッセージを始めましょう'
 	'Use nice emoji': 'きれいな絵文字を使う'
 	'Downloading emoji…': '絵文字をダウンロード中…'
 	'Could not download the emoji. Try again.': '絵文字をダウンロードできませんでした。もう一度お試しください。'
