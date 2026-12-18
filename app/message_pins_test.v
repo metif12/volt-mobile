@@ -30,3 +30,20 @@ fn test_next_pin_index_wraps() {
 	assert next_pin_index(0, 0) == 0
 	assert next_pin_index(4, 1) == 0
 }
+
+fn test_has_new_pin_ignores_unpins() {
+	previous := [MsgItem{
+		id: 3
+	}, MsgItem{
+		id: 1
+	}]
+	assert !has_new_pin(previous, [MsgItem{
+		id: 1
+	}])
+	assert !has_new_pin(previous, []MsgItem{})
+	assert has_new_pin(previous, [MsgItem{
+		id: 4
+	}, MsgItem{
+		id: 3
+	}])
+}

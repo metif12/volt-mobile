@@ -233,13 +233,7 @@ mut:
 	appearance           AppearanceSettings
 	history_search       HistorySearch
 	pin_pending          map[int]bool
-	// The open chat's pinned messages, newest first, and the pinned bar.
-	chat_pins         []MsgItem
-	chat_pins_chat    int
-	chat_pins_loaded  bool
-	chat_pins_loading bool
-	pin_index         int
-	pins_hidden       bool
+	chat_pins            ChatPins
 	wallpaper            WallpaperSettings
 	// Data
 	dms               []ChatItem
@@ -659,12 +653,7 @@ fn logout(mut a App, reason string) {
 	a.message_delete = MessageDelete{}
 	reset_history_search(mut a)
 	a.pin_pending.clear()
-	a.chat_pins = []
-	a.chat_pins_chat = 0
-	a.chat_pins_loaded = false
-	a.chat_pins_loading = false
-	a.pin_index = 0
-	a.pins_hidden = false
+	reset_chat_pins(mut a)
 	reset_chat_media(mut a)
 	a.image_viewer = ImageViewer{}
 	discard_pending_image(mut a)
@@ -771,12 +760,7 @@ fn open_chat_scope(mut a App, chat ChatItem) {
 	close_contact_rename(mut a)
 	reset_history_search(mut a)
 	a.pin_pending.clear()
-	a.chat_pins = []
-	a.chat_pins_chat = 0
-	a.chat_pins_loaded = false
-	a.chat_pins_loading = false
-	a.pin_index = 0
-	a.pins_hidden = false
+	reset_chat_pins(mut a)
 	reset_chat_media(mut a)
 	clear_voice_draft(mut a)
 	stop_voice_playback(mut a)

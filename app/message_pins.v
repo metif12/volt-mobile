@@ -66,27 +66,62 @@ fn next_pin_index(index int, count int) int {
 	return (index + 1) % count
 }
 
+// ChatPins holds the open chat's pinned messages, newest first, for the
+// pinned bar under the header.
+struct ChatPins {
+mut:
+	items   []MsgItem
+	chat    int
+	scope   int
+	loaded  bool
+	loading bool
+	changed bool
+	index   int
+	hidden  bool
+}
+
+fn reset_chat_pins(mut a App) {
+	a.chat_pins = ChatPins{
+		scope: a.chat_pins.scope + 1
+	}
+}
+
+// chat_pins_changed reloads the pinned bar on the next build, or once the
+// fetch in flight finishes.
+fn chat_pins_changed(mut a App) {
+	if a.chat_pins.loading {
+		a.chat_pins.changed = true
+	} else {
+		a.chat_pins.loaded = false
+	}
+}
+
+// has_new_pin reports whether pins holds a message missing from previous.
+fn has_new_pin(previous []MsgItem, pins []MsgItem) bool {
+	return pins.any(fn [previous] (pin MsgItem) bool {
+		return !previous.any(it.id == pin.id)
+	})
+}
+
 // load_chat_pins fetches the open chat's pins for the bar under the header.
 fn load_chat_pins(mut a App) {
 	if a.screen != .chat || a.chat.id <= 0 || a.chat.thread_id != 0 {
 		return
 	}
-	if a.chat_pins_chat != a.chat.id {
-		a.chat_pins_chat = a.chat.id
-		a.chat_pins = []
-		a.chat_pins_loaded = false
-		a.chat_pins_loading = false
-		a.pin_index = 0
-		a.pins_hidden = false
+	if a.chat_pins.chat != a.chat.id {
+		reset_chat_pins(mut a)
+		a.chat_pins.chat = a.chat.id
 	}
-	if a.chat_pins_loaded || a.chat_pins_loading {
+	if a.chat_pins.loaded || a.chat_pins.loading {
 		return
 	}
-	a.chat_pins_loading = true
+	a.chat_pins.loading = true
+	a.chat_pins.changed = false
 	gen := a.session_gen
+	scope := a.chat_pins.scope
 	chat_id := a.chat.id
 	c := a.crypto()
-	spawn fn [gen, chat_id, c] () {
+	spawn fn [gen, scope, chat_id, c] () {
 		mut cr := c
 		mut pins := []MsgItem{}
 		mut loaded := false
@@ -97,23 +132,29 @@ fn load_chat_pins(mut a App) {
 			}
 			loaded = true
 		}
-		post(gen, fn [chat_id, pins, loaded] (mut a App) {
-			if a.screen != .chat || a.chat.id != chat_id || a.chat_pins_chat != chat_id {
+		post(gen, fn [scope, chat_id, pins, loaded] (mut a App) {
+			// Only the chat's identity matters: the chat may be covered by
+			// another screen, such as the music library, while this loads.
+			if a.chat_pins.scope != scope || a.chat_pins.chat != chat_id {
 				return
 			}
-			a.chat_pins_loading = false
-			a.chat_pins_loaded = true
-			if !loaded {
-				return
+			a.chat_pins.loading = false
+			a.chat_pins.loaded = true
+			if loaded {
+				newest := newest_pins(pins)
+				if has_new_pin(a.chat_pins.items, newest) {
+					// A newly pinned message brings the bar back.
+					a.chat_pins.hidden = false
+				}
+				a.chat_pins.items = newest
+				if a.chat_pins.index >= a.chat_pins.items.len {
+					a.chat_pins.index = 0
+				}
 			}
-			previous := if a.chat_pins.len > 0 { a.chat_pins[0].id } else { 0 }
-			a.chat_pins = newest_pins(pins)
-			if a.chat_pins.len > 0 && a.chat_pins[0].id != previous {
-				// A newly pinned message brings the bar back.
-				a.pins_hidden = false
-			}
-			if a.pin_index >= a.chat_pins.len {
-				a.pin_index = 0
+			if a.chat_pins.changed {
+				a.chat_pins.changed = false
+				a.chat_pins.loaded = false
+				load_chat_pins(mut a)
 			}
 		})
 	}()
