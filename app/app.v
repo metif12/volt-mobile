@@ -292,6 +292,12 @@ mut:
 	images          map[string]ImageState
 	image_queue     []ImageJob
 	image_workers   int
+	// Link previews by URL, in cache order.
+	link_previews        map[string]LinkPreview
+	link_preview_order   []string
+	link_preview_queue   []string
+	link_preview_workers int
+	link_previews_enabled bool // Off until the user turns it on; kept on the device.
 	clip_image      bool // The clipboard holds an image, as last checked.
 	clip_checked    i64  // When, in ms; checking is an IPC call on phones.
 	photo_pick      PhotoPick
@@ -385,6 +391,7 @@ fn start(mut a App) {
 	dir := platform_data_dir()
 	a.language = load_interface_language(dir)
 	a.active_language = effective_interface_language(a.language)
+	a.link_previews_enabled = load_link_previews_enabled(dir)
 	os.rmdir_all(avatars_dir()) or {}
 	s := load_session() or { return }
 	wrap := s.wrap_key_bytes()
@@ -675,6 +682,10 @@ fn logout(mut a App, reason string) {
 	a.images = map[string]ImageState{}
 	a.image_queue = []
 	a.image_workers = 0
+	a.link_previews = map[string]LinkPreview{}
+	a.link_preview_order = []
+	a.link_preview_queue = []
+	a.link_preview_workers = 0
 	a.busy = false
 	a.status = reason
 	a.tab = .direct

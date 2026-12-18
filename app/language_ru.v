@@ -20,6 +20,8 @@ const russian_text = {
 	'[Image]': '[Изображение]'
 	'[Video]': '[Видео]'
 	'A conversation key is unavailable.': 'Ключ шифрования этого чата недоступен.'
+	'Show link previews': 'Показывать превью ссылок'
+	'Linked sites see your IP address': 'Сайты по ссылкам увидят ваш IP-адрес'
 	'Accept': 'Принять'
 	'active just now': 'В сети только что'
 	'active {time} ago': 'В сети {time} назад'

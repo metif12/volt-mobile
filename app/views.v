@@ -858,6 +858,8 @@ struct MsgRow {
 	lines         []MessageLine
 	image_w       f64 // An image message's box; 0 for text.
 	image_h       f64
+	preview_url   string // A link preview card under the text, when ready.
+	preview_h     f64
 	reactions     []ui.Rect
 }
 
@@ -990,6 +992,18 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 			inner_w = math.max(inner_w, math.ceil(line_width) + 2)
 			body_h = math.max(line_h, body_h)
 		}
+		mut preview_url := ''
+		mut preview_h := 0.0
+		url := if app().link_previews_enabled { link_preview_url(m) } else { '' }
+		if url != '' {
+			if st := app().link_previews[url] {
+				if st.status == .ready {
+					preview_url = url
+					preview_h = link_preview_h + link_preview_gap
+					inner_w = math.max(inner_w, math.min(inner_limit, link_preview_w))
+				}
+			}
+		}
 		status := message_change_label(m)
 		change_space := if status != '' { edited_message_h } else { 0.0 }
 		if change_space > 0 {
@@ -999,7 +1013,7 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 			inner_w = math.max(inner_w, 285)
 		}
 		end := y + 2 * bubble_pad_y + meta_space + quote_space + body_h + change_space + reaction_space +
-			bot_keyboard_height(m)
+			bot_keyboard_height(m) + preview_h
 		layout.rows << MsgRow{
 			y:             y
 			end:           end
@@ -1009,6 +1023,8 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 			lines:         lines
 			image_w:       image_w
 			image_h:       image_h
+			preview_url:   preview_url
+			preview_h:     preview_h
 			reactions:     reactions
 		}
 		y = end
@@ -1285,6 +1301,17 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 		}
 		if row.lines.len == 0 {
 			ty += line_h
+		}
+		if row.preview_h > 0 {
+			content << link_preview_card(mut a, key, row.preview_url, ui.rect(bubble_pad_x, ty,
+				math.min(w, link_preview_w), link_preview_h))
+			ty += row.preview_h
+		} else if a.link_previews_enabled {
+			url := link_preview_url(m)
+			if url != '' {
+				// Fetch only once the message is on screen.
+				link_preview(mut a, url)
+			}
 		}
 	}
 	change_label := message_change_label(m)
@@ -1679,6 +1706,20 @@ fn settings_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 		}),
 	])
 	y += 56
+	previews_label := tr('Show link previews')
+	content << ui.view('', ui.rect(pad, y, row_width, 64), bordered_box(c_panel, 10, c_line), [
+		label(previews_label, ui.rect(14, 8, row_width - 88, 22), style(c_text, 15, false)),
+		label(tr('Linked sites see your IP address'), ui.rect(14, 32, row_width - 88, 22),
+			ui.TextStyle{ color: c_dim, size: 12, lines: 1 }),
+		ui.switch_control(ui.SwitchConfig{
+			id:                  'link_previews_enabled'
+			frame:               ui.rect(row_width - 70, 0, 60, 64)
+			active:              a.link_previews_enabled
+			accessibility_label: previews_label
+			style:               ui.SwitchStyle{ active_track_color: c_accent }
+		}),
+	])
+	y += 72
 	if a.alignment_error != '' {
 		content << label(error_text(a.alignment_error), ui.rect(pad + 14, y, row_width - 28, 34),
 			ui.TextStyle{ color: c_danger, size: 13, lines: 2 })
