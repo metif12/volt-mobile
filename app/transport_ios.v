@@ -14,6 +14,8 @@ import time
 #include "@DIR/transport_ios.h"
 
 fn C.volt_ios_http(method &char, url &char, cookie &char, body &u8, body_len int, timeout_seconds int, out &&u8, out_len &int, err_out &&u8) int
+fn C.volt_ios_http_preview(url &char, max_bytes int, timeout_seconds int, out &&u8, out_len &int, content_type &&u8, location &&u8, err_out &&u8) int
+fn C.volt_ios_resolve_host(host &char, out &&u8) int
 fn C.volt_ios_ws_open(url &char) voidptr
 fn C.volt_ios_ws_next(handle voidptr, timeout_ms int, out &&u8, out_len &int) int
 fn C.volt_ios_ws_send(handle voidptr, text &char)
@@ -53,6 +55,48 @@ fn http_request(method string, url string, cookie string, body string) !HttpResu
 		status: status
 		body:   text
 	}
+}
+
+fn c_string_take(ptr &u8) string {
+	if ptr == unsafe { nil } {
+		return ''
+	}
+	return take_c_string(ptr, int(unsafe { C.strlen(&char(ptr)) }))
+}
+
+// http_get_preview fetches at most max_bytes of a page for a link preview. It
+// never follows redirects (the caller checks each hop) and gives up after
+// timeout_seconds in total.
+fn http_get_preview(url string, max_bytes int, timeout_seconds int) !PreviewHttpResult {
+	mut out := &u8(unsafe { nil })
+	mut out_len := 0
+	mut content_type := &u8(unsafe { nil })
+	mut location := &u8(unsafe { nil })
+	mut err_msg := &u8(unsafe { nil })
+	status := C.volt_ios_http_preview(&char(url.str), max_bytes, timeout_seconds, &out,
+		&out_len, &content_type, &location, &err_msg)
+	body := take_c_string(out, out_len)
+	kind := c_string_take(content_type)
+	next := c_string_take(location)
+	msg := c_string_take(err_msg)
+	if status <= 0 {
+		return error(if msg != '' { msg } else { 'request failed' })
+	}
+	return PreviewHttpResult{
+		status:       status
+		body:         body
+		content_type: kind
+		location:     next
+	}
+}
+
+// resolve_host_ips lists the addresses a host name resolves to, as text.
+fn resolve_host_ips(host string) ![]string {
+	mut out := &u8(unsafe { nil })
+	if C.volt_ios_resolve_host(&char(host.str), &out) != 0 {
+		return error('could not resolve ${host}')
+	}
+	return c_string_take(out).split_into_lines().filter(it != '')
 }
 
 fn run_socket(token string, alive fn () bool, on_open fn (), on_frame fn (string)) {

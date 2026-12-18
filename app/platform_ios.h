@@ -180,6 +180,7 @@ struct VoltPhotoResult {
 	int status;
 	int width;
 	int height;
+	int duration_ms;
 	int len;
 	unsigned char *data;
 };
@@ -221,11 +222,11 @@ static NSData *volt_ios_prepare_photo(NSURL *file, NSUInteger limit, int *width,
 	return data;
 }
 
-static void volt_ios_finish_photo(int request, NSData *data, int status, int width, int height) {
+static void volt_ios_finish_media(int request, NSData *data, int status, int width, int height, int duration) {
 	if (request != volt_ios_photo_request) return;
 	volt_ios_photo_request = 0;
 	free(volt_ios_photo_result.data);
-	volt_ios_photo_result = (struct VoltPhotoResult){.request = request, .status = status, .width = width, .height = height};
+	volt_ios_photo_result = (struct VoltPhotoResult){.request = request, .status = status, .width = width, .height = height, .duration_ms = duration};
 	if (data.length > 0) {
 		volt_ios_photo_result.data = malloc(data.length);
 		if (volt_ios_photo_result.data != NULL) {
@@ -237,6 +238,12 @@ static void volt_ios_finish_photo(int request, NSData *data, int status, int wid
 	}
 	if (volt_ios_photo_cb) volt_ios_photo_cb();
 }
+
+static void volt_ios_finish_photo(int request, NSData *data, int status, int width, int height) {
+	volt_ios_finish_media(request, data, status, width, height, 0);
+}
+
+#include "circle_ios.h"
 
 @interface VoltMediaPicker : NSObject <PHPickerViewControllerDelegate>
 @property(nonatomic, assign) NSUInteger pngLimit;

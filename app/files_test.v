@@ -212,3 +212,60 @@ fn test_video_manifest_and_mp4_signature() {
 	assert is_mp4([u8(0), 0, 0, 24, `f`, `t`, `y`, `p`, `i`, `s`, `o`, `m`])
 	assert !is_mp4('not an MP4 file'.bytes())
 }
+
+fn test_gallery_filters_unavailable_and_unrevealed_images_in_chat_order() {
+	mut a := App{ chat: ChatItem{ id: 7 }, image_viewer: ImageViewer{ key: '7:4' } }
+	for id in 1 .. 6 {
+		a.msgs << MsgItem{ id: id, chat_id: if id == 5 { 8 } else { 7 }, file: FileInfo{
+			id: id
+			is_image: true
+			blurred: id == 2
+		} }
+	}
+	a.images['7:3'] = ImageState{ status: .removed }
+	files, index := gallery_images(a)
+	assert files.map(it.id) == [1, 4]
+	assert index == 1
+	a.revealed_images[2] = true
+	shown, selected := gallery_images(a)
+	assert shown.map(it.id) == [1, 2, 4]
+	assert selected == 2
+}
+
+fn test_gallery_navigation_and_preview_window() {
+	mut a := App{ screen: .chat, chat: ChatItem{ id: 7 }, bottom_inset: 20 }
+	for id in 1 .. 9 {
+		a.msgs << MsgItem{ id: id, chat_id: 7, file: FileInfo{ id: id, is_image: true } }
+		a.images[image_key(7, id)] = ImageState{ status: .ready, path: '${id}.png' }
+	}
+	bounds := ui.rect(0, 0, 375, 700)
+	open_image(mut a, '7:4')
+	view := image_viewer(mut a, bounds, 24)
+	assert view.children.filter(it.id.starts_with('image_open:')).map(it.id) == ['image_open:7:3', 'image_open:7:5']
+	thumbs := view.children.filter(it.id.starts_with('gallery_thumb:'))
+	assert thumbs.len == 5
+	assert thumbs[2].action_id == 'image_open:7:4'
+	assert thumbs[2].frame.y + thumbs[2].frame.height <= 680
+	open_image(mut a, '7:8')
+	last := image_viewer(mut a, bounds, 24)
+	assert last.children.filter(it.id.starts_with('image_open:')).map(it.id) == ['image_open:7:7']
+	assert a.image_viewer.path == '8.png'
+}
+
+fn test_circle_roundtrip_and_ordinary_video_fallback() {
+	bytes := '0000ftypisom'.bytes()
+	manifest := circle_manifest(bytes, 60000, true) or { panic('valid recording') }
+	text := file_message_text(FileManifest{ ...manifest, id: 27 })
+	file := parse_file_message(text) or { panic('missing manifest') }
+	assert file.ephemeral && file.is_circle_message()
+	assert file.is_video_message()
+	assert file.width == 480 && file.height == 480
+	assert file.duration_ms == 60000
+	assert !(FileInfo{ ...file, is_circle: false }).is_circle_message()
+	assert !(FileInfo{ ...file, is_video: false }).is_circle_message()
+	assert !(FileInfo{ ...file, chunked: true }).is_circle_message()
+	assert !(FileInfo{ ...file, duration_ms: 60001 }).is_circle_message()
+	assert circle_manifest(bytes, 0, false) == none
+	assert circle_manifest(bytes, 60001, false) == none
+	assert circle_manifest('invalid'.bytes(), 500, false) == none
+}
