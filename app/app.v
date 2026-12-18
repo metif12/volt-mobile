@@ -233,6 +233,7 @@ mut:
 	appearance           AppearanceSettings
 	history_search       HistorySearch
 	pin_pending          map[int]bool
+	chat_pins            ChatPins
 	wallpaper            WallpaperSettings
 	// Data
 	dms               []ChatItem
@@ -659,6 +660,7 @@ fn logout(mut a App, reason string) {
 	a.message_delete = MessageDelete{}
 	reset_history_search(mut a)
 	a.pin_pending.clear()
+	reset_chat_pins(mut a)
 	reset_chat_media(mut a)
 	a.image_viewer = ImageViewer{}
 	discard_pending_image(mut a)
@@ -769,6 +771,7 @@ fn open_chat_scope(mut a App, chat ChatItem) {
 	close_contact_rename(mut a)
 	reset_history_search(mut a)
 	a.pin_pending.clear()
+	reset_chat_pins(mut a)
 	reset_chat_media(mut a)
 	clear_voice_draft(mut a)
 	stop_voice_playback(mut a)
