@@ -235,6 +235,7 @@ mut:
 	appearance           AppearanceSettings
 	history_search       HistorySearch
 	pin_pending          map[int]bool
+	chat_pins            ChatPins
 	wallpaper            WallpaperSettings
 	// Data
 	dms               []ChatItem
@@ -279,6 +280,7 @@ mut:
 	stickers          StickerPacks
 	image_viewer      ImageViewer
 	media             ChatMedia
+	storage           StorageState
 	// The Android draft's layout and Send tap are processed on the UI thread.
 	composer_layout ComposerLayout
 	typing_outgoing TypingUpdate
@@ -294,6 +296,12 @@ mut:
 	images          map[string]ImageState
 	image_queue     []ImageJob
 	image_workers   int
+	// Link previews by URL, in cache order.
+	link_previews        map[string]LinkPreview
+	link_preview_order   []string
+	link_preview_queue   []string
+	link_preview_workers int
+	link_previews_enabled bool // Off until the user turns it on; kept on the device.
 	clip_image      bool // The clipboard holds an image, as last checked.
 	clip_checked    i64  // When, in ms; checking is an IPC call on phones.
 	photo_pick      PhotoPick
@@ -387,6 +395,7 @@ fn start(mut a App) {
 	dir := platform_data_dir()
 	a.language = load_interface_language(dir)
 	a.active_language = effective_interface_language(a.language)
+	a.link_previews_enabled = load_link_previews_enabled(dir)
 	os.rmdir_all(avatars_dir()) or {}
 	s := load_session() or { return }
 	wrap := s.wrap_key_bytes()
@@ -656,6 +665,8 @@ fn logout(mut a App, reason string) {
 	a.message_delete = MessageDelete{}
 	reset_history_search(mut a)
 	a.pin_pending.clear()
+	a.storage = StorageState{}
+	reset_chat_pins(mut a)
 	reset_chat_media(mut a)
 	a.image_viewer = ImageViewer{}
 	discard_pending_image(mut a)
@@ -679,6 +690,10 @@ fn logout(mut a App, reason string) {
 	a.images = map[string]ImageState{}
 	a.image_queue = []
 	a.image_workers = 0
+	a.link_previews = map[string]LinkPreview{}
+	a.link_preview_order = []
+	a.link_preview_queue = []
+	a.link_preview_workers = 0
 	a.busy = false
 	a.status = reason
 	a.tab = .direct
@@ -830,6 +845,8 @@ fn open_chat_scope(mut a App, chat ChatItem) {
 	close_contact_rename(mut a)
 	reset_history_search(mut a)
 	a.pin_pending.clear()
+	a.storage = StorageState{}
+	reset_chat_pins(mut a)
 	reset_chat_media(mut a)
 	clear_voice_draft(mut a)
 	stop_voice_playback(mut a)
@@ -924,7 +941,7 @@ fn load_older(mut a App) {
 			if a.transcript_gen != transcript_gen {
 				return
 			}
-			width := a.transcript_width(volt_bounds().width)
+			width := a.transcript_width(chat_viewport_width())
 			before_h := a.transcript_layout.update(a.msgs, width, a.mobile_messages_left, a.chat, a.emotes)
 			update_thread_root(mut a, page.root)
 			merge_history(mut a, page.messages)
@@ -1344,7 +1361,8 @@ fn add_live_message(mut a App, msg MsgItem) {
 		}
 		return
 	}
-	if msg.thread_id == 0 && !update_chat_list_message(mut a, msg, !own) && a.screen == .home {
+	if msg.thread_id == 0 && !update_chat_list_message(mut a, msg, !own)
+		&& chat_list_visible(a) {
 		// A conversation we have not listed yet, such as a new DM.
 		load_home(mut a)
 	}

@@ -12,6 +12,7 @@
 	<string name="ongoing_call_channel">Ongoing calls</string>
 	<string name="ongoing_call">Volt call in progress</string>
 	<string name="open_call">Open call</string>
+	<string name="video_play_failed">Can\'t play this video</string>
 	<string name="video_edit">Edit video</string>
 	<string name="video_cancel">Cancel</string>
 	<string name="video_continue">Continue</string>

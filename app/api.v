@@ -21,6 +21,14 @@ struct HttpResult {
 	body   string
 }
 
+// PreviewHttpResult is one hop of a link preview fetch.
+struct PreviewHttpResult {
+	status       int
+	body         string
+	content_type string
+	location     string
+}
+
 // The server answers a large upload only after it has parsed and stored the
 // whole body; a 20 MiB video can take longer than a normal request timeout.
 const http_timeout_seconds_default = 30

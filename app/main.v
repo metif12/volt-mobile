@@ -43,6 +43,9 @@ fn build() ui.Element {
 	if photo := platform_take_photo() {
 		finish_photo_pick(mut a, photo)
 	}
+	if result := platform_take_gallery_result() {
+		a.status = gallery_status(result)
+	}
 	$if android {
 		update_share_destination(mut a)
 	}
@@ -73,19 +76,48 @@ fn build() ui.Element {
 	content_top := top + if a.call.minimized { call_return_bar_h } else { 0.0 }
 	has_player := a.music.track.id != '' && a.screen in [.home, .chat, .music, .settings]
 	b := ui.rect(0, 0, full.width, full.height - if has_player { music_player_h } else { 0.0 })
-	mut children := match a.screen {
-		.login { login_screen(a, b, top) }
-		.unlock { unlock_screen(a, b, top) }
-		.home { home_screen(mut a, b, content_top) }
-		.chat {
+	mut children := []ui.Element{}
+	// Chat overlays cover only the conversation pane in the two-pane layout.
+	mut chat_pane := b
+	if two_pane(b.width) && a.screen in [.home, .chat] {
+		list_w, content_w := two_pane_widths(b.width)
+		chat_pane = ui.rect(list_w, 0, content_w, b.height)
+		children << ui.view('chat_list_pane', ui.rect(0, 0, list_w, b.height), box(c_bg, 0), home_screen(mut a,
+			ui.rect(0, 0, list_w, b.height), content_top))
+		conversation := if a.screen == .chat {
 			if a.thread_browser.open {
-				thread_browser_view(a, b, content_top)
+				thread_browser_view(a, ui.rect(0, 0, content_w, b.height), content_top)
 			} else {
-				chat_screen(mut a, b, content_top)
+				chat_screen(mut a, ui.rect(0, 0, content_w, b.height), content_top)
 			}
+		} else {
+			[empty_conversation(content_w, b.height)]
 		}
-		.settings { settings_screen(mut a, b, content_top) }
-		.music { music_library_view(a, b, content_top) }
+		children << ui.view('conversation_pane', chat_pane, box(if a.screen == .chat {
+			chat_panel_color(a.appearance.saved.color)
+		} else {
+			c_bg
+		}, 0), conversation)
+	} else if two_pane(b.width) && a.screen == .settings {
+		content_w := if b.width > settings_max_w { settings_max_w } else { b.width }
+		children << ui.view('settings_pane', ui.rect((b.width - content_w) / 2, 0, content_w,
+			b.height), box(c_bg, 0), settings_screen(mut a, ui.rect(0, 0, content_w, b.height),
+			content_top))
+	} else {
+		children = match a.screen {
+			.login { login_screen(a, b, top) }
+			.unlock { unlock_screen(a, b, top) }
+			.home { home_screen(mut a, b, content_top) }
+			.chat {
+				if a.thread_browser.open {
+					thread_browser_view(a, b, content_top)
+				} else {
+					chat_screen(mut a, b, content_top)
+				}
+			}
+			.settings { settings_screen(mut a, b, content_top) }
+			.music { music_library_view(a, b, content_top) }
+		}
 	}
 	if a.call.minimized {
 		children << primary_button('call_restore', tr('Return to call'),
@@ -107,10 +139,18 @@ fn build() ui.Element {
 		children << image_viewer(mut a, b, top)
 	}
 	if a.media.open && a.screen == .chat {
-		children << media_gallery(mut a, b, content_top)
+		children << in_chat_pane(chat_pane, media_gallery(mut a, ui.rect(0, 0, chat_pane.width,
+			chat_pane.height), content_top))
 	}
 	if a.history_search.open && a.screen == .chat {
-		children << history_search_view(a, b, content_top)
+		children << in_chat_pane(chat_pane, history_search_view(a, ui.rect(0, 0, chat_pane.width,
+			chat_pane.height), content_top))
+	}
+	if a.storage.open && (a.screen != .settings || a.music.profile.user_id > 0) {
+		close_storage(mut a)
+	}
+	if a.storage.open {
+		children << storage_view(mut a, b, content_top)
 	}
 	if a.rename_contact.open {
 		children << contact_rename_dialog(a, b)
@@ -145,7 +185,8 @@ fn build() ui.Element {
 		children << voice_call_view(a.call, a.call_notice, b, top, a.bottom_inset)
 	}
 	if a.screen == .chat && a.bot_callback.chat_id == a.chat.id && a.bot_callback.notice != '' {
-		children << bot_callback_feedback(a.bot_callback, b, content_top)
+		children << in_chat_pane(chat_pane, bot_callback_feedback(a.bot_callback, ui.rect(0, 0,
+			chat_pane.width, chat_pane.height), content_top))
 	}
 	return ui.screen(if a.screen == .chat {
 		chat_panel_color(a.appearance.saved.color)
@@ -156,6 +197,10 @@ fn build() ui.Element {
 }
 
 fn go_back(mut a App) {
+	if a.storage.open {
+		close_storage(mut a)
+		return
+	}
 	if a.music.profile.user_id > 0 {
 		close_music_profile(mut a)
 		return
@@ -231,7 +276,6 @@ fn go_back(mut a App) {
 	}
 	match a.screen {
 		.chat, .settings {
-			reset_chat_media(mut a)
 			if a.screen == .settings {
 				if !a.wallpaper.busy {
 					a.wallpaper.discard_draft()
@@ -240,11 +284,7 @@ fn go_back(mut a App) {
 					a.photo_pick = PhotoPick{}
 				}
 			}
-			stop_voice_playback(mut a)
-			volt_dismiss_keyboard()
-			a.reply_to_id = 0
-			a.status = ''
-			a.screen = .home
+			leave_chat(mut a)
 		}
 		.home {
 			if a.incoming_share.payload != '' && (a.tab == .direct || a.server.id == 0) {
@@ -266,13 +306,38 @@ fn go_back(mut a App) {
 	}
 }
 
+// leave_chat closes the open conversation and returns to the chat list.
+fn leave_chat(mut a App) {
+	reset_chat_media(mut a)
+	if a.history_search.open {
+		close_history_search(mut a)
+	}
+	if a.thread_browser.open {
+		close_thread_browser(mut a)
+	}
+	stop_voice_playback(mut a)
+	volt_dismiss_keyboard()
+	a.reply_to_id = 0
+	a.status = ''
+	a.screen = .home
+}
+
+// in_chat_pane places a chat overlay built at the pane's origin over the
+// conversation pane.
+fn in_chat_pane(pane ui.Rect, overlay ui.Element) ui.Element {
+	if pane.x == 0 {
+		return overlay
+	}
+	return ui.view('', pane, ui.BoxStyle{ transparent: true }, [overlay])
+}
+
 // on_key_event catches Cmd+V (Ctrl+V) with an image on the clipboard before
 // the composer pastes it as nothing. iOS has its own key command
 // (platform_ios.h), and Android handles paste in the native text field.
 fn on_key_event(event ui.KeyEvent) {
 	$if !ios && !android {
 		mut a := app()
-		if a.music.profile.user_id > 0 || a.stickers.open || a.media.open || a.history_search.open || a.rename_contact.open || a.thread_browser.open || a.reaction_target > 0
+		if a.music.profile.user_id > 0 || a.stickers.open || a.storage.open || a.media.open || a.history_search.open || a.rename_contact.open || a.thread_browser.open || a.reaction_target > 0
 			|| a.pending_image.bytes.len > 0 || a.voice_draft.id != 0 || a.message_edit.message.id > 0
 			|| a.message_delete.message.id > 0 || a.message_actions_target > 0 {
 			if event.code == .escape {
@@ -299,6 +364,12 @@ fn on_event(id string) {
 	mut a := app()
 	if a.call.is_modal(a.call_notice) || (a.call.minimized && id == 'call_restore') {
 		voice_action(mut a, id)
+		volt_refresh()
+		return
+	}
+	// The music player bar stays visible below the storage view.
+	if a.storage.open && (id == 'back' || id.starts_with('storage_')) {
+		storage_action(mut a, id)
 		volt_refresh()
 		return
 	}
@@ -478,6 +549,19 @@ fn on_event(id string) {
 		'open_pinned_messages' {
 			open_pinned_messages(mut a)
 		}
+		'open_storage' {
+			open_storage(mut a)
+		}
+		'pinned_jump' {
+			if a.chat_pins.items.len > 0 {
+				pin := a.chat_pins.items[a.chat_pins.index]
+				a.chat_pins.index = next_pin_index(a.chat_pins.index, a.chat_pins.items.len)
+				jump_to_chat_message(mut a, pin.id)
+			}
+		}
+		'pinned_hide' {
+			a.chat_pins.hidden = true
+		}
 		'open_history_search' {
 			open_history_search(mut a)
 		}
@@ -494,6 +578,10 @@ fn on_event(id string) {
 			logout(mut a, '')
 		}
 		'settings' {
+			if a.screen == .chat {
+				// The two-pane chat list stays visible beside an open chat.
+				leave_chat(mut a)
+			}
 			stop_voice_playback(mut a)
 			a.status = ''
 			a.screen = .settings
@@ -535,7 +623,7 @@ fn on_event(id string) {
 			}
 		}
 		'web_workspace_return' {
-			if a.screen == .home && a.private_key.is_valid() {
+			if chat_list_visible(a) && a.private_key.is_valid() {
 				load_home(mut a)
 				update_display_name(mut a, none)
 				update_message_alignment(mut a, none)
@@ -553,6 +641,12 @@ fn on_event(id string) {
 			}
 		}
 		'open_music' {
+			open_music_library(mut a)
+		}
+		'open_music_library' {
+			if a.screen == .chat {
+				leave_chat(mut a)
+			}
 			open_music_library(mut a)
 		}
 		'pick_music' {
@@ -636,6 +730,9 @@ fn on_event(id string) {
 		'save_wallpaper' {
 			save_wallpaper(mut a)
 		}
+		'link_previews_enabled' {
+			set_link_previews_enabled(mut a, !a.link_previews_enabled)
+		}
 		'hide_chat_avatars' {
 			if a.screen == .settings && !a.appearance.busy {
 				a.appearance.hide_chat_avatars = !a.appearance.hide_chat_avatars
@@ -675,6 +772,9 @@ fn on_event(id string) {
 				update_transparency_draft(mut a, id.all_after_last(':').f64())
 			} else if id.starts_with('chat:') {
 				chat_id := id.all_after(':').int()
+				if is_open_chat(a, chat_id) {
+					return
+				}
 				for chat in a.dms {
 					if chat.id == chat_id {
 						open_selected_chat(mut a, chat)
@@ -683,6 +783,9 @@ fn on_event(id string) {
 				}
 			} else if id.starts_with('channel:') {
 				chat_id := id.all_after(':').int()
+				if is_open_chat(a, chat_id) {
+					return
+				}
 				for chat in a.channels {
 					if chat.id == chat_id {
 						open_selected_chat(mut a, chat)
@@ -736,6 +839,8 @@ fn on_event(id string) {
 				begin_message_edit(mut a, id.all_after(':').int())
 			} else if id.starts_with('pin:') {
 				toggle_message_pin(mut a, id.all_after(':').int())
+			} else if id.starts_with('save_to_gallery:') {
+				save_message_to_gallery(mut a, id.all_after(':').int())
 			} else if id.starts_with('delete:') {
 				begin_message_delete(mut a, id.all_after(':').int())
 			} else if id.starts_with('reply_jump:') {
