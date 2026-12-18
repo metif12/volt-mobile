@@ -6,6 +6,7 @@ package im.volt.android;
 
 import android.content.Context;
 import android.graphics.Matrix;
+import android.media.AudioManager;
 import android.graphics.SurfaceTexture;
 import android.media.MediaPlayer;
 import android.view.GestureDetector;
@@ -33,6 +34,13 @@ final class ZoomVideoView extends FrameLayout implements TextureView.SurfaceText
 	private final ScaleGestureDetector scaleDetector;
 	private final GestureDetector gestureDetector;
 	private MediaController controls;
+	private Runnable onError;
+	private final AudioManager audio;
+	private final AudioManager.OnAudioFocusChangeListener focusListener =
+		new AudioManager.OnAudioFocusChangeListener() {
+			@Override public void onAudioFocusChange(int change) {}
+		};
+	private boolean hasFocus;
 	private Surface surface;
 	private String path = "";
 	private int videoWidth;
@@ -46,6 +54,7 @@ final class ZoomVideoView extends FrameLayout implements TextureView.SurfaceText
 
 	ZoomVideoView(Context context) {
 		super(context);
+		audio = (AudioManager)context.getSystemService(Context.AUDIO_SERVICE);
 		texture = new TextureView(context);
 		texture.setSurfaceTextureListener(this);
 		addView(texture, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT,
@@ -88,7 +97,9 @@ final class ZoomVideoView extends FrameLayout implements TextureView.SurfaceText
 				prepared = true;
 				videoWidth = ready.getVideoWidth();
 				videoHeight = ready.getVideoHeight();
+				clamp();
 				applyTransform();
+				requestAudioFocus();
 				ready.start();
 				if (controls != null) {
 					controls.setEnabled(true);
@@ -100,12 +111,19 @@ final class ZoomVideoView extends FrameLayout implements TextureView.SurfaceText
 			@Override public void onVideoSizeChanged(MediaPlayer changed, int width, int height) {
 				videoWidth = width;
 				videoHeight = height;
+				clamp();
 				applyTransform();
 			}
 		});
 		player.setOnBufferingUpdateListener(new MediaPlayer.OnBufferingUpdateListener() {
 			@Override public void onBufferingUpdate(MediaPlayer buffered, int percent) {
 				bufferPercent = percent;
+			}
+		});
+		player.setOnErrorListener(new MediaPlayer.OnErrorListener() {
+			@Override public boolean onError(MediaPlayer failed, int what, int extra) {
+				fail();
+				return true;
 			}
 		});
 		player.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
@@ -118,6 +136,11 @@ final class ZoomVideoView extends FrameLayout implements TextureView.SurfaceText
 	void setVideoPath(String path) {
 		this.path = path;
 		if (texture.isAvailable()) open();
+	}
+
+	// Runs on the main thread when the video cannot be opened or played.
+	void setOnErrorListener(Runnable listener) {
+		onError = listener;
 	}
 
 	void setMediaController(MediaController controller) {
@@ -150,10 +173,16 @@ final class ZoomVideoView extends FrameLayout implements TextureView.SurfaceText
 	}
 
 	@Override public void onSurfaceTextureSizeChanged(SurfaceTexture texture, int width, int height) {
+		clamp();
 		applyTransform();
 	}
 
 	@Override public boolean onSurfaceTextureDestroyed(SurfaceTexture texture) {
+		if (!released) player.setSurface(null);
+		if (surface != null) {
+			surface.release();
+			surface = null;
+		}
 		return true;
 	}
 
@@ -167,8 +196,28 @@ final class ZoomVideoView extends FrameLayout implements TextureView.SurfaceText
 			player.setDataSource(path);
 			player.prepareAsync();
 		} catch (IOException | RuntimeException error) {
-			// The dialog stays open on a broken file, like VideoView's error state.
+			fail();
 		}
+	}
+
+	private void fail() {
+		if (released) return;
+		if (controls != null) controls.hide();
+		if (onError != null) onError.run();
+	}
+
+	@SuppressWarnings("deprecation")
+	private void requestAudioFocus() {
+		if (hasFocus || audio == null) return;
+		hasFocus = audio.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC,
+			AudioManager.AUDIOFOCUS_GAIN_TRANSIENT) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+	}
+
+	@SuppressWarnings("deprecation")
+	private void abandonAudioFocus() {
+		if (!hasFocus || audio == null) return;
+		audio.abandonAudioFocus(focusListener);
+		hasFocus = false;
 	}
 
 	// Called when the dialog is dismissed.
@@ -180,6 +229,7 @@ final class ZoomVideoView extends FrameLayout implements TextureView.SurfaceText
 			prepared = false;
 		}
 		player.release();
+		abandonAudioFocus();
 		if (surface != null) {
 			surface.release();
 			surface = null;
@@ -192,7 +242,9 @@ final class ZoomVideoView extends FrameLayout implements TextureView.SurfaceText
 	}
 
 	@Override public void start() {
-		if (prepared) player.start();
+		if (!prepared) return;
+		requestAudioFocus();
+		player.start();
 	}
 
 	@Override public void pause() {
@@ -240,9 +292,7 @@ final class ZoomVideoView extends FrameLayout implements TextureView.SurfaceText
 	// TextureView stretches the video over the whole view, so the transform
 	// both restores the video's aspect ratio and applies the zoom and pan.
 	private void applyTransform() {
-		if (videoWidth <= 0 || videoHeight <= 0 || getWidth() <= 0 || getHeight() <= 0) {
-			return;
-		}
+		if (!measured()) return;
 		float fit = Math.min((float)getWidth() / videoWidth, (float)getHeight() / videoHeight);
 		float width = videoWidth * fit * scale;
 		float height = videoHeight * fit * scale;
@@ -253,7 +303,12 @@ final class ZoomVideoView extends FrameLayout implements TextureView.SurfaceText
 		texture.setTransform(matrix);
 	}
 
+	private boolean measured() {
+		return videoWidth > 0 && videoHeight > 0 && getWidth() > 0 && getHeight() > 0;
+	}
+
 	private void zoomBy(float factor, float focusX, float focusY) {
+		if (!measured()) return;
 		float target = Math.max(1.0f, Math.min(MAX_SCALE, scale * factor));
 		if (target == scale) return;
 		float applied = target / scale;
@@ -268,7 +323,7 @@ final class ZoomVideoView extends FrameLayout implements TextureView.SurfaceText
 	}
 
 	private void panBy(float dx, float dy) {
-		if (scale <= 1.0f) return;
+		if (scale <= 1.0f || !measured()) return;
 		offsetX += dx;
 		offsetY += dy;
 		clamp();
@@ -283,6 +338,7 @@ final class ZoomVideoView extends FrameLayout implements TextureView.SurfaceText
 	}
 
 	private void clamp() {
+		if (!measured()) return;
 		float fit = Math.min((float)getWidth() / videoWidth, (float)getHeight() / videoHeight);
 		float maxX = Math.max(0, (videoWidth * fit * scale - getWidth()) / 2);
 		float maxY = Math.max(0, (videoHeight * fit * scale - getHeight()) / 2);

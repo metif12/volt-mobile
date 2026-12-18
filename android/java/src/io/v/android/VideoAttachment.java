@@ -21,6 +21,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.MediaController;
+import android.widget.Toast;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -298,14 +299,22 @@ public final class VideoAttachment {
 		activity.videoPrepared(request, status, video);
 	}
 
-	static void play(Context context, String path) {
-		Dialog dialog = new Dialog(context);
+	static void play(final Context context, String path) {
+		final Dialog dialog = new Dialog(context);
 		final ZoomVideoView player = new ZoomVideoView(context);
 		MediaController controls = new MediaController(context);
 		player.setMediaController(controls);
 		dialog.setContentView(player);
 		dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
 			public void onDismiss(DialogInterface dismissed) { player.stopPlayback(); }
+		});
+		final Context strings = VoltLanguage.resources(context);
+		player.setOnErrorListener(new Runnable() {
+			public void run() {
+				Toast.makeText(context, strings.getText(R.string.video_play_failed),
+					Toast.LENGTH_SHORT).show();
+				dialog.dismiss();
+			}
 		});
 		player.setVideoPath(path);
 		dialog.show();

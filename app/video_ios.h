@@ -7,7 +7,6 @@
 
 #import <AVFoundation/AVFoundation.h>
 #import <AVKit/AVKit.h>
-#import <objc/runtime.h>
 #include "video_crop_ios.h"
 
 typedef const char *(*VoltVideoText)(const char *);
@@ -400,73 +399,6 @@ static void volt_ios_prepare_video(NSURL *file, UIViewController *root, VoltVide
 	}];
 }
 
-// Pinch zoom and pan for the system video player. The system controls stay
-// untouched: only the video content view is transformed.
-static char volt_video_zoom_key;
-
-@interface VoltVideoZoom : NSObject <UIGestureRecognizerDelegate>
-@property(nonatomic, assign) AVPlayerViewController *viewer;
-@property(nonatomic, assign) UIView *content;
-@property(nonatomic, assign) CGFloat scale;
-@property(nonatomic, assign) CGPoint offset;
-- (void)attach:(AVPlayerViewController *)viewer;
-@end
-
-@implementation VoltVideoZoom
-
-- (void)attach:(AVPlayerViewController *)viewer {
-	self.viewer = viewer;
-	self.content = viewer.contentView;
-	if (self.content == nil) return;
-	self.scale = 1;
-	self.offset = CGPointZero;
-	UIPinchGestureRecognizer *pinch = [[[UIPinchGestureRecognizer alloc] initWithTarget:self
-		action:@selector(pinch:)] autorelease];
-	pinch.delegate = self;
-	pinch.cancelsTouchesInView = NO;
-	[self.content addGestureRecognizer:pinch];
-	UIPanGestureRecognizer *pan = [[[UIPanGestureRecognizer alloc] initWithTarget:self
-		action:@selector(pan:)] autorelease];
-	pan.delegate = self;
-	pan.maximumNumberOfTouches = 1;
-	pan.cancelsTouchesInView = NO;
-	[self.content addGestureRecognizer:pan];
-}
-
-- (void)pinch:(UIPinchGestureRecognizer *)gesture {
-	if (gesture.state != UIGestureRecognizerStateBegan
-		&& gesture.state != UIGestureRecognizerStateChanged) return;
-	self.scale = MAX(1, MIN(4, self.scale * gesture.scale));
-	gesture.scale = 1;
-	[self apply];
-}
-
-- (void)pan:(UIPanGestureRecognizer *)gesture {
-	CGPoint delta = [gesture translationInView:self.content];
-	[gesture setTranslation:CGPointZero inView:self.content];
-	if (self.scale <= 1) return;
-	self.offset = CGPointMake(self.offset.x + delta.x, self.offset.y + delta.y);
-	[self apply];
-}
-
-- (void)apply {
-	CGSize size = self.viewer.view.bounds.size;
-	CGFloat maxX = MAX(0, (size.width * self.scale - size.width) / 2);
-	CGFloat maxY = MAX(0, (size.height * self.scale - size.height) / 2);
-	CGFloat x = MAX(-maxX, MIN(maxX, self.offset.x));
-	CGFloat y = MAX(-maxY, MIN(maxY, self.offset.y));
-	self.offset = CGPointMake(x, y);
-	self.content.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(self.scale, self.scale),
-		CGAffineTransformMakeTranslation(x, y));
-}
-
-- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture
-	shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
-	return YES;
-}
-
-@end
-
 static void volt_ios_play_video(const char *path) {
 	NSString *filename = [NSString stringWithUTF8String:path];
 	UIViewController *root = nil;
@@ -480,13 +412,7 @@ static void volt_ios_play_video(const char *path) {
 	AVPlayerViewController *viewer = [[AVPlayerViewController alloc] init];
 	viewer.player = [AVPlayer playerWithURL:[NSURL fileURLWithPath:filename]];
 	viewer.modalPresentationStyle = UIModalPresentationFullScreen;
-	[root presentViewController:viewer animated:YES completion:^{
-		[viewer.player play];
-		VoltVideoZoom *zoom = [[VoltVideoZoom alloc] init];
-		[zoom attach:viewer];
-		objc_setAssociatedObject(viewer, &volt_video_zoom_key, zoom, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-		[zoom release];
-	}];
+	[root presentViewController:viewer animated:YES completion:^{ [viewer.player play]; }];
 	[viewer release];
 }
 
