@@ -43,6 +43,9 @@ fn build() ui.Element {
 	if photo := platform_take_photo() {
 		finish_photo_pick(mut a, photo)
 	}
+	if result := platform_take_gallery_result() {
+		a.status = gallery_status(result)
+	}
 	$if android {
 		update_share_destination(mut a)
 	}
@@ -768,6 +771,8 @@ fn on_event(id string) {
 				begin_message_edit(mut a, id.all_after(':').int())
 			} else if id.starts_with('pin:') {
 				toggle_message_pin(mut a, id.all_after(':').int())
+			} else if id.starts_with('save_to_gallery:') {
+				save_message_to_gallery(mut a, id.all_after(':').int())
 			} else if id.starts_with('delete:') {
 				begin_message_delete(mut a, id.all_after(':').int())
 			} else if id.starts_with('reply_jump:') {
