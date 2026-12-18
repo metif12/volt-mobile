@@ -118,22 +118,17 @@ public final class ConnectionService extends Service {
 	public int onStartCommand(Intent intent, int flags, int startId) {
 		if (generation != 0) {
 			updateWakeLock();
-			notifications().notify(VActivity.CONNECTION_NOTIFICATION_ID, connectionNotification());
+			if (!startForegroundNotification()) {
+				stopSelf();
+				return START_NOT_STICKY;
+			}
 			return START_STICKY;
 		}
 		VActivity.appContext = getApplicationContext();
 		VActivity.nativeInit();
 		VActivity.createChannels(this);
 		notifications().cancel(CALL_TAG, CALL_NOTIFICATION_ID);
-		Notification notification = connectionNotification();
-		try {
-			if (Build.VERSION.SDK_INT >= 34) {
-				startForeground(VActivity.CONNECTION_NOTIFICATION_ID, notification,
-					ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING);
-			} else {
-				startForeground(VActivity.CONNECTION_NOTIFICATION_ID, notification);
-			}
-		} catch (IllegalStateException | SecurityException e) {
+		if (!startForegroundNotification()) {
 			stopSelf();
 			return START_NOT_STICKY;
 		}
@@ -147,6 +142,25 @@ public final class ConnectionService extends Service {
 		}
 		updateWakeLock();
 		return START_STICKY;
+	}
+
+	// startForegroundNotification shows the connection notification. Every
+	// startForegroundService call has to reach startForeground, even when the
+	// service already runs, or Android stops the service for not going
+	// foreground in time.
+	private boolean startForegroundNotification() {
+		try {
+			Notification notification = connectionNotification();
+			if (Build.VERSION.SDK_INT >= 34) {
+				startForeground(VActivity.CONNECTION_NOTIFICATION_ID, notification,
+					ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING);
+			} else {
+				startForeground(VActivity.CONNECTION_NOTIFICATION_ID, notification);
+			}
+			return true;
+		} catch (RuntimeException e) {
+			return false;
+		}
 	}
 
 	private void updateWakeLock() {
@@ -165,7 +179,11 @@ public final class ConnectionService extends Service {
 
 	private void releaseWakeLock() {
 		if (wakeLock != null) {
-			wakeLock.release();
+			try {
+				wakeLock.release();
+			} catch (RuntimeException e) {
+				// Already released, for example by a failed acquire.
+			}
 			wakeLock = null;
 		}
 	}
@@ -189,6 +207,7 @@ public final class ConnectionService extends Service {
 		clearRing();
 		detachClient();
 		VActivity.clearMessageNotificationHistory();
+		stopForeground(STOP_FOREGROUND_REMOVE);
 		super.onDestroy();
 	}
 
@@ -243,6 +262,7 @@ public final class ConnectionService extends Service {
 	private boolean onClientMessage(Message message) {
 		switch (message.what) {
 			case CLIENT_STATE:
+				if (message.replyTo == null) return true;
 				if (!message.replyTo.equals(client)) {
 					detachClient();
 					client = message.replyTo;
@@ -370,10 +390,14 @@ public final class ConnectionService extends Service {
 			builder.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE));
 			builder.setDefaults(Notification.DEFAULT_VIBRATE);
 		}
-		Notification notification = builder.build();
-		notification.flags |= Notification.FLAG_INSISTENT;
-		notifications().notify(CALL_TAG, CALL_NOTIFICATION_ID, notification);
-		incoming.notified = true;
+		try {
+			Notification notification = builder.build();
+			notification.flags |= Notification.FLAG_INSISTENT;
+			notifications().notify(CALL_TAG, CALL_NOTIFICATION_ID, notification);
+			incoming.notified = true;
+		} catch (RuntimeException e) {
+			// Without notification permission the call still rings in the app.
+		}
 	}
 
 	private void clearRing() {
