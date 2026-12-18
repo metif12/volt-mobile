@@ -22,7 +22,7 @@ fn C.volt_ios_keyboard_height() f64
 fn C.volt_ios_safe_bottom() f64
 fn C.volt_android_clipboard_has_image() int
 fn C.volt_android_save_clipboard_image(path &char) int
-fn C.volt_android_pick_photo(png_limit int, shared_uri &char, video bool) int
+fn C.volt_android_pick_photo(png_limit int, shared_uri &char, video bool, circle bool) int
 fn C.volt_android_play_video(path &char)
 fn C.volt_ios_play_video(path &char)
 fn C.volt_android_take_photo(result &C.VoltPhotoResult) int
@@ -157,20 +157,22 @@ fn platform_save_clipboard_image(path string) bool {
 }
 
 struct C.VoltPhotoResult {
-	request int
-	status  int
-	width   int
-	height  int
-	len     int
-	data    &u8
+	request     int
+	status      int
+	width       int
+	height      int
+	duration_ms int
+	len         int
+	data        &u8
 }
 
 struct PhotoResult {
-	request int
-	problem string
-	width   int
-	height  int
-	bytes   []u8
+	request     int
+	problem     string
+	width       int
+	height      int
+	duration_ms int
+	bytes       []u8
 }
 
 fn platform_has_photo_picker() bool {
@@ -183,7 +185,7 @@ fn platform_has_photo_picker() bool {
 
 fn platform_pick_photo(png_limit int) int {
 	$if android {
-		return C.volt_android_pick_photo(png_limit, unsafe { nil }, false)
+		return C.volt_android_pick_photo(png_limit, unsafe { nil }, false, false)
 	} $else $if ios {
 		return C.volt_ios_pick_photo(png_limit, fn (key &char) &char {
 			text := tr(unsafe { tos2(&u8(key)) })
@@ -198,7 +200,7 @@ fn platform_pick_photo(png_limit int) int {
 
 fn platform_prepare_shared_media(uri string, video bool) int {
 	$if android {
-		return C.volt_android_pick_photo(0, &char(uri.str), video)
+		return C.volt_android_pick_photo(0, &char(uri.str), video, false)
 	} $else {
 		return 0
 	}
@@ -235,14 +237,16 @@ fn platform_take_photo() ?PhotoResult {
 					'The compressed video exceeds 4 MiB.'
 				}
 			}
+			7 { 'Could not open the camera' }
 			else { 'Could not read the selected photo' }
 		}
 		return PhotoResult{
-			request: result.request
-			problem: problem
-			width:   result.width
-			height:  result.height
-			bytes:   if result.len > 0 {
+			request:     result.request
+			problem:     problem
+			width:       result.width
+			height:      result.height
+			duration_ms: result.duration_ms
+			bytes:       if result.len > 0 {
 				unsafe { result.data.vbytes(result.len).clone() }
 			} else {
 				[]u8{}

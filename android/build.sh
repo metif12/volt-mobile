@@ -91,7 +91,7 @@ case "$mode" in
 		if [[ "$mode" == release-universal ]]; then
 			archs+=,x86_64
 			variant=universal
-			emote_encoding=(-m 6 -q 85 -resize 256 0)
+			emote_encoding=(-m 6 -q 83 -resize 256 0)
 			output="$out_dir/volt-release-universal.apk"
 		fi
 		archs="${VOLT_ARCHS:-$archs}"
@@ -158,6 +158,7 @@ for emote in "$server_dir"/static/img/emotes/*.webp; do
 	fi
 	cp "$emote" "$asset"
 done
+cp "$app_dir/emoji_shortcodes.txt" "$emote_assets/"
 sed '/^#/d' "$app_dir/isrg_roots.pem" > "$java_overrides/res/raw/volt_isrg_root.pem"
 "$server_dir/scripts/prepare-video-codec.sh" "$video_assets" --android
 "$script_dir/telegram/build.sh" "$telegram_assets/telegram-music" "$telegram_engine"

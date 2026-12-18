@@ -21,7 +21,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.MediaController;
-import android.widget.VideoView;
+import android.widget.Toast;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -66,6 +66,35 @@ public final class VideoAttachment {
 		public void run() { finish(ENCODE_FAILED, null); }
 	};
 	private File source;
+	private int circleDuration;
+
+	void convertCircle(final byte[] data, int duration) {
+		circleDuration = duration;
+		new Thread(new Runnable() {
+			public void run() {
+				File temp = null;
+				try {
+					temp = File.createTempFile("volt-circle-", ".webm", activity.getCacheDir());
+					try (FileOutputStream out = new FileOutputStream(temp)) { out.write(data); }
+				} catch (IOException e) {
+					if (temp != null) temp.delete();
+					temp = null;
+				}
+				final File file = temp;
+				MAIN.post(new Runnable() {
+					public void run() {
+						if (finished) {
+							if (file != null) file.delete();
+							return;
+						}
+						if (file == null) { finish(ENCODE_FAILED, null); return; }
+						source = file;
+						prepareCodec(new VideoEditor.Selection(0, circleDuration, 480, "0,0,1000,1000"));
+					}
+				});
+			}
+		}, "Volt video message").start();
+	}
 	private RandomAccessFile encoderSource;
 	private File wasm;
 	private VideoEditor editor;
@@ -296,22 +325,28 @@ public final class VideoAttachment {
 			}
 		}
 		if (source != null) source.delete();
-		activity.videoPrepared(request, status, video);
+		activity.videoPrepared(request, status, video, circleDuration);
 	}
 
-	static void play(Context context, String path) {
-		Dialog dialog = new Dialog(context);
-		final VideoView player = new VideoView(context);
+	static void play(final Context context, String path) {
+		final Dialog dialog = new Dialog(context);
+		final ZoomVideoView player = new ZoomVideoView(context);
 		MediaController controls = new MediaController(context);
-		controls.setAnchorView(player);
 		player.setMediaController(controls);
 		dialog.setContentView(player);
 		dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
 			public void onDismiss(DialogInterface dismissed) { player.stopPlayback(); }
 		});
+		final Context strings = VoltLanguage.resources(context);
+		player.setOnErrorListener(new Runnable() {
+			public void run() {
+				Toast.makeText(context, strings.getText(R.string.video_play_failed),
+					Toast.LENGTH_SHORT).show();
+				dialog.dismiss();
+			}
+		});
 		player.setVideoPath(path);
 		dialog.show();
 		dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-		player.start();
 	}
 }

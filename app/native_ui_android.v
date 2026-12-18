@@ -143,7 +143,7 @@ fn append_android_node(mut nodes []AndroidNode, el ui.Element, parent int, index
 		path:        el.image_path
 		enabled:     el.enabled
 		press:       press
-		long_action: if el.long_press || press || el.kind == .button { long_action } else { '' }
+		long_action: if el.long_press || press || el.kind == .button || el.image_path.starts_with('circle:') { long_action } else { '' }
 		secure:      el.secure
 		autocorrect: el.autocorrect
 		padding:     el.padding_left
@@ -169,9 +169,12 @@ fn append_android_node(mut nodes []AndroidNode, el ui.Element, parent int, index
 }
 
 @[export: 'volt_ui_start']
-fn android_ui_start(dir &char, version &char, emote_files &char) {
+fn android_ui_start(dir &char, version &char, emote_files &char, emoji_text &char, emoji_len int) {
 	android_files_dir = unsafe { cstring_to_vstring(dir) }
 	android_version = unsafe { cstring_to_vstring(version) }
+	if emoji_len > 0 {
+		android_emoji_shortcodes = unsafe { tos(&u8(emoji_text), emoji_len).clone() }
+	}
 	mut a := app()
 	for file in unsafe { cstring_to_vstring(emote_files) }.split_into_lines() {
 		if file.ends_with('.webp') {

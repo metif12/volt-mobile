@@ -404,7 +404,11 @@ fn home_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	tabs_y := top + header_h
 	half := (b.width - 2 * pad - 4) / 2
 	out << ui.view('tabs', ui.rect(0, tabs_y, b.width, tabs_h), box(c_panel, 0), [
-		ui.button('tab:direct', if a.dms.any(it.read_only) { tr('Chats') } else { tr('Direct messages') }, ui.rect(pad, 6, half, 40), box(if a.tab == .direct {
+		ui.button('tab:direct', if a.dms.any(it.read_only) {
+			tr('Chats')
+		} else {
+			tr('Direct messages')
+		}, ui.rect(pad, 6, half, 40), box(if a.tab == .direct {
 			c_outgoing
 		} else {
 			c_panel
@@ -537,9 +541,23 @@ fn home_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 
 // ── Conversation ──────────────────────────────────────────────────
 
+const max_image_zoom = 4.0
+const image_zoom_step = 1.5
+const image_drag_slop = 8.0
+
 struct ImageViewer {
+	key  string
 	path string
 	size ui.ImageSize
+mut:
+	viewport   ui.Rect
+	zoom       f64 = 1.0
+	offset_x   f64
+	offset_y   f64
+	dragging   bool
+	drag_x     f64
+	drag_y     f64
+	drag_moved f64
 }
 
 fn open_image(mut a App, key string) {
@@ -549,27 +567,205 @@ fn open_image(mut a App, key string) {
 	}
 	volt_dismiss_keyboard()
 	a.image_viewer = ImageViewer{
+		key:  key
 		path: st.path
 		size: ui.image_natural_size(st.path) or { ui.ImageSize{} }
 	}
 }
 
-fn image_viewer(image ImageViewer, b ui.Rect, top f64) ui.Element {
-	frame := ui.image_fit_rect(.contain, b.width, b.height, image.size.width, image.size.height,
-		0.5, 0.5)
-	return ui.view('image_viewer', b, ui.BoxStyle{ transparent: true }, [
+// image_viewer_frame fits the image into the viewer at its current zoom and
+// pan. At 1x with no pan it is the plain contain rect.
+fn image_viewer_frame(image ImageViewer, b ui.Rect) ui.Rect {
+	if image.size.width <= 0 || image.size.height <= 0 {
+		return b
+	}
+	fit := math.min(b.width / image.size.width, b.height / image.size.height)
+	width := image.size.width * fit * image.zoom
+	height := image.size.height * fit * image.zoom
+	offset_x, offset_y := image_viewer_offsets(image, b)
+	return ui.rect((b.width - width) / 2 + offset_x, (b.height - height) / 2 + offset_y, width,
+		height)
+}
+
+// image_viewer_offsets keeps the image centered while it is smaller than the
+// viewer and covering it once it is larger, like the Android zoom view.
+fn image_viewer_offsets(image ImageViewer, b ui.Rect) (f64, f64) {
+	if image.size.width <= 0 || image.size.height <= 0 {
+		return 0, 0
+	}
+	fit := math.min(b.width / image.size.width, b.height / image.size.height)
+	width := image.size.width * fit * image.zoom
+	height := image.size.height * fit * image.zoom
+	max_x := math.max(0, (width - b.width) / 2)
+	max_y := math.max(0, (height - b.height) / 2)
+	return math.clamp(image.offset_x, -max_x, max_x), math.clamp(image.offset_y, -max_y, max_y)
+}
+
+fn image_viewer_clamp(mut a App) {
+	x, y := image_viewer_offsets(a.image_viewer, a.image_viewer.viewport)
+	a.image_viewer.offset_x = x
+	a.image_viewer.offset_y = y
+}
+
+fn image_viewer_zoom(mut a App, factor f64) {
+	a.image_viewer.zoom = math.clamp(a.image_viewer.zoom * factor, 1.0, max_image_zoom)
+	image_viewer_clamp(mut a)
+}
+
+// image_viewer_event handles the viewer's zoom buttons and the pointer drags
+// that pan a zoomed image. Returns whether the event was consumed.
+fn image_viewer_event(mut a App, id string) bool {
+	match id {
+		'image_zoom_in' {
+			image_viewer_zoom(mut a, image_zoom_step)
+			return true
+		}
+		'image_zoom_out' {
+			image_viewer_zoom(mut a, 1.0 / image_zoom_step)
+			return true
+		}
+		else {}
+	}
+	if !id.starts_with('pointer:') {
+		return false
+	}
+	parts := id.split(':')
+	if parts.len != 5 || parts[2] != 'full_image' {
+		return false
+	}
+	x := parts[3].f64()
+	y := parts[4].f64()
+	match parts[1] {
+		'down' {
+			a.image_viewer.dragging = true
+			a.image_viewer.drag_x = x
+			a.image_viewer.drag_y = y
+			a.image_viewer.drag_moved = 0
+		}
+		'drag' {
+			if !a.image_viewer.dragging {
+				return true
+			}
+			dx := x - a.image_viewer.drag_x
+			dy := y - a.image_viewer.drag_y
+			a.image_viewer.drag_x = x
+			a.image_viewer.drag_y = y
+			a.image_viewer.drag_moved += math.abs(dx) + math.abs(dy)
+			if a.image_viewer.zoom > 1.0 {
+				a.image_viewer.offset_x += dx
+				a.image_viewer.offset_y += dy
+				image_viewer_clamp(mut a)
+			}
+		}
+		'up' {
+			// A press that did not move closes the viewer, like the backdrop.
+			if a.image_viewer.dragging && a.image_viewer.drag_moved < image_drag_slop {
+				go_back(mut a)
+			}
+			a.image_viewer.dragging = false
+		}
+		else {}
+	}
+	return true
+}
+
+// Keep the selected attachment stable as older messages arrive or downloads fail.
+fn gallery_images(a &App) ([]FileInfo, int) {
+	mut files := []FileInfo{}
+	mut selected := -1
+	for m in a.msgs {
+		f := m.file
+		if m.chat_id != a.chat.id || !f.shows_inline() || (f.blurred && !a.revealed_images[f.id]) {
+			continue
+		}
+		key := image_key(m.chat_id, f.id)
+		if a.images[key].status in [.removed, .failed] {
+			continue
+		}
+		if key == a.image_viewer.key {
+			selected = files.len
+		}
+		files << f
+	}
+	return files, selected
+}
+
+fn image_viewer(mut a App, b ui.Rect, top f64) ui.Element {
+	image := a.image_viewer
+	files, index := gallery_images(a)
+	browse := files.len > 1 && index >= 0
+	height := if browse { b.height - a.bottom_inset - 72 } else { b.height }
+	a.image_viewer.viewport = ui.rect(0, 0, b.width, height)
+	frame := image_viewer_frame(image, a.image_viewer.viewport)
+	draggable := $if android { false } $else { true }
+	mut children := [
 		ui.Element{
 			...ui.button('image_viewer_backdrop', '', ui.rect(0, 0, b.width, b.height), box(0x000000,
 				0), ui.TextStyle{})
 			accessibility_role: 'presentation'
 		},
-		ui.image('full_image', image.path, frame),
+		ui.Element{
+			...ui.image('full_image', image.path, frame)
+			draggable: draggable
+		},
 		ui.Element{
 			...ui.button('close_image', '×', ui.rect(b.width - 56, top + 12, 44, 44), box(c_panel,
 				22), centered(0xffffff, 26, false))
 			accessibility_label: tr('Close image')
 		},
-	])
+	]
+	$if !android {
+		y := height - 80
+		children << ui.Element{
+			...ui.button('image_zoom_out', '−', ui.rect(b.width / 2 - 50, y, 44, 44), box(c_panel,
+				22), centered(0xffffff, 24, false))
+			accessibility_label: tr('Zoom out')
+			enabled:             image.zoom > 1.0
+		}
+		children << ui.Element{
+			...ui.button('image_zoom_in', '+', ui.rect(b.width / 2 + 6, y, 44, 44), box(c_panel,
+				22), centered(0xffffff, 24, false))
+			accessibility_label: tr('Zoom in')
+			enabled:             image.zoom < max_image_zoom
+		}
+	}
+	if browse {
+		// Only request the visible window, including both adjacent images.
+		count := math.min(files.len, math.max(3, int((b.width - 104) / 52)))
+		first := math.max(0, math.min(index - count / 2, files.len - count))
+		left := (b.width - count * 52) / 2
+		for i in first .. first + count {
+			f := files[i]
+			key := image_key(a.chat.id, f.id)
+			st := image_state(mut a, a.chat.id, f)
+			rect := ui.rect(left + (i - first) * 52 + 2, height + 10, 48, 48)
+			if st.status != .ready {
+				children << label('…', rect, centered(c_dim, 16, false))
+				continue
+			}
+			if i == index && f.ephemeral && !st.acked {
+				ack_image(mut a, a.chat.id, f.id)
+			}
+			bg := if i == index { u32(0xffffff) } else { c_panel }
+			thumb := ui.button_view('gallery_thumb:${key}', rect, box(bg, 7), [
+				ui.image('', st.path, ui.rect(3, 3, 42, 42)),
+			])
+			children << ui.Element{
+				...ui.with_action(thumb, 'image_open:${key}')
+				accessibility_label: '${i + 1} / ${files.len} ${f.name}'
+			}
+			if i == index - 1 || i == index + 1 {
+				prev := i < index
+				x := if prev { 4.0 } else { b.width - 48 }
+				children << ui.Element{
+					...ui.button('image_open:${key}', if prev { '‹' } else { '›' },
+						ui.rect(x, height + 12, 44, 44), box(c_panel, 22), centered(0xffffff, 28, false))
+					accessibility_label: if prev { tr('Previous image') } else { tr('Next image') }
+				}
+			}
+		}
+	}
+	return ui.view('image_viewer', b, ui.BoxStyle{ transparent: true }, children)
 }
 
 fn send_image_dialog(b ui.Rect, top f64, bottom f64, pending PendingImage) ui.Element {
@@ -662,6 +858,8 @@ struct MsgRow {
 	lines         []MessageLine
 	image_w       f64 // An image message's box; 0 for text.
 	image_h       f64
+	preview_url   string // A link preview card under the text, when ready.
+	preview_h     f64
 	reactions     []ui.Rect
 }
 
@@ -699,7 +897,7 @@ fn same_group(prev MsgItem, m MsgItem) bool {
 	return prev.user_id == m.user_id && prev.user == m.user && m.time >= prev.time
 		&& m.time - prev.time < 600
 		&& (m.id == 0 || (prev.author_is_premium == m.author_is_premium
-		&& prev.author_premium_emoji == m.author_premium_emoji))
+			&& prev.author_premium_emoji == m.author_premium_emoji))
 }
 
 fn premium_badge_space(m MsgItem) f64 {
@@ -767,6 +965,9 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 			image_w = math.min(image_w, inner_limit)
 			inner_w = math.max(inner_w, image_w)
 			body_h = image_h
+		} else if m.file.inline_circle() && !m.is_deleted {
+			inner_w = math.max(inner_w, math.min(236.0, inner_limit))
+			body_h = math.min(236.0, inner_limit)
 		} else if m.file.is_music_message() && !m.is_deleted {
 			inner_w = math.max(inner_w, 228.0)
 			body_h = music_message_h
@@ -791,6 +992,18 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 			inner_w = math.max(inner_w, math.ceil(line_width) + 2)
 			body_h = math.max(line_h, body_h)
 		}
+		mut preview_url := ''
+		mut preview_h := 0.0
+		url := if app().link_previews_enabled { link_preview_url(m) } else { '' }
+		if url != '' {
+			if st := app().link_previews[url] {
+				if st.status == .ready {
+					preview_url = url
+					preview_h = link_preview_h + link_preview_gap
+					inner_w = math.max(inner_w, math.min(inner_limit, link_preview_w))
+				}
+			}
+		}
 		status := message_change_label(m)
 		change_space := if status != '' { edited_message_h } else { 0.0 }
 		if change_space > 0 {
@@ -800,7 +1013,7 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 			inner_w = math.max(inner_w, 285)
 		}
 		end := y + 2 * bubble_pad_y + meta_space + quote_space + body_h + change_space + reaction_space +
-			bot_keyboard_height(m)
+			bot_keyboard_height(m) + preview_h
 		layout.rows << MsgRow{
 			y:             y
 			end:           end
@@ -810,6 +1023,8 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 			lines:         lines
 			image_w:       image_w
 			image_h:       image_h
+			preview_url:   preview_url
+			preview_h:     preview_h
 			reactions:     reactions
 		}
 		y = end
@@ -967,7 +1182,11 @@ fn (chat ChatItem) message_name(m MsgItem) string {
 	if chat.contact_user_id > 0 && chat.contact_user_id == m.user_id && chat.contact_nickname != '' {
 		return chat.contact_nickname
 	}
-	return if m.author_display_name == '' { m.user.trim_string_left('tg ') } else { m.author_display_name }
+	return if m.author_display_name == '' {
+		m.user.trim_string_left('tg ')
+	} else {
+		m.author_display_name
+	}
 }
 
 fn message_name_width(name string) f64 {
@@ -1024,7 +1243,11 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 		ty += message_meta_h
 	}
 	if m.reply_to_id > 0 {
-		content << reply_quote('quote:${key}', if m.reply_to_id == a.chat.thread_id { 0 } else { m.reply_to_id }, a.chat, reply_source(a, m.reply_to_id),
+		content << reply_quote('quote:${key}', if m.reply_to_id == a.chat.thread_id {
+			0
+		} else {
+			m.reply_to_id
+		}, a.chat, reply_source(a, m.reply_to_id),
 			bubble_pad_x, ty, w)
 		ty += reply_quote_h + reply_gap
 	}
@@ -1033,6 +1256,12 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 			content << image_message(mut a, m, ui.rect(bubble_pad_x, ty, row.image_w, row.image_h))
 		}
 		ty += row.image_h
+	} else if m.file.inline_circle() && !m.is_deleted {
+		side := math.min(236.0, w)
+		if show_image {
+			content << circle_message(mut a, m, ui.rect(bubble_pad_x, ty, side, side))
+		}
+		ty += side
 	} else if m.file.is_music_message() && !m.is_deleted {
 		content << music_message_button(mut a, m, ui.rect(bubble_pad_x, ty, w, music_message_h))
 		ty += music_message_h
@@ -1073,6 +1302,17 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 		if row.lines.len == 0 {
 			ty += line_h
 		}
+		if row.preview_h > 0 {
+			content << link_preview_card(mut a, key, row.preview_url, ui.rect(bubble_pad_x, ty,
+				math.min(w, link_preview_w), link_preview_h))
+			ty += row.preview_h
+		} else if a.link_previews_enabled {
+			url := link_preview_url(m)
+			if url != '' {
+				// Fetch only once the message is on screen.
+				link_preview(mut a, url)
+			}
+		}
 	}
 	change_label := message_change_label(m)
 	if change_label != '' {
@@ -1089,6 +1329,8 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 	frame := ui.rect(x, y, row.body_w, row.end - row.y)
 	bg := if m.is_deleted {
 		deleted_message_box()
+	} else if m.file.inline_circle() && m.id != a.media.highlight_id {
+		ui.BoxStyle{ transparent: true }
 	} else {
 		message_bubble_style(own, a.appearance.saved.bubble_transparency,
 			m.id > 0 && m.id == a.media.highlight_id)
@@ -1109,9 +1351,40 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 	return ui.view('bubble:${key}', frame, bg, content)
 }
 
+// pinned_bar shows the latest pin; tapping cycles to the previous one.
+fn pinned_bar(a &App, b ui.Rect, y f64) ui.Element {
+	pin := a.chat_pins.items[a.chat_pins.index]
+	_, preview := reply_preview(a.chat, pin)
+	text := if preview == '' { tr('Pinned message') } else { preview }
+	width := b.width - 2 * pad
+	text_w := math.max(1.0, width - 84)
+	return ui.view('pinned_bar', ui.rect(pad, y, width, 32), bordered_box(c_input, 16, c_line),
+		[
+		ui.Element{
+			...ui.button('open_pinned_messages', '📌', ui.rect(0, 0, 40, 32), ui.BoxStyle{
+				transparent: true
+			}, centered(c_accent, 15, false))
+			accessibility_label: tr('Pinned messages')
+		},
+		ui.Element{
+			...ui.button_view('pinned_jump', ui.rect(40, 0, text_w, 32), ui.BoxStyle{
+				transparent: true
+			}, [
+				label(text, ui.rect(0, 0, text_w, 32), style(c_text, 13, false)),
+			])
+			accessibility_label: tr('Show pinned message')
+		},
+		icon_button('pinned_hide', tr('Hide pinned message'), 'close', '×', ui.rect(40 + text_w,
+			0, 44, 32), ui.BoxStyle{ transparent: true }, c_dim, 18, true),
+	])
+}
+
 fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	mut out := []ui.Element{}
 	in_thread := a.chat.thread_id > 0
+	if !in_thread {
+		load_chat_pins(mut a)
+	}
 	chat_name := if a.chat.server_id > 0 { '# ${a.chat.name}' } else { a.chat.display_name() }
 	title := if in_thread { tr('Thread') } else { chat_name }
 	subtitle := if in_thread {
@@ -1149,15 +1422,16 @@ fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	status_h := if status != '' { 28.0 } else { 0.0 }
 	reply_h := if a.reply_to_id > 0 { reply_quote_h + 2 * reply_gap } else { 0.0 }
 	root_h := if in_thread { reply_quote_h + 2 * reply_gap } else { 0.0 }
-	pins_h := if in_thread { 0.0 } else { 40.0 }
+	pins_h := if in_thread || a.chat_pins.items.len == 0 || a.chat_pins.hidden { 0.0 } else { 40.0 }
 	list_y := top + header_h + root_h + pins_h
 	if in_thread {
-		out << reply_quote('thread_root', 0, a.chat, a.thread_root, pad, top + header_h + reply_gap,
-			b.width - 2 * pad, show_deleted: a.is_admin)
+		out << reply_quote('thread_root', 0, a.chat, a.thread_root, pad,
+			top + header_h + reply_gap, b.width - 2 * pad,
+			show_deleted: a.is_admin
+		)
 	}
-	if !in_thread {
-		out << secondary_button('open_pinned_messages', tr('Pinned messages'),
-			ui.rect(pad, top + header_h + 4, b.width - 2 * pad, 32), true)
+	if !in_thread && a.chat_pins.items.len > 0 && !a.chat_pins.hidden {
+		out << pinned_bar(a, b, top + header_h + 4)
 	}
 	can_send := thread_can_send(a)
 	bar_w := b.width - 2 * pad
@@ -1179,7 +1453,11 @@ fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	typing_h := 20.0
 	available_h := b.height - list_y - bottom - status_h - reply_h - typing_h - 20
 	previous_field_h := a.composer_layout.height
-	field, field_h := chat_composer(mut a, if in_thread { tr('Write a thread reply') } else { tr('Message {name}').replace('{name}', title) }, field_x, field_w,
+	field, field_h := chat_composer(mut a, if in_thread {
+		tr('Write a thread reply')
+	} else {
+		tr('Message {name}').replace('{name}', title)
+	}, field_x, field_w,
 		available_h - 2 * composer_pad)
 	composer_h := if can_send { field_h + 2 * composer_pad } else { 0.0 }
 	list_h := math.max(0.0, available_h - composer_h - sticker_h)
@@ -1257,9 +1535,17 @@ fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 		m := a.msgs[i]
 		row := a.transcript_layout.rows[i]
 		y := row.y + offset
-		x := if row.right_aligned { right_edge - row.body_w - status_gap - status_w } else { left_edge }
+		x := if row.right_aligned {
+			right_edge - row.body_w - status_gap - status_w
+		} else {
+			left_edge
+		}
 		if show_avatars && row.starts_group {
-			avatar_x := if row.right_aligned { right_edge + msg_avatar_gap } else { left_edge - msg_avatar_gap - msg_avatar_size }
+			avatar_x := if row.right_aligned {
+				right_edge + msg_avatar_gap
+			} else {
+				left_edge - msg_avatar_gap - msg_avatar_size
+			}
 			children << avatar(a.chat.message_name(m), avatar_x, y, msg_avatar_size, false,
 				avatar_path(mut a, m.user_id))
 		}
@@ -1333,12 +1619,15 @@ fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	}
 	button_y := composer_pad + field_h - composer_button_h
 	action_bg := ui.BoxStyle{ transparent: true, radius: 9 }
-	mut bar := [
-		field,
-		icon_button('send', tr('Send message'), 'send', '↑',
-			ui.rect(bar_w - action_w - composer_pad, button_y, action_w, action_w),
-			box(c_outgoing, 9), c_accent, 20, true),
-	]
+	mut bar := [field]
+	send_frame := ui.rect(bar_w - action_w - composer_pad, button_y, action_w, action_w)
+	if mic && photo && a.composer_seed == '' && volt_text('composer') == '' {
+		bar << icon_button('record_circle', tr('Record video message'), 'video', '📹',
+			send_frame, box(c_outgoing, action_w / 2), c_accent, 21, a.photo_pick.request == 0)
+	} else {
+		bar << icon_button('send', tr('Send message'), 'send', '↑', send_frame,
+			box(c_outgoing, 9), c_accent, 20, true)
+	}
 	if mic {
 		bar << icon_button('record_voice', tr('Record voice message'), 'mic', '🎙',
 			ui.rect(bar_w - 2 * action_w - composer_pad, button_y, action_w, action_w),
@@ -1447,6 +1736,20 @@ fn settings_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 		}),
 	])
 	y += 56
+	previews_label := tr('Show link previews')
+	content << ui.view('', ui.rect(pad, y, row_width, 64), bordered_box(c_panel, 10, c_line), [
+		label(previews_label, ui.rect(14, 8, row_width - 88, 22), style(c_text, 15, false)),
+		label(tr('Linked sites see your IP address'), ui.rect(14, 32, row_width - 88, 22),
+			ui.TextStyle{ color: c_dim, size: 12, lines: 1 }),
+		ui.switch_control(ui.SwitchConfig{
+			id:                  'link_previews_enabled'
+			frame:               ui.rect(row_width - 70, 0, 60, 64)
+			active:              a.link_previews_enabled
+			accessibility_label: previews_label
+			style:               ui.SwitchStyle{ active_track_color: c_accent }
+		}),
+	])
+	y += 72
 	if a.alignment_error != '' {
 		content << label(error_text(a.alignment_error), ui.rect(pad + 14, y, row_width - 28, 34),
 			ui.TextStyle{ color: c_danger, size: 13, lines: 2 })

@@ -44,6 +44,7 @@ struct FileInfo {
 	digest      string
 	blurred     bool
 	is_video    bool
+	is_circle   bool
 	is_voice    bool
 	is_music    bool
 	title       string
@@ -65,6 +66,7 @@ struct FileManifest {
 	digest      string @[omitempty]
 	blurred     bool @[omitempty]
 	is_video    bool @[omitempty]
+	is_circle   bool @[omitempty]
 	is_voice    bool @[omitempty]
 	is_music    bool @[omitempty]
 	title       string @[omitempty]
