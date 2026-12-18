@@ -869,7 +869,7 @@ fn load_older(mut a App) {
 			if a.transcript_gen != transcript_gen {
 				return
 			}
-			width := a.transcript_width(volt_bounds().width)
+			width := a.transcript_width(chat_viewport_width())
 			before_h := a.transcript_layout.update(a.msgs, width, a.mobile_messages_left, a.chat, a.emotes)
 			update_thread_root(mut a, page.root)
 			merge_history(mut a, page.messages)
@@ -1289,7 +1289,8 @@ fn add_live_message(mut a App, msg MsgItem) {
 		}
 		return
 	}
-	if msg.thread_id == 0 && !update_chat_list_message(mut a, msg, !own) && a.screen == .home {
+	if msg.thread_id == 0 && !update_chat_list_message(mut a, msg, !own)
+		&& chat_list_visible(a) {
 		// A conversation we have not listed yet, such as a new DM.
 		load_home(mut a)
 	}
