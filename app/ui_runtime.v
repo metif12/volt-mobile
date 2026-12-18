@@ -87,6 +87,30 @@ fn volt_after(seconds f64, callback ui.TimerFn) ui.TimerId {
 	}
 }
 
+// volt_pull_refresh lets the user reload the scroll with this id by pulling
+// it down: the pull sends action to on_event. The native spinner runs while
+// refreshing is true. Call it each time the scroll is built.
+fn volt_pull_refresh(id string, action string, refreshing bool) {
+	$if android {
+		android_pull[id] = AndroidPullRefresh{
+			action:     action
+			refreshing: refreshing
+		}
+	} $else $if ios {
+		ui.set_pull_refresh(id, action)
+		if !refreshing {
+			ui.end_pull_refresh(id)
+		}
+	}
+}
+
+// volt_end_pull_refresh stops the spinner of a pull the app ignored.
+fn volt_end_pull_refresh(id string) {
+	$if ios {
+		ui.end_pull_refresh(id)
+	}
+}
+
 fn volt_cancel_timer(id ui.TimerId) {
 	$if android {
 		delete_android_timer(id)

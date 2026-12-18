@@ -210,6 +210,8 @@ mut:
 	screen               Screen = .login
 	tab                  HomeTab
 	busy                 bool
+	refresh_home         bool // a pull-to-refresh reload of the home lists is running
+	refresh_channels     int  // server id whose channel list is reloading after a pull
 	status               string
 	language             InterfaceLanguage
 	active_language      InterfaceLanguage = .english
@@ -619,6 +621,8 @@ fn logout(mut a App, reason string) {
 	finish_voice_call(mut a, '', voice_exit_signal(a.call.phase))
 	a.call_notice = ''
 	a.session_gen++
+	a.refresh_home = false
+	a.refresh_channels = 0
 	clear_avatar_cache(mut a)
 	a.avatar_workers = 0
 	clear_session()
@@ -690,12 +694,14 @@ fn load_home(mut a App) {
 		dms := api.dm_chats() or {
 			msg := err.msg()
 			post(gen, fn [msg] (mut a App) {
+				a.refresh_home = false
 				session_failed(mut a, msg)
 			})
 			return
 		}
 		servers := api.servers() or { []ApiServer{} }
 		post(gen, fn [dms, servers] (mut a App) {
+			a.refresh_home = false
 			mut items := dms.map(chat_item(it, true))
 			items.sort(a.last_msg_time > b.last_msg_time)
 			a.dms = items
@@ -716,40 +722,86 @@ fn load_home(mut a App) {
 	}()
 }
 
-// refresh_list reloads the data behind a list the user pulled down.
-fn refresh_list(mut a App, id string) {
-	$if ios {
-		// Stop the native refresh spinner once the reload has had time to finish.
-		volt_after(0.8, fn [id] () {
-			ui.end_pull_refresh(id)
-		})
-	}
+enum RefreshTarget {
+	ignore
+	home
+	channels
+}
+
+// refresh_target decides what a pull on the list with this id reloads.
+// Pulls are ignored off the home screen, while signing in, while the same
+// reload is still running, and for lists that are no longer shown.
+fn refresh_target(a &App, id string) RefreshTarget {
 	if a.screen != .home || a.busy {
-		return
+		return .ignore
 	}
 	if id.starts_with('list_channels_') {
-		if a.server.id > 0 {
-			open_server(mut a, a.server)
+		if a.server.id > 0 && id == 'list_channels_${a.server.id}'
+			&& a.refresh_channels != a.server.id {
+			return .channels
 		}
-		return
+		return .ignore
 	}
-	load_home(mut a)
+	if (id == 'list_direct' || id == 'list_servers') && !a.refresh_home {
+		return .home
+	}
+	return .ignore
+}
+
+// list_refreshing reports whether the list with this id is reloading after a pull.
+fn list_refreshing(a &App, id string) bool {
+	if id == 'list_direct' || id == 'list_servers' {
+		return a.refresh_home
+	}
+	return a.refresh_channels > 0 && id == 'list_channels_${a.refresh_channels}'
+}
+
+// refresh_list reloads the data behind a list the user pulled down. The
+// native spinner keeps running while list_refreshing is true.
+fn refresh_list(mut a App, id string) {
+	match refresh_target(a, id) {
+		.home {
+			a.refresh_home = true
+			load_home(mut a)
+		}
+		.channels {
+			a.refresh_channels = a.server.id
+			reload_server_channels(mut a, a.server)
+		}
+		.ignore {
+			if !list_refreshing(a, id) {
+				volt_end_pull_refresh(id)
+			}
+		}
+	}
 }
 
 fn open_server(mut a App, server ServerItem) {
 	a.server = server
 	a.channels = []
+	reload_server_channels(mut a, server)
+}
+
+// reload_server_channels fetches the server's channels and replaces the
+// list only on success, so a failed reload keeps the current channels.
+fn reload_server_channels(mut a App, server ServerItem) {
 	gen := a.session_gen
 	api := a.api
 	spawn fn [gen, api, server] () {
 		chats := api.server_chats(server.id) or {
 			msg := err.msg()
-			post(gen, fn [msg] (mut a App) {
+			post(gen, fn [msg, server] (mut a App) {
+				if a.refresh_channels == server.id {
+					a.refresh_channels = 0
+				}
 				a.status = msg
 			})
 			return
 		}
 		post(gen, fn [chats, server] (mut a App) {
+			if a.refresh_channels == server.id {
+				a.refresh_channels = 0
+			}
 			if a.server.id == server.id {
 				can_pin := !server.is_community || a.is_admin || a.user_id == server.creator_id
 				a.channels = chats.map(ChatItem{ ...chat_item(it, !server.is_community), can_pin: can_pin })
