@@ -507,6 +507,7 @@ fn home_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 		}
 	}
 	out << ui.scroll(id, ui.rect(0, list_y, b.width, list_h), c_panel, rows)
+	volt_pull_refresh(id, 'refresh:${id}', list_refreshing(a, id))
 	if status_h > 0 {
 		sy := list_y + list_h
 		out << ui.view('status', ui.rect(0, sy, b.width, status_h), box(c_panel, 0), [
