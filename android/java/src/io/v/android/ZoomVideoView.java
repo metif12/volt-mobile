@@ -49,6 +49,7 @@ final class ZoomVideoView extends FrameLayout implements TextureView.SurfaceText
 	private float scale = 1.0f;
 	private float offsetX;
 	private float offsetY;
+	private boolean opened;
 	private boolean prepared;
 	private boolean released;
 
@@ -122,6 +123,8 @@ final class ZoomVideoView extends FrameLayout implements TextureView.SurfaceText
 		});
 		player.setOnErrorListener(new MediaPlayer.OnErrorListener() {
 			@Override public boolean onError(MediaPlayer failed, int what, int extra) {
+				// The player is now in its Error state; stop touching it.
+				prepared = false;
 				fail();
 				return true;
 			}
@@ -191,9 +194,10 @@ final class ZoomVideoView extends FrameLayout implements TextureView.SurfaceText
 	// ── Playback ──────────────────────────────────────────────────
 
 	private void open() {
-		if (prepared || released || path.isEmpty()) return;
+		if (opened || released || path.isEmpty()) return;
 		try {
 			player.setDataSource(path);
+			opened = true;
 			player.prepareAsync();
 		} catch (IOException | RuntimeException error) {
 			fail();
@@ -224,10 +228,8 @@ final class ZoomVideoView extends FrameLayout implements TextureView.SurfaceText
 	void stopPlayback() {
 		if (released) return;
 		released = true;
-		if (prepared) {
-			player.stop();
-			prepared = false;
-		}
+		// release() is valid in every state, including Error; stop() is not.
+		prepared = false;
 		player.release();
 		abandonAudioFocus();
 		if (surface != null) {
