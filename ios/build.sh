@@ -114,6 +114,7 @@ cp "$ui_src/v.mod" "$ui_overlay/ui/"
 ln -s "$ui_src/core" "$ui_overlay/ui/core"
 cp -R "$ui_src/uikit" "$ui_overlay/ui/uikit"
 patch -s -d "$ui_overlay/ui" -p1 < "$script_dir/ui-font-family.patch"
+patch -s -d "$ui_overlay/ui" -p1 < "$script_dir/ui-circle.patch"
 VMODULES="$ui_overlay:$module_roots" "$vexe" "${v_flags[@]}" -o "$build_dir/main.c" "$app_src"
 
 # The C files that V's iOS flags name as host-built objects, rebuilt for this
@@ -169,7 +170,7 @@ else
 fi
 "${cc[@]}" "$obj_dir/main.o" "${objects[@]}" \
 	${sdk_extra[@]+-F "$ios_support/System/Library/Frameworks"} \
-	-framework Foundation -framework UIKit -framework AVFoundation -framework AVKit -framework Speech \
+	-framework Foundation -framework QuartzCore -framework UIKit -framework AVFoundation -framework AVKit -framework Speech \
 	-framework CoreGraphics -framework CoreMedia -framework PhotosUI -framework ImageIO -framework SafariServices -framework UniformTypeIdentifiers -framework WebKit -lobjc -lm \
 	-o "$exe_dir/$app_name"
 

@@ -104,7 +104,7 @@ fn build() ui.Element {
 	pump_sticker_images(mut a)
 	sync_voice_video(mut a, b, top)
 	if a.image_viewer.path != '' {
-		children << image_viewer(a.image_viewer, b, top)
+		children << image_viewer(mut a, b, top)
 	}
 	if a.media.open && a.screen == .chat {
 		children << media_gallery(mut a, b, content_top)
@@ -337,7 +337,14 @@ fn on_event(id string) {
 		return
 	}
 	if a.image_viewer.path != '' {
-		if id == 'close_image' || id == 'back' {
+		if image_viewer_event(mut a, id) {
+			volt_refresh()
+			return
+		}
+		if id.starts_with('image_open:') {
+			open_image(mut a, id.all_after(':'))
+			volt_refresh()
+		} else if id == 'close_image' || id == 'back' {
 			go_back(mut a)
 			volt_refresh()
 		}
@@ -582,6 +589,9 @@ fn on_event(id string) {
 			if a.screen == .chat && a.chat.contact_user_id > 0 {
 				open_music_profile(mut a, a.chat.contact_user_id, a.chat.display_name())
 			}
+		}
+		'record_circle' {
+			start_circle(mut a)
 		}
 		'record_voice' {
 			start_voice_draft(mut a)
