@@ -1,0 +1,70 @@
+diff --git a/uikit/ui_ios.v b/uikit/ui_ios.v
+index 767975e..641de55 100644
+--- a/uikit/ui_ios.v
++++ b/uikit/ui_ios.v
+@@ -1275,6 +1275,7 @@ fn ensure_runtime_classes() {
+ 		macos.add_method(cls, 'textViewDidChange:', voidptr(C.vui_text_view_changed), 'v@:@')
+ 		macos.add_method(cls, 'vuiPresentScanner:', voidptr(C.vui_scanner_present), 'v@:@')
+ 		macos.add_method(cls, 'vuiRefresh:', voidptr(C.vui_request_refresh), 'v@:@')
++		macos.add_method(cls, 'handleRefresh:', voidptr(C.vui_pull_refresh), 'v@:@')
+ 		macos.register_class_pair(cls)
+ 	}
+ 	if macos.get_class('VuiButtonBehaviorView') == unsafe { nil } {
+@@ -1701,6 +1702,9 @@ fn render_element(parent View, el Element, key string, mut active map[string]boo
+ 					wanted_y = g_scroll_offsets[el.id]
+ 				}
+ 				g_scroll_ids[el.id] = true
++				if action := g_pull_refresh_actions[el.id] {
++					install_pull_refresh(native, el.id, action)
++				}
+ 				if pending := g_scroll_pending[el.id] {
+ 					g_scroll_pending.delete(el.id)
+ 					wanted_y = clamp_scroll_offset(pending, height, el.frame.height)
+@@ -2041,3 +2045,47 @@ fn vui_swipe_should_begin(_self voidptr, _cmd voidptr, sender voidptr) bool {
+ fn vui_swipe_should_recognize_simultaneously(_self voidptr, _cmd voidptr, _sender voidptr, _other voidptr) bool {
+ 	return true
+ }
++
++// ── Pull to refresh ───────────────────────────────────────────────
++
++__global g_pull_refresh_actions = map[string]string{}
++__global g_pull_refresh_ids = map[u64]string{}
++
++fn C.vui_pull_refresh(self voidptr, cmd voidptr, sender voidptr)
++
++// set_pull_refresh makes the Scroll with this id reload when pulled down:
++// pulling sends action to the app's event handler. end_pull_refresh stops
++// the spinner once the reload is done.
++pub fn set_pull_refresh(id string, action string) {
++	g_pull_refresh_actions[id] = action
++}
++
++pub fn end_pull_refresh(id string) {
++	view := g_views[id] or { return }
++	control := macos.msg_id(view, 'refreshControl')
++	if !objc_is_nil(control) {
++		macos.msg_void(control, 'endRefreshing')
++	}
++}
++
++fn install_pull_refresh(scroll View, id string, action string) {
++	mut refresh := macos.msg_id(scroll, 'refreshControl')
++	if objc_is_nil(refresh) {
++		refresh = macos.msg_id(macos.alloc('UIRefreshControl'), 'init')
++		macos.msg_void3(refresh, 'addTarget:action:forControlEvents:', g_button_handler,
++			macos.sel('handleRefresh:'), macos.Id(usize(4096)))
++		macos.msg_void1(scroll, 'setRefreshControl:', refresh)
++		macos.release(refresh)
++	}
++	g_pull_refresh_ids[u64(refresh)] = id
++	g_pull_refresh_actions[id] = action
++}
++
++@[export: 'vui_pull_refresh']
++fn vui_pull_refresh(_self voidptr, _cmd voidptr, sender voidptr) {
++	id := g_pull_refresh_ids[u64(sender)] or { return }
++	action := g_pull_refresh_actions[id] or { return }
++	if voidptr(g_event_handler) != unsafe { nil } {
++		g_event_handler(action)
++	}
++}
