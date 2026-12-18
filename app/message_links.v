@@ -186,7 +186,7 @@ fn wrap_message_content(text string, text_style ui.TextStyle, width f64, allow_l
 
 fn wrap_message_inline(text string, text_style ui.TextStyle, width f64, allow_links bool, emotes map[string]bool, standalone bool) []MessageLine {
 	has_emphasis := text.contains('*') || text.contains('~~')
-	if (allow_links && text.contains('://')) || (emotes.len > 0 && text.contains(':'))
+	if (allow_links && text.contains('://')) || text.contains(':')
 		|| text.contains('<s:') || has_emphasis || text.contains('`') {
 		plain, formats := if has_emphasis {
 			message_emphasis(text.runes())

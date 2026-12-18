@@ -20,6 +20,7 @@
 	<string name="apk_update_progress_known_size">%2$s 中 %1$s をダウンロード済み</string>
 	<string name="apk_update_progress_unknown_size">%1$s をダウンロード済み</string>
 	<string name="apk_update_failed">Volt のアップデートを準備できませんでした。後でもう一度お試しください。</string>
+	<string name="video_play_failed">この動画を再生できません</string>
 	<string name="video_edit">動画を編集</string>
 	<string name="video_cancel">キャンセル</string>
 	<string name="video_continue">次へ</string>

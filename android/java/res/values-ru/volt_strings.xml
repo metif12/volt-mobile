@@ -20,6 +20,7 @@
 	<string name="apk_update_progress_known_size">Загружено %1$s из %2$s</string>
 	<string name="apk_update_progress_unknown_size">Загружено %1$s</string>
 	<string name="apk_update_failed">Не удалось подготовить обновление Volt. Повторите попытку позже.</string>
+	<string name="video_play_failed">Не удалось воспроизвести видео</string>
 	<string name="video_edit">Редактировать видео</string>
 	<string name="video_cancel">Отмена</string>
 	<string name="video_continue">Далее</string>

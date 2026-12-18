@@ -1,6 +1,6 @@
 // Audio and video transport shared by the web client and the mobile call WebViews.
 // A negotiated data channel carries each side's independent camera state.
-function create_volt_voice_call(on_state, ice_servers = [], { prefer_earpiece = false, native_audio_routing = false, translate = (_key, english) => english, video = false } = {}) {
+function create_volt_voice_call(on_state, ice_servers = [], { prefer_earpiece = false, native_audio_routing = false, trickle = false, translate = (_key, english) => english, video = false } = {}) {
 	const audio = document.createElement("audio");
 	audio.autoplay = true;
 	const audio_session = prefer_earpiece || native_audio_routing ? navigator.audioSession : undefined;
@@ -234,7 +234,7 @@ function create_volt_voice_call(on_state, ice_servers = [], { prefer_earpiece = 
 		update_video();
 	}
 
-	async function prepare() {
+	async function prepare(on_microphone_ready) {
 		if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) {
 			throw new Error(translate("call_unsupported", "Voice calls need a browser with microphone and WebRTC support"));
 		}
@@ -251,6 +251,7 @@ function create_volt_voice_call(on_state, ice_servers = [], { prefer_earpiece = 
 			stop_capture(stream);
 			throw new Error(translate("call_ended", "Call ended"));
 		}
+		on_microphone_ready?.();
 		if (prefer_earpiece) await reroute();
 		const relay_servers = await ice_servers;
 		if (closed) throw new Error(translate("call_ended", "Call ended"));
@@ -282,13 +283,13 @@ function create_volt_voice_call(on_state, ice_servers = [], { prefer_earpiece = 
 		}
 	}
 
-	// Candidates are sent with the SDP. Give TURN time to allocate a relay over
-	// TCP or TLS while bounding the wait for unreachable ICE servers.
+	// Web DMs send the first batch in the SDP and trickle slower routes separately.
+	// Mobile and guest rooms still need the whole candidate list in the SDP.
 	async function describe(description) {
 		await pc.setLocalDescription(description);
 		if (pc.iceGatheringState !== "complete" && !closed) {
 			await new Promise((resolve) => {
-				const timer = setTimeout(done, has_relay ? 10000 : 5000);
+				const timer = setTimeout(done, trickle ? 500 : has_relay ? 10000 : 5000);
 				function done() {
 					clearTimeout(timer);
 					pc.removeEventListener("icegatheringstatechange", changed);
@@ -303,6 +304,11 @@ function create_volt_voice_call(on_state, ice_servers = [], { prefer_earpiece = 
 			});
 		}
 		if (closed) throw new Error(translate("call_ended", "Call ended"));
+		if (trickle) {
+			pc.onicecandidate = ({ candidate }) => {
+				if (!closed && candidate?.candidate) on_state("candidate", JSON.stringify(candidate));
+			};
+		}
 		return pc.localDescription.sdp;
 	}
 
@@ -311,7 +317,7 @@ function create_volt_voice_call(on_state, ice_servers = [], { prefer_earpiece = 
 		remote_video,
 		// `{ camera: true }` opens the camera while the call rings.
 		async offer(options) {
-			await prepare();
+			await prepare(options?.on_microphone_ready);
 			if (video) {
 				video_transceiver = pc.addTransceiver("video", { direction: "sendrecv", streams: [stream] });
 				if (options?.camera === true) set_camera(true).catch((err) => on_state("notice", err.message));
@@ -333,6 +339,9 @@ function create_volt_voice_call(on_state, ice_servers = [], { prefer_earpiece = 
 		async apply_answer(sdp) {
 			await pc.setRemoteDescription({ type: "answer", sdp });
 			negotiation_finished();
+		},
+		async add_candidate(description) {
+			if (!closed) await pc.addIceCandidate(JSON.parse(description));
 		},
 		set_muted,
 		// Resolves with whether the camera is on. Rejects with a displayable message.

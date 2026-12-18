@@ -4,7 +4,8 @@
 # version 3, which can be found in the LICENSE file.
 
 # Copies the files the app shares with the volt.im web client into this
-# repository. The call page embeds app/voice_call.js at compile time.
+# repository. The call page embeds app/voice_call.js and messages embed
+# app/emoji_shortcodes.txt at compile time.
 #
 #   scripts/sync-server-files.sh          copy from the server checkout
 #   scripts/sync-server-files.sh --check  fail if the copies differ
@@ -14,7 +15,7 @@ set -euo pipefail
 
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 server_dir="${VOLT_SERVER_DIR:-$repo/../volt.im}"
-files=('static/voice_call.js app/voice_call.js')
+files=('static/voice_call.js app/voice_call.js' 'static/emoji_shortcodes.txt app/emoji_shortcodes.txt')
 check=0
 case "${1:-}" in
 	'') ;;

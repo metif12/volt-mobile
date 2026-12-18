@@ -33,6 +33,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewGroup.LayoutParams;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
@@ -123,6 +124,12 @@ final class VoltViews {
 
 	void setResumed(boolean resumed) {
 		this.resumed = resumed;
+		for (Mounted item : mounted.values()) {
+			if (item.view instanceof CirclePlayer) {
+				if (resumed) ((CirclePlayer)item.view).resumePreview();
+				else ((CirclePlayer)item.view).release();
+			}
+		}
 		requestFrame();
 	}
 
@@ -354,6 +361,14 @@ final class VoltViews {
 			case "slider":
 				return new NativeSlider();
 			case "image":
+				if (node.getString("id").equals("full_image")) {
+					// The full-screen viewer image zooms and pans itself.
+					return new ZoomImageView(activity, new ZoomImageView.ActionListener() {
+						@Override public void onAction(String action) { event(action); }
+					});
+				}
+				String path = node.getString("path");
+				if (path.startsWith("circle:")) return new CirclePlayer(activity, path.substring(7));
 				return new ImageView(activity);
 			default:
 				throw new JSONException("Unknown Volt control " + kind);
@@ -399,7 +414,10 @@ final class VoltViews {
 			ImageView image = (ImageView)view;
 			boolean icon = node.getString("path").startsWith("drawable:");
 			boolean avatar = isAvatar(node);
-			image.setScaleType(avatar ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
+			// ZoomImageView keeps its own matrix scale type.
+			if (!(image instanceof ZoomImageView)) {
+				image.setScaleType(avatar ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
+			}
 			image.setImageTintList(icon ? ColorStateList.valueOf(rgb(node.getInt("color"), 1)) : null);
 			image.setImportantForAccessibility((icon || avatar) ? View.IMPORTANT_FOR_ACCESSIBILITY_NO : ACCESSIBILITY_AUTO);
 			boolean rounded = node.getDouble("radius") > 0;
@@ -448,6 +466,15 @@ final class VoltViews {
 			view.setLongClickable(false);
 		}
 		item.hadLongAction = !longAction.isEmpty();
+		if (action.equals("record_circle")) {
+			view.setOnLongClickListener(new View.OnLongClickListener() {
+				@Override public boolean onLongClick(View v) {
+					activity.holdingCircle = true;
+					event(action);
+					return true;
+				}
+			});
+		}
 
 	}
 
@@ -594,6 +621,17 @@ final class VoltViews {
 		}
 
 		void place(JSONObject node) throws JSONException {
+			if (view instanceof ZoomImageView) {
+				// Span the viewer so a panned or zoomed image keeps receiving
+				// touches instead of letting them reach the backdrop beneath.
+				ViewGroup.LayoutParams current = view.getLayoutParams();
+				if (current instanceof FrameLayout.LayoutParams
+						&& current.width == LayoutParams.MATCH_PARENT
+						&& current.height == LayoutParams.MATCH_PARENT) return;
+				view.setLayoutParams(new FrameLayout.LayoutParams(
+					LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+				return;
+			}
 			int left = px(node.getDouble("x"));
 			int top = px(node.getDouble("y"));
 			int width = Math.max(0, px(node.getDouble("x") + node.getDouble("width")) - left);
