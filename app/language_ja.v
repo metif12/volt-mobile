@@ -17,6 +17,8 @@ const japanese_text = {
 	'[Image]': '［画像］'
 	'[Video]': '［動画］'
 	'A conversation key is unavailable.': 'このチャットの暗号鍵を利用できません。'
+	'Show link previews': 'リンクのプレビューを表示'
+	'Linked sites see your IP address': 'リンク先のサイトにIPアドレスが知られます'
 	'Accept': '応答'
 	'active just now': 'たった今オンライン'
 	'active {time} ago': '{time}前にオンライン'

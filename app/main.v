@@ -626,6 +626,9 @@ fn on_event(id string) {
 		'save_wallpaper' {
 			save_wallpaper(mut a)
 		}
+		'link_previews_enabled' {
+			set_link_previews_enabled(mut a, !a.link_previews_enabled)
+		}
 		'hide_chat_avatars' {
 			if a.screen == .settings && !a.appearance.busy {
 				a.appearance.hide_chat_avatars = !a.appearance.hide_chat_avatars

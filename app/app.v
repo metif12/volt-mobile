@@ -297,6 +297,7 @@ mut:
 	link_preview_order   []string
 	link_preview_queue   []string
 	link_preview_workers int
+	link_previews_enabled bool // Off until the user turns it on; kept on the device.
 	clip_image      bool // The clipboard holds an image, as last checked.
 	clip_checked    i64  // When, in ms; checking is an IPC call on phones.
 	photo_pick      PhotoPick
@@ -390,6 +391,7 @@ fn start(mut a App) {
 	dir := platform_data_dir()
 	a.language = load_interface_language(dir)
 	a.active_language = effective_interface_language(a.language)
+	a.link_previews_enabled = load_link_previews_enabled(dir)
 	os.rmdir_all(avatars_dir()) or {}
 	s := load_session() or { return }
 	wrap := s.wrap_key_bytes()
