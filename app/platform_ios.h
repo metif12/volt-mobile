@@ -317,8 +317,7 @@ static int volt_ios_take_photo(struct VoltPhotoResult *result) {
 	return result->request != 0;
 }
 
-// One save at a time. The blocks below only touch these statics: under
-// manual reference counting they would not retain captured objects.
+// One save at a time; the pending file and callback live in these statics.
 static NSString *volt_ios_gallery_file;
 static BOOL volt_ios_gallery_video;
 static void (*volt_ios_gallery_done)(int);
@@ -334,7 +333,8 @@ static void volt_ios_gallery_finish(int result) {
 // outcome is pending; done is then called on the main thread with 0 saved,
 // 1 no permission, or 2 failed.
 static int volt_ios_save_to_gallery(const char *path, int video, void (*done)(int)) {
-	if (volt_ios_gallery_file != nil) return 2;
+	// A save is already running; its completion updates the status.
+	if (volt_ios_gallery_file != nil) return 3;
 	NSString *file = [NSString stringWithUTF8String:path];
 	if (file == nil || ![[NSFileManager defaultManager] fileExistsAtPath:file]) return 2;
 	volt_ios_gallery_file = [file retain];

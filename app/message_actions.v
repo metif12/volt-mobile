@@ -45,7 +45,7 @@ fn active_message_actions(a &App) []MessageAction {
 			enabled: !a.pin_pending[id]
 		}
 	}
-	if !msg.is_deleted {
+	if platform_can_save_to_gallery() {
 		if _ := local_message_media(msg) {
 			actions << MessageAction{ id: 'save_to_gallery:${id}', label: tr('Save to gallery') }
 		}

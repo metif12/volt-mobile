@@ -79,6 +79,7 @@ public class VActivity extends Activity {
 	static native void nativeOnForeground(boolean foreground);
 	static native void nativeOnOpenChat(int chatId, int serverId);
 	static native void nativeOnPhotoPicked(int request, int status, byte[] bytes, int width, int height);
+	static native void nativeOnGallerySaved(int result);
 	static native void nativeOnVoiceEvent(int generation, String kind, byte[] value);
 	static native boolean nativeStartConnection(String path, int generation);
 	static native void nativeStopConnection();
@@ -321,8 +322,11 @@ public class VActivity extends Activity {
 			String path = pendingGalleryPath;
 			boolean video = pendingGalleryVideo;
 			pendingGalleryPath = null;
-			if (path != null && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
-				saveMediaToGallery(path, video);
+			if (path == null) return;
+			if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+				saveToGalleryInBackground(path, video);
+			} else {
+				nativeOnGallerySaved(GALLERY_NO_PERMISSION);
 			}
 		}
 	}
@@ -826,21 +830,45 @@ public class VActivity extends Activity {
 		});
 	}
 
-	private static final int GALLERY_PERMISSION = 3;
+	// Distinct from VoiceCall's and VoiceMessageAudio's permission requests.
+	private static final int GALLERY_PERMISSION = 6;
+	static final int GALLERY_SAVED = 0;
+	static final int GALLERY_NO_PERMISSION = 1;
+	static final int GALLERY_FAILED = 2;
+	static final int GALLERY_PENDING = 3;
 	private String pendingGalleryPath;
 	private boolean pendingGalleryVideo;
 
 	// Called from V: copies a downloaded attachment into the photo gallery.
-	// Returns 0 saved, 1 waiting for the storage permission, 2 failed.
-	public int saveToGallery(String path, boolean video) {
-		if (Build.VERSION.SDK_INT < 29
-				&& checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-			pendingGalleryPath = path;
-			pendingGalleryVideo = video;
-			requestPermissions(new String[] {Manifest.permission.WRITE_EXTERNAL_STORAGE}, GALLERY_PERMISSION);
-			return 1;
-		}
-		return saveMediaToGallery(path, video) ? 0 : 2;
+	// The copy runs off the native thread, so this returns GALLERY_PENDING
+	// and the outcome arrives through nativeOnGallerySaved.
+	public int saveToGallery(final String path, final boolean video) {
+		runOnUiThread(new Runnable() {
+			public void run() {
+				if (Build.VERSION.SDK_INT < 29
+						&& checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+					if (pendingGalleryPath != null) {
+						// A permission request is already showing and will report.
+						nativeOnGallerySaved(GALLERY_NO_PERMISSION);
+						return;
+					}
+					pendingGalleryPath = path;
+					pendingGalleryVideo = video;
+					requestPermissions(new String[] {Manifest.permission.WRITE_EXTERNAL_STORAGE}, GALLERY_PERMISSION);
+					return;
+				}
+				saveToGalleryInBackground(path, video);
+			}
+		});
+		return GALLERY_PENDING;
+	}
+
+	private void saveToGalleryInBackground(final String path, final boolean video) {
+		new Thread(new Runnable() {
+			public void run() {
+				nativeOnGallerySaved(saveMediaToGallery(path, video) ? GALLERY_SAVED : GALLERY_FAILED);
+			}
+		}, "Volt gallery save").start();
 	}
 
 	private boolean saveMediaToGallery(String path, boolean video) {
@@ -860,6 +888,9 @@ public class VActivity extends Activity {
 				try (InputStream in = new FileInputStream(source);
 						OutputStream out = new FileOutputStream(target)) {
 					copyStream(in, out);
+				} catch (IOException | RuntimeException e) {
+					target.delete();
+					throw e;
 				}
 				MediaScannerConnection.scanFile(this, new String[] {target.getAbsolutePath()}, null, null);
 				return true;
@@ -874,15 +905,24 @@ public class VActivity extends Activity {
 				? MediaStore.Video.Media.EXTERNAL_CONTENT_URI : MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
 				values);
 			if (target == null) return false;
-			try (InputStream in = new FileInputStream(source);
-					OutputStream out = getContentResolver().openOutputStream(target)) {
-				if (out == null) throw new IOException("No gallery stream");
-				copyStream(in, out);
+			try {
+				try (InputStream in = new FileInputStream(source);
+						OutputStream out = getContentResolver().openOutputStream(target)) {
+					if (out == null) throw new IOException("No gallery stream");
+					copyStream(in, out);
+				}
+				values.clear();
+				values.put(MediaStore.MediaColumns.IS_PENDING, 0);
+				getContentResolver().update(target, values, null, null);
+				return true;
+			} catch (IOException | RuntimeException e) {
+				// Drop the hidden, partly written gallery entry.
+				try {
+					getContentResolver().delete(target, null, null);
+				} catch (RuntimeException ignored) {
+				}
+				return false;
 			}
-			values.clear();
-			values.put(MediaStore.MediaColumns.IS_PENDING, 0);
-			getContentResolver().update(target, values, null, null);
-			return true;
 		} catch (IOException | RuntimeException e) {
 			return false;
 		}

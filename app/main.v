@@ -43,6 +43,9 @@ fn build() ui.Element {
 	if photo := platform_take_photo() {
 		finish_photo_pick(mut a, photo)
 	}
+	if result := platform_take_gallery_result() {
+		a.status = gallery_status(result)
+	}
 	$if android {
 		update_share_destination(mut a)
 	}
