@@ -103,6 +103,20 @@ if (( code <= latest )); then
 fi
 
 (cd "$source_dir" && scripts/sync-server-files.sh --check)
+# A V binary older than its vlib can generate C that calls functions it never
+# defines, and the APK then fails to load libvolt. Rebuild V when its binary
+# was compiled from a different commit than the checked-out vlib.
+v_exe=$(command -v v) || { echo 'V not found on PATH' >&2; exit 1; }
+v_root=$(dirname -- "$(readlink -f -- "$v_exe")")
+v_built=$(v version | awk '{print $NF}')
+v_head=$(git -C "$v_root" rev-parse HEAD)
+if [[ ! "$v_built" =~ ^[0-9a-f]{7,}$ || "$v_head" != "$v_built"* ]]; then
+	echo "Rebuilding V: binary is from ${v_built:-unknown}, $v_root is at ${v_head:0:7}"
+	(cd "$v_root" && ./v self)
+	v_built=$(v version | awk '{print $NF}')
+	[[ "$v_built" =~ ^[0-9a-f]{7,}$ && "$v_head" == "$v_built"* ]] ||
+		{ echo "V is still out of date after v self ($v_built, expected ${v_head:0:7})" >&2; exit 1; }
+fi
 (cd "$source_dir" && unset VOLT_DEV VOLT_ARCHS && android/build.sh release && android/build.sh release-universal)
 apk="$source_dir/android/build/volt-release.apk"
 universal="$source_dir/android/build/volt-release-universal.apk"
