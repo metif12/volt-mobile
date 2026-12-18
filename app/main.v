@@ -112,6 +112,9 @@ fn build() ui.Element {
 	if a.history_search.open && a.screen == .chat {
 		children << history_search_view(a, b, content_top)
 	}
+	if a.storage.open && (a.screen != .settings || a.music.profile.user_id > 0) {
+		close_storage(mut a)
+	}
 	if a.storage.open {
 		children << storage_view(mut a, b, content_top)
 	}
@@ -279,7 +282,7 @@ fn go_back(mut a App) {
 fn on_key_event(event ui.KeyEvent) {
 	$if !ios && !android {
 		mut a := app()
-		if a.music.profile.user_id > 0 || a.stickers.open || a.media.open || a.history_search.open || a.rename_contact.open || a.thread_browser.open || a.reaction_target > 0
+		if a.music.profile.user_id > 0 || a.stickers.open || a.storage.open || a.media.open || a.history_search.open || a.rename_contact.open || a.thread_browser.open || a.reaction_target > 0
 			|| a.pending_image.bytes.len > 0 || a.voice_draft.id != 0 || a.message_edit.message.id > 0
 			|| a.message_delete.message.id > 0 || a.message_actions_target > 0 {
 			if event.code == .escape {
@@ -309,7 +312,8 @@ fn on_event(id string) {
 		volt_refresh()
 		return
 	}
-	if a.storage.open {
+	// The music player bar stays visible below the storage view.
+	if a.storage.open && (id == 'back' || id.starts_with('storage_')) {
 		storage_action(mut a, id)
 		volt_refresh()
 		return
