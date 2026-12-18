@@ -128,7 +128,9 @@ if [[ "$mode" == release* ]]; then
 	cp "$script_dir/libvolt.map" "$link_inputs/libvolt.map"
 	# Packed Android relocations work from API 23. Volt requires API 24.
 	native_size_flags='+-Oz +-flto=thin +--start-no-unused-arguments'
-	native_size_flags+=" +-Wl,--strip-all,--gc-sections,--pack-dyn-relocs=android,--version-script=$link_inputs/libvolt.map"
+	# --no-undefined fails the link, not the app launch, when the C refers to a
+	# symbol nothing defines, as a V binary older than its vlib can generate.
+	native_size_flags+=" +-Wl,--strip-all,--gc-sections,--no-undefined,--pack-dyn-relocs=android,--version-script=$link_inputs/libvolt.map"
 	native_size_flags+=' +--end-no-unused-arguments'
 	vab_command=(env "ANDROID_SDK_ROOT=$release_sdk" "ANDROID_HOME=$release_sdk"
 		"VFLAGS=-prod${VFLAGS:+ $VFLAGS}" "CCC_OVERRIDE_OPTIONS=${CCC_OVERRIDE_OPTIONS:-#} $native_size_flags" "$vab")
