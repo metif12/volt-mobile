@@ -346,6 +346,53 @@ static void volt_android_play_video(const char *path) {
 	volt_android_release_env(env, activity, attached);
 }
 
+// Outcome of the last gallery save, -1 while none is waiting for V.
+static pthread_mutex_t volt_gallery_mutex = PTHREAD_MUTEX_INITIALIZER;
+static int volt_gallery_result = -1;
+
+JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeOnGallerySaved(JNIEnv *env, jclass cls, jint result) {
+	(void)env;
+	(void)cls;
+	pthread_mutex_lock(&volt_gallery_mutex);
+	volt_gallery_result = (int)result;
+	pthread_mutex_unlock(&volt_gallery_mutex);
+	volt_wake();
+}
+
+static int volt_android_take_gallery_result(void) {
+	pthread_mutex_lock(&volt_gallery_mutex);
+	int result = volt_gallery_result;
+	volt_gallery_result = -1;
+	pthread_mutex_unlock(&volt_gallery_mutex);
+	return result;
+}
+
+// Starts saving a downloaded image or video to the gallery. Returns 3 while
+// the outcome is pending (see nativeOnGallerySaved) or 2 if Java was not reached.
+static int volt_android_save_to_gallery(const char *path, int video) {
+	jobject activity = NULL;
+	int attached = 0;
+	JNIEnv *env = volt_android_env(&activity, &attached);
+	if (env == NULL) return 2;
+	jclass cls = (*env)->GetObjectClass(env, activity);
+	jmethodID method = (*env)->GetMethodID(env, cls, "saveToGallery", "(Ljava/lang/String;Z)I");
+	int result = 2;
+	if (method != NULL) {
+		jstring file = (*env)->NewStringUTF(env, path);
+		if (file != NULL) {
+			result = (int)(*env)->CallIntMethod(env, activity, method, file, video ? JNI_TRUE : JNI_FALSE);
+			if ((*env)->ExceptionCheck(env)) {
+				(*env)->ExceptionClear(env);
+				result = 2;
+			}
+			(*env)->DeleteLocalRef(env, file);
+		}
+	}
+	(*env)->DeleteLocalRef(env, cls);
+	volt_android_release_env(env, activity, attached);
+	return result;
+}
+
 static void volt_android_free_buffer(void *data) {
 	free(data);
 }

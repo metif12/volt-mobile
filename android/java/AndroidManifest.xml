@@ -27,6 +27,8 @@
 	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 	<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 	<uses-permission android:name="android.permission.WAKE_LOCK" />
+	<!-- Saving attachments to the gallery needs it before Android 10. -->
+	<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
 	<!-- The window is not fullscreen so adjustResize can resize the content
 	     above the keyboard; the composer stays visible while typing. -->

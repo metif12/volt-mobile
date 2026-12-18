@@ -28,6 +28,8 @@
 	<string>Volt uses your microphone for calls, voice messages and video messages.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Volt uses your camera for video calls and video messages.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Volt saves photos and videos you choose to the photo library.</string>
 	<key>MinimumOSVersion</key>
 	<string>15.0</string>
 	<key>UIApplicationSceneManifest</key>

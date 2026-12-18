@@ -22,6 +22,7 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -30,7 +31,9 @@ import android.util.Log;
 import android.util.LruCache;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewGroup.LayoutParams;
@@ -67,6 +70,7 @@ final class VoltViews {
 	private static final int ACCESSIBILITY_HIDDEN = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS;
 	private static final int RIPPLE_COLOR = 0x227f9dc7;
 	private static final int SCROLL_MOUNT_STEP_DP = 24;
+	private static final int PULL_REFRESH_DP = 64;
 	private static final int IMAGE_CACHE_BYTES = 12 * 1024 * 1024;
 
 	final FrameLayout root;
@@ -276,7 +280,11 @@ final class VoltViews {
 			if (parent != null) {
 				item.place(node);
 				if (item.view instanceof EditText) fields.put(node.getString("id"), (EditText)item.view);
-				if (item.view instanceof NativeScroll) scrolls.put(node.getString("id"), (NativeScroll)item.view);
+				if (item.view instanceof NativeScroll) {
+					NativeScroll scroll = (NativeScroll)item.view;
+					scrolls.put(node.getString("id"), scroll);
+					scroll.setPullRefresh(node.optString("refresh"), node.optBoolean("refreshing"));
+				}
 			}
 			String signature = node.toString();
 			if (!signature.equals(item.signature)) {
@@ -650,9 +658,22 @@ final class VoltViews {
 	}
 
 	private final class NativeScroll extends ScrollView {
+		// How long the spinner runs at least, so a quick or ignored reload still shows it.
+		private static final long PULL_MIN_SPIN_MS = 600;
 		final FrameLayout content;
+		private final Paint pullPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+		private final RectF pullArc = new RectF();
 		private Integer requestedOffset;
 		int renderedY;
+		// The app opts a scroll in by sending a refresh action in its node (see
+		// volt_pull_refresh), and reports the reload with "refreshing".
+		private String refreshAction = "";
+		private boolean appRefreshing;
+		private float pullStartY;
+		private float pullDistance;
+		private boolean pulling;
+		private boolean pullArmed;
+		private long refreshStart = -1;
 
 		NativeScroll(Context context) {
 			super(context);
@@ -660,6 +681,113 @@ final class VoltViews {
 			setDescendantFocusability(FOCUS_AFTER_DESCENDANTS);
 			content = new FrameLayout(context);
 			addView(content, new ScrollView.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+		}
+
+		void setPullRefresh(String action, boolean refreshing) {
+			refreshAction = action;
+			if (refreshing == appRefreshing) return;
+			appRefreshing = refreshing;
+			if (refreshing && refreshStart < 0) refreshStart = SystemClock.uptimeMillis();
+			postInvalidateOnAnimation();
+		}
+
+		private boolean spinning() {
+			return refreshStart >= 0;
+		}
+
+		// Pulling down at the top of a list reloads it. The drag is tracked
+		// here rather than read from the scroll offset, so the gesture does
+		// not depend on how the platform draws overscroll.
+		@Override public boolean dispatchTouchEvent(MotionEvent event) {
+			if (!refreshAction.isEmpty()) trackPull(event);
+			return super.dispatchTouchEvent(event);
+		}
+
+		private void cancelPull() {
+			pulling = false;
+			pullArmed = false;
+			pullDistance = 0;
+			invalidate();
+		}
+
+		private void trackPull(MotionEvent event) {
+			switch (event.getActionMasked()) {
+				case MotionEvent.ACTION_DOWN:
+					pullStartY = event.getY();
+					pullDistance = 0;
+					pullArmed = false;
+					pulling = !spinning() && getScrollY() <= 0;
+					break;
+				case MotionEvent.ACTION_POINTER_DOWN:
+					// A second finger makes getY() jump between pointers: not a pull.
+					if (pulling) cancelPull();
+					break;
+				case MotionEvent.ACTION_MOVE:
+					if (!pulling) break;
+					if (getScrollY() > 0) {
+						// The drag scrolled the list instead: not a pull.
+						cancelPull();
+						break;
+					}
+					pullDistance = Math.max(0, (event.getY() - pullStartY) / density);
+					boolean armed = pullDistance >= PULL_REFRESH_DP;
+					if (armed != pullArmed) {
+						pullArmed = armed;
+						if (armed) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+					}
+					invalidate();
+					break;
+				case MotionEvent.ACTION_UP:
+				case MotionEvent.ACTION_CANCEL:
+					boolean fire = event.getActionMasked() == MotionEvent.ACTION_UP && pulling && pullArmed;
+					cancelPull();
+					if (fire) startPullRefresh();
+					break;
+			}
+		}
+
+		private void startPullRefresh() {
+			refreshStart = SystemClock.uptimeMillis();
+			event(refreshAction);
+			postInvalidateOnAnimation();
+		}
+
+		@Override protected void dispatchDraw(Canvas canvas) {
+			super.dispatchDraw(canvas);
+			if (refreshAction.isEmpty() && !spinning()) return;
+			if (spinning()) {
+				long elapsed = SystemClock.uptimeMillis() - refreshStart;
+				// Spin until the app reports the reload done, or briefly when it ignores the pull.
+				if (appRefreshing || elapsed < PULL_MIN_SPIN_MS) {
+					drawPullIndicator(canvas, 1, elapsed * 0.36f);
+					postInvalidateOnAnimation();
+					return;
+				}
+				refreshStart = -1;
+			}
+			if (pullDistance > 0) {
+				drawPullIndicator(canvas, Math.min(1, pullDistance / PULL_REFRESH_DP), pullDistance * 3);
+			}
+		}
+
+		private void drawPullIndicator(Canvas canvas, float progress, float angle) {
+			float radius = 9 * density;
+			float cx = getWidth() / 2f;
+			// dispatchDraw draws in scrolled coordinates; keep the indicator at the top edge.
+			float cy = getScrollY() + 22 * density;
+			int alpha = (int)Math.min(255, 255 * progress);
+			// A disc behind the arc keeps it readable over the rows it overlaps.
+			pullPaint.setStyle(Paint.Style.FILL);
+			pullPaint.setColor(0xff262a35);
+			pullPaint.setAlpha(alpha);
+			canvas.drawCircle(cx, cy, radius + 7 * density, pullPaint);
+			pullPaint.setStyle(Paint.Style.STROKE);
+			pullPaint.setStrokeWidth(2 * density);
+			pullPaint.setStrokeCap(Paint.Cap.ROUND);
+			pullPaint.setColor(pullArmed || spinning() ? 0xff96a3ff : 0xff9298ac);
+			pullPaint.setAlpha(alpha);
+			pullArc.set(cx - radius, cy - radius, cx + radius, cy + radius);
+			canvas.drawArc(pullArc, angle, 270, false, pullPaint);
 		}
 
 		void applyOffset(int offset) {

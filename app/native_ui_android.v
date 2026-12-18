@@ -35,7 +35,13 @@ __global (
 	android_timers    map[u64]ui.TimerFn
 	android_timer_id  u64
 	android_widths    map[string]f64
+	android_pull      map[string]AndroidPullRefresh // scrolls set up by volt_pull_refresh
 )
+
+struct AndroidPullRefresh {
+	action     string
+	refreshing bool
+}
 
 struct AndroidStop {
 	color    u32
@@ -93,6 +99,8 @@ struct AndroidNode {
 	checked     bool
 	tint        u32
 	slider      ?AndroidSlider
+	refresh     string
+	refreshing  bool
 }
 
 fn append_android_node(mut nodes []AndroidNode, el ui.Element, parent int, index int, parent_long_action string) {
@@ -106,6 +114,11 @@ fn append_android_node(mut nodes []AndroidNode, el ui.Element, parent int, index
 	press := el.clickable || el.button_behavior
 	// A nested button receives its own touch while sharing the bubble's long press.
 	long_action := if el.long_press { action } else { parent_long_action }
+	pull := if el.kind == .scroll {
+		android_pull[el.id] or { AndroidPullRefresh{} }
+	} else {
+		AndroidPullRefresh{}
+	}
 	nodes << AndroidNode{
 		parent:      parent
 		kind:        el.kind.str()
@@ -164,6 +177,8 @@ fn append_android_node(mut nodes []AndroidNode, el ui.Element, parent int, index
 		} else {
 			none
 		}
+		refresh:     pull.action
+		refreshing:  pull.refreshing
 	}
 	for i, child in el.children {
 		append_android_node(mut nodes, child, node, i, long_action)

@@ -45,6 +45,11 @@ fn active_message_actions(a &App) []MessageAction {
 			enabled: !a.pin_pending[id]
 		}
 	}
+	if platform_can_save_to_gallery() {
+		if _ := local_message_media(msg) {
+			actions << MessageAction{ id: 'save_to_gallery:${id}', label: tr('Save to gallery') }
+		}
+	}
 	if a.chat.can_delete_message(msg, a.is_admin) {
 		actions << MessageAction{ id: 'delete:${id}', label: tr('Delete message') }
 	}

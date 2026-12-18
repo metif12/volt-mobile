@@ -32,7 +32,8 @@ to release while the copy differs from the server's `master`.
 
 - Sign in with username and password (`POST /api/auth`), or the separate
   encryption key when the account uses one.
-- Direct messages and server channels, unread counts, online state.
+- Direct messages and server channels, unread counts, online state. Pull
+  down on the conversation, server or channel list to reload it.
 - Search chat history from the chat header and tap a result to open the
   original message. Volt decrypts encrypted history on the device.
 - On Android, **Settings → Use nice emoji** draws emoji in messages,

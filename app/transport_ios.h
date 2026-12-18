@@ -10,8 +10,11 @@
 #define VOLT_TRANSPORT_IOS_H
 
 #import <Foundation/Foundation.h>
+#include <arpa/inet.h>
+#include <netdb.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 
 static unsigned char *volt_ios_copy_bytes(const void *bytes, size_t len) {
 	unsigned char *p = (unsigned char *)malloc(len + 1);
@@ -100,6 +103,185 @@ static int volt_ios_http(const char *method, const char *url, const char *cookie
 		}
 	}
 	return status;
+}
+
+// ── Link previews ─────────────────────────────────────────────────
+
+// VoltPreviewFetch collects at most `limit` bytes of one response, refuses
+// redirects (the caller checks each hop) and skips bodies that are not HTML.
+@interface VoltPreviewFetch : NSObject <NSURLSessionDataDelegate> {
+@public
+	NSMutableData *data;
+	NSUInteger limit;
+	NSInteger status;
+	NSString *contentType;
+	NSString *location;
+	NSString *failure;
+	BOOL stopped;
+	dispatch_semaphore_t done;
+}
+@end
+
+@implementation VoltPreviewFetch
+- (void)dealloc {
+	[data release];
+	[contentType release];
+	[location release];
+	[failure release];
+	dispatch_release(done);
+	[super dealloc];
+}
+
+- (void)keepResponse:(NSURLResponse *)response {
+	if (![response isKindOfClass:[NSHTTPURLResponse class]]) {
+		return;
+	}
+	NSHTTPURLResponse *http = (NSHTTPURLResponse *)response;
+	status = [http statusCode];
+	NSString *type = [[http allHeaderFields] objectForKey:@"Content-Type"];
+	NSString *loc = [[http allHeaderFields] objectForKey:@"Location"];
+	[contentType release];
+	contentType = [(type != nil ? type : @"") copy];
+	[location release];
+	location = [(loc != nil ? loc : @"") copy];
+}
+
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
+		willPerformHTTPRedirection:(NSHTTPURLResponse *)response
+		newRequest:(NSURLRequest *)request
+		completionHandler:(void (^)(NSURLRequest *))completionHandler {
+	[self keepResponse:response];
+	completionHandler(nil);
+}
+
+- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task
+		didReceiveResponse:(NSURLResponse *)response
+		completionHandler:(void (^)(NSURLSessionResponseDisposition))completionHandler {
+	[self keepResponse:response];
+	NSString *mime = [[response MIMEType] lowercaseString];
+	BOOL html = mime == nil || [mime isEqualToString:@"text/html"]
+		|| [mime isEqualToString:@"application/xhtml+xml"];
+	if (status != 200 || !html) {
+		stopped = YES;
+		completionHandler(NSURLSessionResponseCancel);
+		return;
+	}
+	completionHandler(NSURLSessionResponseAllow);
+}
+
+- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task
+		didReceiveData:(NSData *)chunk {
+	if (stopped) {
+		return;
+	}
+	NSUInteger room = limit > [data length] ? limit - [data length] : 0;
+	if ([chunk length] < room) {
+		[data appendData:chunk];
+		return;
+	}
+	[data appendBytes:[chunk bytes] length:room];
+	stopped = YES;
+	[task cancel];
+}
+
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
+		didCompleteWithError:(NSError *)error {
+	if (error != nil && !stopped) {
+		[failure release];
+		failure = [[error localizedDescription] copy];
+	}
+	dispatch_semaphore_signal(done);
+}
+@end
+
+// volt_ios_http_preview GETs at most max_bytes of url without following
+// redirects, within timeout_seconds in total. It returns the HTTP status, or 0
+// with *err_out set; the malloc'ed outputs are the caller's to free.
+static int volt_ios_http_preview(const char *url, int max_bytes, int timeout_seconds,
+		unsigned char **out, int *out_len, unsigned char **content_type,
+		unsigned char **location, unsigned char **err_out) {
+	*out = NULL;
+	*out_len = 0;
+	*content_type = NULL;
+	*location = NULL;
+	*err_out = NULL;
+	int status = 0;
+	@autoreleasepool {
+		NSURL *nsurl = [NSURL URLWithString:[NSString stringWithUTF8String:url]];
+		if (nsurl == nil) {
+			*err_out = volt_ios_copy_string(@"bad URL");
+			return 0;
+		}
+		NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:nsurl];
+		req.HTTPShouldHandleCookies = NO;
+		req.timeoutInterval = timeout_seconds;
+		[req setValue:@"text/html,application/xhtml+xml;q=0.9,*/*;q=0.1" forHTTPHeaderField:@"Accept"];
+		VoltPreviewFetch *fetch = [[VoltPreviewFetch alloc] init];
+		fetch->data = [[NSMutableData alloc] init];
+		fetch->limit = (NSUInteger)max_bytes;
+		fetch->done = dispatch_semaphore_create(0);
+		NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+		config.HTTPShouldSetCookies = NO;
+		config.HTTPCookieAcceptPolicy = NSHTTPCookieAcceptPolicyNever;
+		config.timeoutIntervalForResource = timeout_seconds;
+		// The session keeps its delegate until it is invalidated below.
+		NSURLSession *session = [NSURLSession sessionWithConfiguration:config delegate:fetch
+			delegateQueue:nil];
+		NSURLSessionDataTask *task = [session dataTaskWithRequest:req];
+		[task resume];
+		if (dispatch_semaphore_wait(fetch->done,
+				dispatch_time(DISPATCH_TIME_NOW, (int64_t)timeout_seconds * NSEC_PER_SEC)) != 0) {
+			[task cancel];
+			dispatch_semaphore_wait(fetch->done, DISPATCH_TIME_FOREVER);
+			if (fetch->failure == nil) {
+				fetch->failure = [@"timed out" copy];
+			}
+		}
+		[session finishTasksAndInvalidate];
+		if (fetch->failure != nil) {
+			*err_out = volt_ios_copy_string(fetch->failure);
+		} else {
+			status = (int)fetch->status;
+			*out = volt_ios_copy_bytes([fetch->data bytes], [fetch->data length]);
+			*out_len = (int)[fetch->data length];
+			*content_type = volt_ios_copy_string(fetch->contentType != nil ? fetch->contentType : @"");
+			*location = volt_ios_copy_string(fetch->location != nil ? fetch->location : @"");
+		}
+		[fetch release];
+	}
+	return status;
+}
+
+// volt_ios_resolve_host writes the addresses host resolves to, one per line,
+// into a malloc'ed string. It returns 0 on success.
+static int volt_ios_resolve_host(const char *host, unsigned char **out) {
+	*out = NULL;
+	struct addrinfo hints;
+	memset(&hints, 0, sizeof(hints));
+	hints.ai_family = AF_UNSPEC;
+	hints.ai_socktype = SOCK_STREAM;
+	struct addrinfo *res = NULL;
+	if (getaddrinfo(host, "443", &hints, &res) != 0 || res == NULL) {
+		return -1;
+	}
+	NSMutableString *lines = [NSMutableString string];
+	for (struct addrinfo *ai = res; ai != NULL; ai = ai->ai_next) {
+		char buf[INET6_ADDRSTRLEN];
+		const void *addr = NULL;
+		if (ai->ai_family == AF_INET) {
+			addr = &((struct sockaddr_in *)ai->ai_addr)->sin_addr;
+		} else if (ai->ai_family == AF_INET6) {
+			addr = &((struct sockaddr_in6 *)ai->ai_addr)->sin6_addr;
+		} else {
+			continue;
+		}
+		if (inet_ntop(ai->ai_family, addr, buf, sizeof(buf)) != NULL) {
+			[lines appendFormat:@"%s\n", buf];
+		}
+	}
+	freeaddrinfo(res);
+	*out = volt_ios_copy_string(lines);
+	return 0;
 }
 
 // ── WebSocket ─────────────────────────────────────────────────────

@@ -375,12 +375,19 @@ fn empty_note(text string, y f64, width f64) ui.Element {
 	return label(text, ui.rect(pad, y, width - 2 * pad, 22), centered(theme().dim, 15, false))
 }
 
+// empty_conversation fills the wide layout's conversation pane until a chat
+// is open.
+fn empty_conversation(width f64, height f64) ui.Element {
+	return label(tr('Select a chat to start messaging'), ui.rect(0, height / 2 - 12, width, 24),
+		centered(theme().dim, 15, false))
+}
+
 fn home_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	if a.chat_list_timer == 0 && (a.dms.len > 0 || a.channels.len > 0) {
 		a.chat_list_timer = volt_after(30, fn () {
 			mut a := app()
 			a.chat_list_timer = 0
-			if a.screen == .home {
+			if chat_list_visible(a) {
 				volt_refresh()
 			}
 		})
@@ -495,6 +502,7 @@ fn home_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 		}
 	}
 	out << ui.scroll(id, ui.rect(0, list_y, b.width, list_h), theme().panel, rows)
+	volt_pull_refresh(id, 'refresh:${id}', list_refreshing(a, id))
 	if status_h > 0 {
 		sy := list_y + list_h
 		out << ui.view('status', ui.rect(0, sy, b.width, status_h), box(theme().panel, 0), [
@@ -523,7 +531,7 @@ fn home_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	]
 	if !sharing {
 		if music_available() {
-			profile << icon_button('open_music', tr('Music'), '', '♫', ui.rect(b.width - 106, 9, 44, 44),
+			profile << icon_button('open_music_library', tr('Music'), '', '♫', ui.rect(b.width - 106, 9, 44, 44),
 				box(theme().input, 10), theme().accent, 20, true)
 		}
 		profile << icon_button('settings', tr('Settings'), 'settings', '⚙', ui.rect(b.width - 56, 9,
@@ -851,6 +859,8 @@ struct MsgRow {
 	lines         []MessageLine
 	image_w       f64 // An image message's box; 0 for text.
 	image_h       f64
+	preview_url   string // A link preview card under the text, when ready.
+	preview_h     f64
 	reactions     []ui.Rect
 }
 
@@ -983,6 +993,18 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 			inner_w = math.max(inner_w, math.ceil(line_width) + 2)
 			body_h = math.max(line_h, body_h)
 		}
+		mut preview_url := ''
+		mut preview_h := 0.0
+		url := if app().link_previews_enabled { link_preview_url(m) } else { '' }
+		if url != '' {
+			if st := app().link_previews[url] {
+				if st.status == .ready {
+					preview_url = url
+					preview_h = link_preview_h + link_preview_gap
+					inner_w = math.max(inner_w, math.min(inner_limit, link_preview_w))
+				}
+			}
+		}
 		status := message_change_label(m)
 		change_space := if status != '' { edited_message_h } else { 0.0 }
 		if change_space > 0 {
@@ -992,7 +1014,7 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 			inner_w = math.max(inner_w, 285)
 		}
 		end := y + 2 * bubble_pad_y + meta_space + quote_space + body_h + change_space + reaction_space +
-			bot_keyboard_height(m)
+			bot_keyboard_height(m) + preview_h
 		layout.rows << MsgRow{
 			y:             y
 			end:           end
@@ -1002,6 +1024,8 @@ fn (mut layout TranscriptLayout) update(msgs []MsgItem, width f64, messages_left
 			lines:         lines
 			image_w:       image_w
 			image_h:       image_h
+			preview_url:   preview_url
+			preview_h:     preview_h
 			reactions:     reactions
 		}
 		y = end
@@ -1279,6 +1303,17 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 		if row.lines.len == 0 {
 			ty += line_h
 		}
+		if row.preview_h > 0 {
+			content << link_preview_card(mut a, key, row.preview_url, ui.rect(bubble_pad_x, ty,
+				math.min(w, link_preview_w), link_preview_h))
+			ty += row.preview_h
+		} else if a.link_previews_enabled {
+			url := link_preview_url(m)
+			if url != '' {
+				// Fetch only once the message is on screen.
+				link_preview(mut a, url)
+			}
+		}
 	}
 	change_label := message_change_label(m)
 	if change_label != '' {
@@ -1317,9 +1352,40 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 	return ui.view('bubble:${key}', frame, bg, content)
 }
 
+// pinned_bar shows the latest pin; tapping cycles to the previous one.
+fn pinned_bar(a &App, b ui.Rect, y f64) ui.Element {
+	pin := a.chat_pins.items[a.chat_pins.index]
+	_, preview := reply_preview(a.chat, pin)
+	text := if preview == '' { tr('Pinned message') } else { preview }
+	width := b.width - 2 * pad
+	text_w := math.max(1.0, width - 84)
+	return ui.view('pinned_bar', ui.rect(pad, y, width, 32), bordered_box(theme().input, 16, theme().line),
+		[
+		ui.Element{
+			...ui.button('open_pinned_messages', '📌', ui.rect(0, 0, 40, 32), ui.BoxStyle{
+				transparent: true
+			}, centered(theme().accent, 15, false))
+			accessibility_label: tr('Pinned messages')
+		},
+		ui.Element{
+			...ui.button_view('pinned_jump', ui.rect(40, 0, text_w, 32), ui.BoxStyle{
+				transparent: true
+			}, [
+				label(text, ui.rect(0, 0, text_w, 32), style(theme().text, 13, false)),
+			])
+			accessibility_label: tr('Show pinned message')
+		},
+		icon_button('pinned_hide', tr('Hide pinned message'), 'close', '×', ui.rect(40 + text_w,
+			0, 44, 32), ui.BoxStyle{ transparent: true }, theme().dim, 18, true),
+	])
+}
+
 fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	mut out := []ui.Element{}
 	in_thread := a.chat.thread_id > 0
+	if !in_thread {
+		load_chat_pins(mut a)
+	}
 	chat_name := if a.chat.server_id > 0 { '# ${a.chat.name}' } else { a.chat.display_name() }
 	title := if in_thread { tr('Thread') } else { chat_name }
 	subtitle := if in_thread {
@@ -1357,7 +1423,7 @@ fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	status_h := if status != '' { 28.0 } else { 0.0 }
 	reply_h := if a.reply_to_id > 0 { reply_quote_h + 2 * reply_gap } else { 0.0 }
 	root_h := if in_thread { reply_quote_h + 2 * reply_gap } else { 0.0 }
-	pins_h := if in_thread { 0.0 } else { 40.0 }
+	pins_h := if in_thread || a.chat_pins.items.len == 0 || a.chat_pins.hidden { 0.0 } else { 40.0 }
 	list_y := top + header_h + root_h + pins_h
 	if in_thread {
 		out << reply_quote(mut a, 'thread_root', 0, a.thread_root, pad,
@@ -1365,9 +1431,8 @@ fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 			show_deleted: a.is_admin
 		)
 	}
-	if !in_thread {
-		out << secondary_button('open_pinned_messages', tr('Pinned messages'),
-			ui.rect(pad, top + header_h + 4, b.width - 2 * pad, 32), true)
+	if !in_thread && a.chat_pins.items.len > 0 && !a.chat_pins.hidden {
+		out << pinned_bar(a, b, top + header_h + 4)
 	}
 	can_send := thread_can_send(a)
 	bar_w := b.width - 2 * pad
@@ -1684,6 +1749,20 @@ fn settings_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	content << settings_switch('mobile_messages_left', tr('Show my messages on the left'), y,
 		row_width, a.mobile_messages_left, !a.alignment_busy)
 	y += 56
+	previews_label := tr('Show link previews')
+	content << ui.view('', ui.rect(pad, y, row_width, 64), bordered_box(theme().panel, 10, theme().line), [
+		label(previews_label, ui.rect(14, 8, row_width - 88, 22), style(theme().text, 15, false)),
+		label(tr('Linked sites see your IP address'), ui.rect(14, 32, row_width - 88, 22),
+			ui.TextStyle{ color: theme().dim, size: 12, lines: 1 }),
+		ui.switch_control(ui.SwitchConfig{
+			id:                  'link_previews_enabled'
+			frame:               ui.rect(row_width - 70, 0, 60, 64)
+			active:              a.link_previews_enabled
+			accessibility_label: previews_label
+			style:               ui.SwitchStyle{ active_track_color: theme().accent }
+		}),
+	])
+	y += 72
 	if a.alignment_error != '' {
 		content << label(error_text(a.alignment_error), ui.rect(pad + 14, y, row_width - 28, 34),
 			ui.TextStyle{ color: theme().danger, size: 13, lines: 2 })
@@ -1704,6 +1783,9 @@ fn settings_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	y += appearance.frame.height + 8
 	content << ui.button('open_sticker_packs', tr('Sticker packs') + '  ›', ui.rect(pad, y, row_width,
 		48), bordered_box(theme().panel, 10, theme().line), centered(theme().text, 15, false))
+	y += 56
+	content << ui.button('open_storage', tr('Storage') + '  ›', ui.rect(pad, y, row_width, 48),
+		bordered_box(theme().panel, 10, theme().line), centered(theme().text, 15, false))
 	y += 56
 	rows := [
 		[tr('Server'), base_url.all_after('://')],

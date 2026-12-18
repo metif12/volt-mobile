@@ -210,6 +210,8 @@ mut:
 	screen               Screen = .login
 	tab                  HomeTab
 	busy                 bool
+	refresh_home         bool // a pull-to-refresh reload of the home lists is running
+	refresh_channels     int  // server id whose channel list is reloading after a pull
 	status               string
 	language             InterfaceLanguage
 	active_language      InterfaceLanguage = .english
@@ -235,6 +237,7 @@ mut:
 	appearance           AppearanceSettings
 	history_search       HistorySearch
 	pin_pending          map[int]bool
+	chat_pins            ChatPins
 	wallpaper            WallpaperSettings
 	// Data
 	dms               []ChatItem
@@ -279,6 +282,7 @@ mut:
 	stickers          StickerPacks
 	image_viewer      ImageViewer
 	media             ChatMedia
+	storage           StorageState
 	// The Android draft's layout and Send tap are processed on the UI thread.
 	composer_layout ComposerLayout
 	typing_outgoing TypingUpdate
@@ -294,6 +298,12 @@ mut:
 	images          map[string]ImageState
 	image_queue     []ImageJob
 	image_workers   int
+	// Link previews by URL, in cache order.
+	link_previews        map[string]LinkPreview
+	link_preview_order   []string
+	link_preview_queue   []string
+	link_preview_workers int
+	link_previews_enabled bool // Off until the user turns it on; kept on the device.
 	clip_image      bool // The clipboard holds an image, as last checked.
 	clip_checked    i64  // When, in ms; checking is an IPC call on phones.
 	photo_pick      PhotoPick
@@ -394,6 +404,7 @@ fn start(mut a App) {
 	a.language = load_interface_language(dir)
 	a.circle_settings = load_circle_settings(dir)
 	a.active_language = effective_interface_language(a.language)
+	a.link_previews_enabled = load_link_previews_enabled(dir)
 	os.rmdir_all(avatars_dir()) or {}
 	s := load_session() or { return }
 	wrap := s.wrap_key_bytes()
@@ -629,6 +640,8 @@ fn logout(mut a App, reason string) {
 	finish_voice_call(mut a, '', voice_exit_signal(a.call.phase))
 	a.call_notice = ''
 	a.session_gen++
+	a.refresh_home = false
+	a.refresh_channels = 0
 	clear_avatar_cache(mut a)
 	a.avatar_workers = 0
 	clear_session()
@@ -662,6 +675,8 @@ fn logout(mut a App, reason string) {
 	a.message_delete = MessageDelete{}
 	reset_history_search(mut a)
 	a.pin_pending.clear()
+	a.storage = StorageState{}
+	reset_chat_pins(mut a)
 	reset_chat_media(mut a)
 	a.image_viewer = ImageViewer{}
 	discard_pending_image(mut a)
@@ -685,6 +700,10 @@ fn logout(mut a App, reason string) {
 	a.images = map[string]ImageState{}
 	a.image_queue = []
 	a.image_workers = 0
+	a.link_previews = map[string]LinkPreview{}
+	a.link_preview_order = []
+	a.link_preview_queue = []
+	a.link_preview_workers = 0
 	a.busy = false
 	a.status = reason
 	a.tab = .direct
@@ -700,12 +719,14 @@ fn load_home(mut a App) {
 		dms := api.dm_chats() or {
 			msg := err.msg()
 			post(gen, fn [msg] (mut a App) {
+				a.refresh_home = false
 				session_failed(mut a, msg)
 			})
 			return
 		}
 		servers := api.servers() or { []ApiServer{} }
 		post(gen, fn [dms, servers] (mut a App) {
+			a.refresh_home = false
 			mut items := dms.map(chat_item(it, true))
 			items.sort(a.last_msg_time > b.last_msg_time)
 			a.dms = items
@@ -726,20 +747,86 @@ fn load_home(mut a App) {
 	}()
 }
 
+enum RefreshTarget {
+	ignore
+	home
+	channels
+}
+
+// refresh_target decides what a pull on the list with this id reloads.
+// Pulls are ignored off the home screen, while signing in, while the same
+// reload is still running, and for lists that are no longer shown.
+fn refresh_target(a &App, id string) RefreshTarget {
+	if a.screen != .home || a.busy {
+		return .ignore
+	}
+	if id.starts_with('list_channels_') {
+		if a.server.id > 0 && id == 'list_channels_${a.server.id}'
+			&& a.refresh_channels != a.server.id {
+			return .channels
+		}
+		return .ignore
+	}
+	if (id == 'list_direct' || id == 'list_servers') && !a.refresh_home {
+		return .home
+	}
+	return .ignore
+}
+
+// list_refreshing reports whether the list with this id is reloading after a pull.
+fn list_refreshing(a &App, id string) bool {
+	if id == 'list_direct' || id == 'list_servers' {
+		return a.refresh_home
+	}
+	return a.refresh_channels > 0 && id == 'list_channels_${a.refresh_channels}'
+}
+
+// refresh_list reloads the data behind a list the user pulled down. The
+// native spinner keeps running while list_refreshing is true.
+fn refresh_list(mut a App, id string) {
+	match refresh_target(a, id) {
+		.home {
+			a.refresh_home = true
+			load_home(mut a)
+		}
+		.channels {
+			a.refresh_channels = a.server.id
+			reload_server_channels(mut a, a.server)
+		}
+		.ignore {
+			if !list_refreshing(a, id) {
+				volt_end_pull_refresh(id)
+			}
+		}
+	}
+}
+
 fn open_server(mut a App, server ServerItem) {
 	a.server = server
 	a.channels = []
+	reload_server_channels(mut a, server)
+}
+
+// reload_server_channels fetches the server's channels and replaces the
+// list only on success, so a failed reload keeps the current channels.
+fn reload_server_channels(mut a App, server ServerItem) {
 	gen := a.session_gen
 	api := a.api
 	spawn fn [gen, api, server] () {
 		chats := api.server_chats(server.id) or {
 			msg := err.msg()
-			post(gen, fn [msg] (mut a App) {
+			post(gen, fn [msg, server] (mut a App) {
+				if a.refresh_channels == server.id {
+					a.refresh_channels = 0
+				}
 				a.status = msg
 			})
 			return
 		}
 		post(gen, fn [chats, server] (mut a App) {
+			if a.refresh_channels == server.id {
+				a.refresh_channels = 0
+			}
 			if a.server.id == server.id {
 				can_pin := !server.is_community || a.is_admin || a.user_id == server.creator_id
 				a.channels = chats.map(ChatItem{ ...chat_item(it, !server.is_community), can_pin: can_pin })
@@ -768,6 +855,8 @@ fn open_chat_scope(mut a App, chat ChatItem) {
 	close_contact_rename(mut a)
 	reset_history_search(mut a)
 	a.pin_pending.clear()
+	a.storage = StorageState{}
+	reset_chat_pins(mut a)
 	reset_chat_media(mut a)
 	a.choosing_camera = false
 	clear_voice_draft(mut a)
@@ -867,7 +956,7 @@ fn load_older(mut a App) {
 			if a.transcript_gen != transcript_gen {
 				return
 			}
-			width := a.transcript_width(volt_bounds().width)
+			width := a.transcript_width(chat_viewport_width())
 			before_h := a.transcript_layout.update(a.msgs, width, a.mobile_messages_left, a.chat, a.emotes)
 			update_thread_root(mut a, page.root)
 			merge_history(mut a, page.messages)
@@ -1288,7 +1377,8 @@ fn add_live_message(mut a App, msg MsgItem) {
 		}
 		return
 	}
-	if msg.thread_id == 0 && !update_chat_list_message(mut a, msg, !own) && a.screen == .home {
+	if msg.thread_id == 0 && !update_chat_list_message(mut a, msg, !own)
+		&& chat_list_visible(a) {
 		// A conversation we have not listed yet, such as a new DM.
 		load_home(mut a)
 	}
