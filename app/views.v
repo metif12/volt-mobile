@@ -269,7 +269,11 @@ fn unlock_screen(a &App, b ui.Rect, top f64) []ui.Element {
 	y += 52
 	if a.status != '' {
 		for line in volt_wrap_text_to_width(error_text(a.status), style(theme().danger, 14, false), w) {
-			out << label(line, ui.rect(x, y, w, 20), centered(if a.busy { theme().dim } else { theme().danger },
+			out << label(line, ui.rect(x, y, w, 20), centered(if a.busy {
+				theme().dim
+			} else {
+				theme().danger
+			},
 				14, false))
 			y += 20
 		}
@@ -295,9 +299,17 @@ fn avatar(name string, x f64, y f64, size f64, server bool, photo string) ui.Ele
 	letters := if runes.len > 2 { runes[..2] } else { runes }
 	initials := if letters.len > 0 { letters.string().to_upper() } else { '?' }
 	tone := if server { 0 } else { avatar_tone(name) }
-	bg := if server { bordered_box(theme().input, 12, theme().line) } else { box(avatar_backgrounds[tone], 10) }
+	bg := if server {
+		bordered_box(theme().input, 12, theme().line)
+	} else {
+		box(avatar_backgrounds[tone], 10)
+	}
 	mut children := [
-		label(initials, ui.rect(0, 0, size, size), centered(if server { theme().accent } else { avatar_foregrounds[tone] },
+		label(initials, ui.rect(0, 0, size, size), centered(if server {
+			theme().accent
+		} else {
+			avatar_foregrounds[tone]
+		},
 			size * 0.34, true)),
 	]
 	if photo != '' {
@@ -1361,23 +1373,23 @@ fn pinned_bar(a &App, b ui.Rect, y f64) ui.Element {
 	text_w := math.max(1.0, width - 84)
 	return ui.view('pinned_bar', ui.rect(pad, y, width, 32), bordered_box(theme().input, 16, theme().line),
 		[
-		ui.Element{
-			...ui.button('open_pinned_messages', '📌', ui.rect(0, 0, 40, 32), ui.BoxStyle{
-				transparent: true
-			}, centered(theme().accent, 15, false))
-			accessibility_label: tr('Pinned messages')
-		},
-		ui.Element{
-			...ui.button_view('pinned_jump', ui.rect(40, 0, text_w, 32), ui.BoxStyle{
-				transparent: true
-			}, [
-				label(text, ui.rect(0, 0, text_w, 32), style(theme().text, 13, false)),
-			])
-			accessibility_label: tr('Show pinned message')
-		},
-		icon_button('pinned_hide', tr('Hide pinned message'), 'close', '×', ui.rect(40 + text_w,
-			0, 44, 32), ui.BoxStyle{ transparent: true }, theme().dim, 18, true),
-	])
+			ui.Element{
+				...ui.button('open_pinned_messages', '📌', ui.rect(0, 0, 40, 32), ui.BoxStyle{
+					transparent: true
+				}, centered(theme().accent, 15, false))
+				accessibility_label: tr('Pinned messages')
+			},
+			ui.Element{
+				...ui.button_view('pinned_jump', ui.rect(40, 0, text_w, 32), ui.BoxStyle{
+					transparent: true
+				}, [
+					label(text, ui.rect(0, 0, text_w, 32), style(theme().text, 13, false)),
+				])
+				accessibility_label: tr('Show pinned message')
+			},
+			icon_button('pinned_hide', tr('Hide pinned message'), 'close', '×', ui.rect(40 + text_w,
+				0, 44, 32), ui.BoxStyle{ transparent: true }, theme().dim, 18, true),
+		])
 }
 
 fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
@@ -1426,8 +1438,8 @@ fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	pins_h := if in_thread || a.chat_pins.items.len == 0 || a.chat_pins.hidden { 0.0 } else { 40.0 }
 	list_y := top + header_h + root_h + pins_h
 	if in_thread {
-		out << reply_quote(mut a, 'thread_root', 0, a.thread_root, pad,
-			top + header_h + reply_gap, b.width - 2 * pad,
+		out << reply_quote(mut a, 'thread_root', 0, a.thread_root, pad, top + header_h + reply_gap,
+			b.width - 2 * pad,
 			show_deleted: a.is_admin
 		)
 	}
@@ -1440,8 +1452,7 @@ fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	music := music_share_available(a.chat)
 	paste := clipboard_image(mut a)
 	action_w := composer_button_h
-	field_x := composer_pad + (if photo { action_w } else { 0.0 }) +
-		(if paste { action_w } else { 0.0 }) + (if music { action_w } else { 0.0 })
+	field_x := composer_pad + if photo { action_w } else { 0.0 }
 	mic := a.call.phase == .idle && a.chat.bot_id == 0 && voice_media_available()
 	stickers := sticker_picker_available(a)
 	field_w := bar_w - field_x - action_w - composer_pad - if stickers {
@@ -1450,6 +1461,12 @@ fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 		0.0
 	}
 	sticker_h := if a.sticker_picker && can_send { sticker_picker_h + 8 } else { 0.0 }
+	attach_tiles := attachment_tiles(photo, music, paste)
+	attachment_h := if a.attachment_menu && can_send && attach_tiles.len > 0 {
+		attachment_sheet_h + 8
+	} else {
+		0.0
+	}
 	typing := typing_label(a)
 	typing_h := 20.0
 	available_h := b.height - list_y - bottom - status_h - reply_h - typing_h - 20
@@ -1461,7 +1478,7 @@ fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	}, field_x, field_w,
 		available_h - 2 * composer_pad)
 	composer_h := if can_send { field_h + 2 * composer_pad } else { 0.0 }
-	list_h := math.max(0.0, available_h - composer_h - sticker_h)
+	list_h := math.max(0.0, available_h - composer_h - sticker_h - attachment_h)
 	a.media.viewport_h = list_h
 	width := a.transcript_width(b.width)
 	content_h := a.transcript_layout.update(a.msgs, width, a.mobile_messages_left, a.chat, a.emotes)
@@ -1605,6 +1622,10 @@ fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 		out << sticker_picker(a, ui.rect(pad, y + 8, bar_w, sticker_picker_h))
 		y += sticker_h
 	}
+	if attachment_h > 0 {
+		out << attachment_sheet(attach_tiles, ui.rect(pad, y + 8, bar_w, attachment_sheet_h))
+		y += attachment_h
+	}
 	if reply_h > 0 {
 		thread_w := if in_thread { 0.0 } else { 96.0 }
 		out << reply_quote(mut a, 'reply_draft', 0, reply_source(a, a.reply_to_id), pad, y + reply_gap,
@@ -1623,7 +1644,11 @@ fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	mut bar := [field]
 	send_frame := ui.rect(bar_w - action_w - composer_pad, button_y, action_w, action_w)
 	if mic && photo && a.composer_seed == '' && volt_text('composer') == '' {
-		bar << icon_button('record_message', if a.video_mode { tr('Record video message') } else { tr('Record voice message') },
+		bar << icon_button('record_message', if a.video_mode {
+			tr('Record video message')
+		} else {
+			tr('Record voice message')
+		},
 			if a.video_mode { 'video' } else { 'mic' }, if a.video_mode { '📹' } else { '🎙' },
 			send_frame, box(theme().outgoing, action_w / 2), theme().accent, 21, a.photo_pick.request == 0)
 	} else {
@@ -1634,23 +1659,21 @@ fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 		sticker_x := bar_w - 2 * action_w - composer_pad
 		picking := a.sticker_picker
 		bar << icon_button('toggle_stickers', tr('Stickers'), 'sticker', '☺', ui.rect(sticker_x,
-			button_y, action_w, action_w), if picking { box(theme().outgoing, 9) } else { action_bg },
+			button_y, action_w, action_w), if picking {
+			box(theme().outgoing, 9)
+		} else {
+			action_bg
+		},
 			if picking { theme().accent } else { theme().dim }, 20, true)
 	}
 	if photo {
 		picking := a.photo_pick.request != 0
-		bar << icon_button('pick_photo', tr('Choose photo or video'), 'photo', '+',
-			ui.rect(composer_pad, button_y, action_w, action_w), action_bg,
-			if picking { theme().line } else { theme().dim }, 20, !picking)
-	}
-	if music {
-		bar << icon_button('open_music', tr('Share music'), '', '♫',
-			ui.rect(field_x - action_w, button_y, action_w, action_w), action_bg, theme().dim, 20, true)
-	}
-	if paste {
-		paste_x := composer_pad + if photo { action_w } else { 0.0 }
-		bar << icon_button('paste_image', tr('Paste image'), 'paste', '▤',
-			ui.rect(paste_x, button_y, action_w, action_w), action_bg, theme().dim, 20, true)
+		bar << icon_button('toggle_attachments', tr('Attach'), 'photo', '+',
+			ui.rect(composer_pad, button_y, action_w, action_w), if a.attachment_menu {
+				box(theme().outgoing, 9)
+			} else {
+				action_bg
+			}, if a.attachment_menu { theme().accent } else { theme().dim }, 20, !picking)
 	}
 	out << ui.view('composer_bar', ui.rect(pad, y + 8, bar_w, composer_h), field_box(), bar)
 	return out

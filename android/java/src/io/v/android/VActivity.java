@@ -18,6 +18,7 @@ import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.ContentValues;
 import android.content.Context;
+import android.database.Cursor;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
@@ -38,6 +39,7 @@ import android.os.Looper;
 import android.os.Process;
 import android.os.ext.SdkExtensions;
 import android.provider.MediaStore;
+import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.window.OnBackInvokedCallback;
@@ -66,9 +68,13 @@ public class VActivity extends Activity {
 	static final int STICKER_PNG_LIMIT = 512 * 1024;
 	static final int MAX_PHOTO_SIDE = 2048;
 	static final int PICK_PHOTO = 2;
+	static final int PICK_FILE = 10;
+	// The server upload limit for documents (max_document_bytes in attachments.v).
+	static final long MAX_DOCUMENT_BYTES = 32L * 1024 * 1024;
 	static final int PHOTO_OK = 0;
 	static final int PHOTO_PICKER_FAILED = 1;
 	static final int PHOTO_READ_FAILED = 2;
+	static final int PHOTO_TOO_LARGE = 8;
 
 	static native void nativeStartUi(String filesDir, String versionName, String emoteFiles, byte[] emojiShortcodes);
 	static native void nativeRenderUi(double width, double height);
@@ -82,6 +88,7 @@ public class VActivity extends Activity {
 	static void photoPicked(int request, int status, byte[] bytes, int width, int height) {
 		nativeOnPhotoPicked(request, status, bytes, width, height, 0);
 	}
+	static native void nativeOnDocumentPicked(int request, int status, String name, byte[] bytes);
 	static native void nativeOnGallerySaved(int result);
 	static native void nativeOnVoiceEvent(int generation, String kind, byte[] value);
 	static native boolean nativeStartConnection(String path, int generation);
@@ -804,12 +811,97 @@ public class VActivity extends Activity {
 		startActivityForResult(documents, PICK_PHOTO);
 	}
 
+	// Called from V: the system document picker, for attachment uploads.
+	public void pickFile(final int request) {
+		runOnUiThread(new Runnable() {
+			public void run() {
+				if (isFinishing() || isDestroyed() || photoRequest != 0 || videoAttachment != null) {
+					photoPicked(request, PHOTO_PICKER_FAILED, null, 0, 0);
+					return;
+				}
+				photoRequest = request;
+				try {
+					Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+					intent.addCategory(Intent.CATEGORY_OPENABLE);
+					intent.setType("*/*");
+					startActivityForResult(intent, PICK_FILE);
+				} catch (ActivityNotFoundException | SecurityException e) {
+					photoRequest = 0;
+					photoPicked(request, PHOTO_PICKER_FAILED, null, 0, 0);
+				}
+			}
+		});
+	}
+
+	private void publishDocument(final int request, final Uri uri) {
+		String name = documentName(uri);
+		byte[] bytes = null;
+		int status = PHOTO_READ_FAILED;
+		try (InputStream in = getContentResolver().openInputStream(uri)) {
+			if (in != null) {
+				ByteArrayOutputStream out = new ByteArrayOutputStream();
+				byte[] buffer = new byte[64 * 1024];
+				long total = 0;
+				int read;
+				while ((read = in.read(buffer)) > 0) {
+					total += read;
+					if (total > MAX_DOCUMENT_BYTES) {
+						out = null;
+						status = PHOTO_TOO_LARGE;
+						break;
+					}
+					out.write(buffer, 0, read);
+				}
+				if (out != null) {
+					bytes = out.toByteArray();
+					status = PHOTO_OK;
+				}
+			}
+		} catch (IOException | RuntimeException e) {
+			bytes = null;
+			status = PHOTO_READ_FAILED;
+		}
+		nativeOnDocumentPicked(request, status, name, bytes);
+	}
+
+	private String documentName(Uri uri) {
+		try (Cursor cursor = getContentResolver().query(uri, null, null, null, null)) {
+			if (cursor != null && cursor.moveToFirst()) {
+				int column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+				if (column >= 0) {
+					String name = cursor.getString(column);
+					if (name != null && !name.isEmpty()) return name;
+				}
+			}
+		} catch (RuntimeException e) {
+			// Fall back to the URI's last segment.
+		}
+		String fallback = uri.getLastPathSegment();
+		return fallback == null ? "file" : fallback;
+	}
+
 	@Override
 	protected void onActivityResult(int requestCode, int resultCode, Intent data) {
 		super.onActivityResult(requestCode, resultCode, data);
 		if (apkUpdate.activityResult(requestCode)) return;
 		if (requestCode == MusicPicker.PICK_MUSIC) {
 			music.picked(resultCode, data);
+			return;
+		}
+		if (requestCode == PICK_FILE) {
+			final int request = photoRequest;
+			photoRequest = 0;
+			if (request == 0) return;
+			final Uri uri = resultCode == RESULT_OK && data != null ? data.getData() : null;
+			if (uri == null) {
+				photoPicked(request, PHOTO_OK, null, 0, 0);
+				return;
+			}
+			new Thread(new Runnable() {
+				public void run() {
+					publishDocument(request, uri);
+				}
+			}, "Volt file picker").start();
 			return;
 		}
 		if (requestCode != PICK_PHOTO || photoRequest == 0) {

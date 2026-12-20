@@ -732,6 +732,9 @@ fn on_event(id string) {
 		'toggle_stickers' {
 			toggle_sticker_picker(mut a)
 		}
+		'toggle_attachments' {
+			toggle_attachment_menu(mut a)
+		}
 		'open_sticker_packs' {
 			open_sticker_packs(mut a)
 		}
@@ -803,7 +806,9 @@ fn on_event(id string) {
 			platform_open_battery_settings()
 		}
 		else {
-			if id.starts_with('bot_callback:') {
+			if id.starts_with('attach_') {
+				attachment_action(mut a, id)
+			} else if id.starts_with('bot_callback:') {
 				press_bot_button(mut a, id)
 			} else if id.starts_with('slider:${transparency_slider}:') {
 				update_transparency_draft(mut a, id.all_after_last(':').f64())

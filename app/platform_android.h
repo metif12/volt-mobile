@@ -255,6 +255,7 @@ struct VoltPhotoResult {
 	int duration_ms;
 	int len;
 	unsigned char *data;
+	char *name;
 };
 
 static pthread_mutex_t volt_photo_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -280,6 +281,7 @@ static int volt_android_pick_photo(int png_limit, const char *shared_uri, bool v
 		pthread_mutex_lock(&volt_photo_mutex);
 		request = ++volt_photo_request;
 		free(volt_photo_result.data);
+		free(volt_photo_result.name);
 		volt_photo_result = (struct VoltPhotoResult){0};
 		pthread_mutex_unlock(&volt_photo_mutex);
 		if (circle) {
@@ -299,29 +301,81 @@ static int volt_android_pick_photo(int png_limit, const char *shared_uri, bool v
 	return request;
 }
 
+static void volt_photo_copy_bytes(JNIEnv *env, struct VoltPhotoResult *result, jbyteArray bytes) {
+	if (bytes == NULL) return;
+	result->len = (*env)->GetArrayLength(env, bytes);
+	result->data = (unsigned char *)malloc((size_t)result->len);
+	if (result->data != NULL) {
+		(*env)->GetByteArrayRegion(env, bytes, 0, result->len, (jbyte *)result->data);
+	} else {
+		result->len = 0;
+		result->status = 2;
+	}
+}
+
+// Takes ownership of the result's buffers, whichever way the request went.
+static void volt_photo_publish(struct VoltPhotoResult result, int request) {
+	pthread_mutex_lock(&volt_photo_mutex);
+	if (request == volt_photo_request) {
+		free(volt_photo_result.data);
+		free(volt_photo_result.name);
+		volt_photo_result = result;
+	} else {
+		free(result.data);
+		free(result.name);
+	}
+	pthread_mutex_unlock(&volt_photo_mutex);
+	volt_wake();
+}
+
 JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeOnPhotoPicked(JNIEnv *env, jclass cls,
 		jint request, jint status, jbyteArray bytes, jint width, jint height, jint duration) {
 	(void)cls;
 	struct VoltPhotoResult result = {.request = request, .status = status, .width = width, .height = height, .duration_ms = duration};
-	if (bytes != NULL) {
-		result.len = (*env)->GetArrayLength(env, bytes);
-		result.data = (unsigned char *)malloc((size_t)result.len);
-		if (result.data != NULL) {
-			(*env)->GetByteArrayRegion(env, bytes, 0, result.len, (jbyte *)result.data);
-		} else {
-			result.len = 0;
-			result.status = 2;
+	volt_photo_copy_bytes(env, &result, bytes);
+	volt_photo_publish(result, request);
+}
+
+JNIEXPORT void JNICALL Java_im_volt_android_VActivity_nativeOnDocumentPicked(JNIEnv *env, jclass cls,
+		jint request, jint status, jstring name, jbyteArray bytes) {
+	(void)cls;
+	struct VoltPhotoResult result = {.request = request, .status = status};
+	if (name != NULL) {
+		const char *chars = (*env)->GetStringUTFChars(env, name, NULL);
+		if (chars != NULL) {
+			result.name = strdup(chars);
+			(*env)->ReleaseStringUTFChars(env, name, chars);
 		}
 	}
-	pthread_mutex_lock(&volt_photo_mutex);
-	if (request == volt_photo_request) {
-		free(volt_photo_result.data);
-		volt_photo_result = result;
-	} else {
-		free(result.data);
+	volt_photo_copy_bytes(env, &result, bytes);
+	volt_photo_publish(result, request);
+}
+
+static int volt_android_pick_file(void) {
+	jobject activity = NULL;
+	int attached = 0;
+	JNIEnv *env = volt_android_env(&activity, &attached);
+	if (env == NULL) {
+		return 0;
 	}
-	pthread_mutex_unlock(&volt_photo_mutex);
-	volt_wake();
+	int request = 0;
+	jclass cls = (*env)->GetObjectClass(env, activity);
+	jmethodID method = (*env)->GetMethodID(env, cls, "pickFile", "(I)V");
+	if (method != NULL) {
+		pthread_mutex_lock(&volt_photo_mutex);
+		request = ++volt_photo_request;
+		free(volt_photo_result.data);
+		free(volt_photo_result.name);
+		volt_photo_result = (struct VoltPhotoResult){0};
+		pthread_mutex_unlock(&volt_photo_mutex);
+		(*env)->CallVoidMethod(env, activity, method, (jint)request);
+	}
+	if ((*env)->ExceptionCheck(env)) {
+		request = 0;
+	}
+	(*env)->DeleteLocalRef(env, cls);
+	volt_android_release_env(env, activity, attached);
+	return request;
 }
 
 static int volt_android_take_photo(struct VoltPhotoResult *result) {

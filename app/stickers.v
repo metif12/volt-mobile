@@ -29,6 +29,7 @@ fn sticker_picker_available(a &App) bool {
 fn toggle_sticker_picker(mut a App) {
 	a.sticker_picker = !a.sticker_picker && sticker_picker_available(a) && a.screen == .chat
 	if a.sticker_picker {
+		a.attachment_menu = false
 		volt_dismiss_keyboard()
 		if !a.stickers.loaded {
 			load_sticker_packs(mut a)

@@ -279,6 +279,7 @@ mut:
 	transcript_layout TranscriptLayout
 	emotes            map[string]bool
 	sticker_picker    bool
+	attachment_menu   bool
 	stickers          StickerPacks
 	image_viewer      ImageViewer
 	media             ChatMedia
@@ -688,6 +689,7 @@ fn logout(mut a App, reason string) {
 	a.reaction_target = 0
 	a.message_actions_target = 0
 	a.sticker_picker = false
+	a.attachment_menu = false
 	reset_sticker_packs(mut a)
 	a.pending_reactions.clear()
 	a.transcript_layout = TranscriptLayout{}
@@ -870,6 +872,7 @@ fn open_chat_scope(mut a App, chat ChatItem) {
 	a.reaction_target = 0
 	a.message_actions_target = 0
 	a.sticker_picker = false
+	a.attachment_menu = false
 	a.reply_scope++
 	// Messages still being sent stay at the end of the transcript.
 	a.bot_callback = BotCallbackState{ serial: a.bot_callback.serial + 1 }

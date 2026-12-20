@@ -23,11 +23,11 @@ enum ImageStatus {
 }
 
 struct ImageState {
-	status ImageStatus
-	path   string // the local copy, once ready
-	error  string
-	acked  bool
-	acking bool
+	status     ImageStatus
+	path       string // the local copy, once ready
+	error      string
+	acked      bool
+	acking     bool
 	recovering bool
 	// After a failed acknowledgement, when to try again (ms).
 	ack_after i64
@@ -293,6 +293,8 @@ struct PhotoPick {
 	chat_id     int
 	session_gen int
 	wallpaper   bool
+	// The picker returns a document rather than a photo or video.
+	document bool
 	// The sticker pack an image is picked for.
 	sticker_pack int
 }
@@ -351,6 +353,8 @@ fn finish_photo_pick(mut a App, photo PhotoResult) {
 	}
 	if photo.problem != '' {
 		a.status = photo.problem
+	} else if pick.document {
+		transferred = finish_document_pick(mut a, photo)
 	} else if pick.circle {
 		if photo.bytes.len == 0 || a.chat.thread_id != pick.thread_id || !thread_can_send(a) {
 			return
@@ -433,6 +437,7 @@ fn choose_image_visibility(mut a App, bytes []u8, mime string, width int, height
 			width:     width
 			height:    height
 			mime:      mime
+			is_image:  mime != video_mime
 			is_video:  mime == video_mime
 			ephemeral: a.chat.private
 		}
@@ -470,8 +475,7 @@ fn send_image(mut a App, blurred bool) {
 	a.reply_to_id = 0
 	manifest := FileManifest{
 		...pending.manifest
-		is_image: !pending.manifest.is_video
-		blurred:  blurred
+		blurred: blurred
 	}
 	client_id := rand.uuid_v4()
 	bytes := pending.bytes
@@ -486,8 +490,10 @@ fn send_image(mut a App, blurred bool) {
 			reason := err.msg()
 			notice := if manifest.is_video {
 				'Video not sent: {reason}'
-			} else {
+			} else if manifest.is_image {
 				'Image not sent: {reason}'
+			} else {
+				'File not sent: {reason}'
 			}
 			post(gen, fn [reason, reply_to_id, reply_scope, notice] (mut a App) {
 				a.sending--
@@ -525,15 +531,28 @@ fn (mut c Crypto) send_media(chat ChatItem, bytes []u8, manifest FileManifest, c
 	if manifest.is_video && bytes.len > max_video_bytes {
 		return error('The compressed video exceeds 20 MiB.')
 	}
-	kind := if manifest.is_video && bytes.len > max_image_bytes { FileUploadKind.video } else { FileUploadKind.attachment }
+	kind := if manifest.is_video && bytes.len > max_image_bytes {
+		FileUploadKind.video
+	} else {
+		FileUploadKind.attachment
+	}
 	file_id := c.upload_chat_file(chat, bytes, manifest.ephemeral, kind)!
-	dir := if manifest.is_video { videos_dir(c.user_id) } else { images_dir() }
-	write_private_file(os.join_path(dir, local_image_name(chat.id, file_id, manifest.mime)),
-		bytes) or { return error('could not keep a local copy: ${err.msg()}') }
-	if manifest.ephemeral {
-		mark_image_acked(dir, chat.id, file_id)
+	// Documents re-download on demand; only media keeps a local copy.
+	if manifest.is_image || manifest.is_video {
+		dir := if manifest.is_video { videos_dir(c.user_id) } else { images_dir() }
+		write_private_file(os.join_path(dir, local_image_name(chat.id, file_id, manifest.mime)),
+			bytes) or { return error('could not keep a local copy: ${err.msg()}') }
+		if manifest.ephemeral {
+			mark_image_acked(dir, chat.id, file_id)
+		}
 	}
 	text := media_message_text(manifest, file_id)
-	bridge_text := if manifest.is_video { '[Video]' } else { '[Image]' }
+	bridge_text := if manifest.is_video {
+		'[Video]'
+	} else if manifest.is_image {
+		'[Image]'
+	} else {
+		'[File]'
+	}
 	return c.send_with_bridge_text(chat, text, bridge_text, client_id, reply_to_id)
 }

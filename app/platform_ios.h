@@ -10,6 +10,7 @@
 
 #import <UIKit/UIKit.h>
 #import <ImageIO/ImageIO.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <Photos/Photos.h>
 #import <PhotosUI/PhotosUI.h>
 #import <SafariServices/SafariServices.h>
@@ -193,6 +194,7 @@ struct VoltPhotoResult {
 	int duration_ms;
 	int len;
 	unsigned char *data;
+	char *name;
 };
 
 static struct VoltPhotoResult volt_ios_photo_result;
@@ -236,7 +238,28 @@ static void volt_ios_finish_media(int request, NSData *data, int status, int wid
 	if (request != volt_ios_photo_request) return;
 	volt_ios_photo_request = 0;
 	free(volt_ios_photo_result.data);
+	free(volt_ios_photo_result.name);
 	volt_ios_photo_result = (struct VoltPhotoResult){.request = request, .status = status, .width = width, .height = height, .duration_ms = duration};
+	if (data.length > 0) {
+		volt_ios_photo_result.data = malloc(data.length);
+		if (volt_ios_photo_result.data != NULL) {
+			memcpy(volt_ios_photo_result.data, data.bytes, data.length);
+			volt_ios_photo_result.len = (int)data.length;
+		} else {
+			volt_ios_photo_result.status = 2;
+		}
+	}
+	if (volt_ios_photo_cb) volt_ios_photo_cb();
+}
+
+// A picked document shares the photo result channel and adds its file name.
+static void volt_ios_finish_document(int request, NSData *data, int status, NSString *name) {
+	if (request != volt_ios_photo_request) return;
+	volt_ios_photo_request = 0;
+	free(volt_ios_photo_result.data);
+	free(volt_ios_photo_result.name);
+	volt_ios_photo_result = (struct VoltPhotoResult){.request = request, .status = status};
+	if (name != nil) volt_ios_photo_result.name = strdup(name.UTF8String);
 	if (data.length > 0) {
 		volt_ios_photo_result.data = malloc(data.length);
 		if (volt_ios_photo_result.data != NULL) {
@@ -319,6 +342,56 @@ static int volt_ios_pick_photo(int limit, VoltVideoText translate, void (*cb)(vo
 	config.selectionLimit = 1;
 	PHPickerViewController *picker = [[PHPickerViewController alloc] initWithConfiguration:config];
 	[config release];
+	picker.delegate = delegate;
+	int request = ++volt_ios_photo_next;
+	volt_ios_photo_request = request;
+	volt_ios_photo_cb = cb;
+	[root presentViewController:picker animated:YES completion:nil];
+	[picker release];
+	return request;
+}
+
+@interface VoltDocumentPicker : NSObject <UIDocumentPickerDelegate>
+@end
+
+@implementation VoltDocumentPicker
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+	int request = volt_ios_photo_request;
+	if (request == 0) return;
+	NSURL *url = urls.firstObject;
+	if (url == nil) {
+		volt_ios_finish_document(request, nil, 0, nil);
+		return;
+	}
+	BOOL scoped = [url startAccessingSecurityScopedResource];
+	NSData *data = [NSData dataWithContentsOfURL:url];
+	if (scoped) [url stopAccessingSecurityScopedResource];
+	if (data.length > 32 * 1024 * 1024) {
+		volt_ios_finish_document(request, nil, 8, nil);
+		return;
+	}
+	volt_ios_finish_document(request, data, data == nil ? 2 : 0, url.lastPathComponent);
+}
+
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
+	if (volt_ios_photo_request != 0) volt_ios_finish_document(volt_ios_photo_request, nil, 0, nil);
+}
+@end
+
+static int volt_ios_pick_file(void (*cb)(void)) {
+	if (volt_ios_photo_request != 0) return 0;
+	UIViewController *root = nil;
+	for (UIWindow *window in [UIApplication sharedApplication].windows) {
+		if (window.isKeyWindow) {
+			root = window.rootViewController;
+			break;
+		}
+	}
+	if (root == nil || root.presentedViewController != nil) return 0;
+	static VoltDocumentPicker *delegate;
+	if (delegate == nil) delegate = [[VoltDocumentPicker alloc] init];
+	UIDocumentPickerViewController *picker =
+		[[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeItem] asCopy:YES];
 	picker.delegate = delegate;
 	int request = ++volt_ios_photo_next;
 	volt_ios_photo_request = request;
