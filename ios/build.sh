@@ -116,6 +116,7 @@ cp -R "$ui_src/uikit" "$ui_overlay/ui/uikit"
 patch -s -d "$ui_overlay/ui" -p1 < "$script_dir/ui-font-family.patch"
 patch -s -d "$ui_overlay/ui" -p1 < "$script_dir/ui-circle.patch"
 patch -s -d "$ui_overlay/ui" -p1 < "$script_dir/ui-pull-to-refresh.patch"
+patch -s -d "$ui_overlay/ui" -p1 < "$script_dir/ui-swipe-right.patch"
 VMODULES="$ui_overlay:$module_roots" "$vexe" "${v_flags[@]}" -o "$build_dir/main.c" "$app_src"
 
 # The C files that V's iOS flags name as host-built objects, rebuilt for this

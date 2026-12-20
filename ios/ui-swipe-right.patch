@@ -1,0 +1,27 @@
+diff --git a/uikit/ui_ios.v b/uikit/ui_ios.v
+index 767975e..6d3e40e 100644
+--- a/uikit/ui_ios.v
++++ b/uikit/ui_ios.v
+@@ -1997,8 +1997,8 @@ fn vui_swipe_left(_self voidptr, _cmd voidptr, sender voidptr) {
+ 	x := pan_translation_x(gesture, view)
+ 	if state == gesture_state_began || state == gesture_state_changed {
+ 		mut shift := x
+-		if shift > 0 {
+-			shift = 0
++		if shift > swipe_max_translation {
++			shift = swipe_max_translation
+ 		}
+ 		if shift < -swipe_max_translation {
+ 			shift = -swipe_max_translation
+@@ -2007,7 +2007,10 @@ fn vui_swipe_left(_self voidptr, _cmd voidptr, sender voidptr) {
+ 		return
+ 	}
+ 	if state == gesture_state_ended {
+-		if x < -swipe_delete_threshold {
++		if x > swipe_delete_threshold {
++			set_view_translation_x(view, 0)
++			g_event_handler('swipe_right:' + id)
++		} else if x < -swipe_delete_threshold {
+ 			set_view_translation_x(view, -swipe_max_translation)
+ 			g_event_handler('swipe_left:' + id)
+ 		} else {

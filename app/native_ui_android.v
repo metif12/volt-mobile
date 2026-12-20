@@ -92,6 +92,7 @@ struct AndroidNode {
 	path        string
 	enabled     bool
 	press       bool
+	swipe       bool
 	long_action string
 	secure      bool
 	autocorrect bool
@@ -158,6 +159,7 @@ fn append_android_node(mut nodes []AndroidNode, el ui.Element, parent int, index
 		path:        el.image_path
 		enabled:     el.enabled
 		press:       press
+		swipe:       el.swipe_left
 		long_action: if el.long_press || press || el.kind == .button || el.image_path.starts_with('circle:') { long_action } else { '' }
 		secure:      el.secure
 		autocorrect: el.autocorrect

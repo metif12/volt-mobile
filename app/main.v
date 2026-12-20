@@ -868,6 +868,8 @@ fn on_event(id string) {
 						a.message_actions_target = 0
 					}
 				}
+			} else if id.starts_with('swipe_left:') || id.starts_with('swipe_right:') {
+				handle_swipe_event(mut a, id)
 			} else if id.starts_with('thread:') {
 				open_thread(mut a, id.all_after(':').int())
 			} else if id.starts_with('reply:') {

@@ -1346,6 +1346,8 @@ fn message_bubble(mut a App, m MsgItem, row MsgRow, key string, x f64, y f64, sh
 		return ui.Element{
 			...ui.view_with_long_press('bubble:${key}', frame, bg, content)
 			action_id:       'message_actions:${m.id}'
+			// Swiping right replies, swiping left goes back (swipe_actions.v).
+			swipe_left:      true
 			button_behavior: $if !android && !ios && !ui_custom_rendering ? { true } $else { false }
 		}
 	}

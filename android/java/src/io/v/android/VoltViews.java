@@ -35,8 +35,10 @@ import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewGroup.LayoutParams;
+import android.view.ViewParent;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
@@ -346,7 +348,7 @@ final class VoltViews {
 	private View create(String kind, JSONObject node) throws JSONException {
 		switch (kind) {
 			case "view":
-				return new FrameLayout(activity);
+				return node.optBoolean("swipe") ? new NativeSwipe(activity) : new FrameLayout(activity);
 			case "scroll":
 				return new NativeScroll(activity);
 			case "label":
@@ -386,6 +388,7 @@ final class VoltViews {
 	private void configure(Mounted item, String kind, JSONObject node) throws JSONException {
 		View view = item.view;
 		final String action = node.getString("action");
+		if (view instanceof NativeSwipe) ((NativeSwipe)view).action = action;
 		String name = node.getString("name");
 		boolean enabled = node.getBoolean("enabled");
 		if (view.isEnabled() != enabled) view.setEnabled(enabled);
@@ -811,6 +814,88 @@ final class VoltViews {
 			// The overscan rows cover small shifts while the native list scrolls.
 			int step = Math.max(1, Math.min(px(SCROLL_MOUNT_STEP_DP), getHeight() / 8));
 			if (Math.abs(y - renderedY) >= step) requestFrame();
+		}
+	}
+
+	// A message bubble that can be swiped: right replies, left goes back.
+	// It mirrors the ui framework's swipe_left convention and adds the right
+	// direction, which the framework does not have.
+	private final class NativeSwipe extends FrameLayout {
+		private static final float SWIPE_THRESHOLD = 72;
+		private static final float SWIPE_MAX = 140;
+		private final Paint swipePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+		private final int slop;
+		String action = "";
+		private float startX;
+		private float startY;
+		private float shift;
+		private boolean tracking;
+		private boolean horizontal;
+
+		NativeSwipe(Context context) {
+			super(context);
+			slop = ViewConfiguration.get(context).getScaledTouchSlop();
+		}
+
+		@Override public boolean dispatchTouchEvent(MotionEvent event) {
+			switch (event.getActionMasked()) {
+				case MotionEvent.ACTION_DOWN:
+					startX = event.getX();
+					startY = event.getY();
+					tracking = true;
+					horizontal = false;
+					shift = 0;
+					break;
+				case MotionEvent.ACTION_MOVE:
+					if (!tracking) break;
+					float dx = event.getX() - startX;
+					float dy = event.getY() - startY;
+					if (!horizontal) {
+						if (Math.abs(dx) < slop) break;
+						if (Math.abs(dx) <= Math.abs(dy)) {
+							tracking = false;
+							break;
+						}
+						horizontal = true;
+						ViewParent parent = getParent();
+						if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
+					}
+					shift = Math.max(-SWIPE_MAX, Math.min(SWIPE_MAX, dx));
+					setTranslationX(shift / 2);
+					invalidate();
+					break;
+				case MotionEvent.ACTION_UP:
+				case MotionEvent.ACTION_CANCEL:
+					if (tracking && horizontal) {
+						if (shift >= SWIPE_THRESHOLD) event("swipe_right:" + action);
+						else if (shift <= -SWIPE_THRESHOLD) event("swipe_left:" + action);
+					}
+					animate().translationX(0).setDuration(120).start();
+					tracking = false;
+					horizontal = false;
+					shift = 0;
+					invalidate();
+					break;
+			}
+			return super.dispatchTouchEvent(event);
+		}
+
+		@Override protected void dispatchDraw(Canvas canvas) {
+			super.dispatchDraw(canvas);
+			if (!horizontal || Math.abs(shift) < slop) return;
+			float progress = Math.min(1, Math.abs(shift) / SWIPE_THRESHOLD);
+			float radius = 16 * density;
+			float cx = shift > 0 ? radius + 8 * density : getWidth() - radius - 8 * density;
+			float cy = getHeight() / 2f;
+			swipePaint.setStyle(Paint.Style.FILL);
+			swipePaint.setColor(0xff262a35);
+			swipePaint.setAlpha((int)(200 * progress));
+			canvas.drawCircle(cx, cy, radius, swipePaint);
+			swipePaint.setColor(shift > 0 ? 0xff96a3ff : 0xff9298ac);
+			swipePaint.setAlpha((int)(255 * progress));
+			swipePaint.setTextSize(14 * density);
+			swipePaint.setTextAlign(Paint.Align.CENTER);
+			canvas.drawText(shift > 0 ? "↩" : "‹", cx, cy + 5 * density, swipePaint);
 		}
 	}
 
