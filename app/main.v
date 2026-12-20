@@ -732,6 +732,15 @@ fn on_event(id string) {
 		'toggle_stickers' {
 			toggle_sticker_picker(mut a)
 		}
+		'panel_tab:stickers' {
+			a.panel_tab = .stickers
+		}
+		'panel_tab:emoji' {
+			a.panel_tab = .emoji
+		}
+		'emoji_search_changed' {
+			a.emoji_search = volt_text('emoji_search').trim_space()
+		}
 		'open_sticker_packs' {
 			open_sticker_packs(mut a)
 		}
@@ -803,7 +812,11 @@ fn on_event(id string) {
 			platform_open_battery_settings()
 		}
 		else {
-			if id.starts_with('bot_callback:') {
+			if id.starts_with('emoji_category:') {
+				a.emoji_category = id.all_after(':').int()
+			} else if id.starts_with('emoji:') {
+				insert_emoji(mut a, id.all_after(':'))
+			} else if id.starts_with('bot_callback:') {
 				press_bot_button(mut a, id)
 			} else if id.starts_with('slider:${transparency_slider}:') {
 				update_transparency_draft(mut a, id.all_after_last(':').f64())

@@ -279,6 +279,10 @@ mut:
 	transcript_layout TranscriptLayout
 	emotes            map[string]bool
 	sticker_picker    bool
+	panel_tab         PanelTab
+	emoji_search      string
+	emoji_category    int = -1
+	emoji_recent      []string
 	stickers          StickerPacks
 	image_viewer      ImageViewer
 	media             ChatMedia

@@ -1449,7 +1449,7 @@ fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 	} else {
 		0.0
 	}
-	sticker_h := if a.sticker_picker && can_send { sticker_picker_h + 8 } else { 0.0 }
+	sticker_h := if a.sticker_picker && can_send { panel_height(a) + 8 } else { 0.0 }
 	typing := typing_label(a)
 	typing_h := 20.0
 	available_h := b.height - list_y - bottom - status_h - reply_h - typing_h - 20
@@ -1602,7 +1602,7 @@ fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 		return out
 	}
 	if sticker_h > 0 {
-		out << sticker_picker(a, ui.rect(pad, y + 8, bar_w, sticker_picker_h))
+		out << sticker_picker(a, ui.rect(pad, y + 8, bar_w, panel_height(a)))
 		y += sticker_h
 	}
 	if reply_h > 0 {
