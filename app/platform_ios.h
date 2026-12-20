@@ -401,6 +401,77 @@ static int volt_ios_pick_file(void (*cb)(void)) {
 	return request;
 }
 
+@interface VoltCameraPicker : NSObject <UIImagePickerControllerDelegate, UINavigationControllerDelegate>
+@property(nonatomic, assign) BOOL video;
+@property(nonatomic, assign) VoltVideoText translateVideo;
+@end
+
+@implementation VoltCameraPicker
+- (void)imagePickerController:(UIImagePickerController *)picker didFinishPickingMediaWithInfo:(NSDictionary<UIImagePickerControllerInfoKey,id> *)info {
+	int request = volt_ios_photo_request;
+	if (request == 0) {
+		[picker dismissViewControllerAnimated:YES completion:nil];
+		return;
+	}
+	if (!self.video) {
+		UIImage *image = info[UIImagePickerControllerOriginalImage];
+		NSData *data = image == nil ? nil : UIImageJPEGRepresentation(image, 0.85);
+		int width = image == nil ? 0 : (int)image.size.width;
+		int height = image == nil ? 0 : (int)image.size.height;
+		volt_ios_finish_photo(request, data, data == nil ? 2 : 0, width, height);
+		[picker dismissViewControllerAnimated:YES completion:nil];
+		return;
+	}
+	NSURL *file = info[UIImagePickerControllerMediaURL];
+	UIViewController *root = picker.presentingViewController;
+	VoltVideoText translate = self.translateVideo;
+	[picker dismissViewControllerAnimated:YES completion:^{
+		volt_ios_prepare_video(file, root, translate, ^(NSData *data, int status) {
+			dispatch_async(dispatch_get_main_queue(), ^{
+				volt_ios_finish_photo(request, data, status, 0, 0);
+			});
+		});
+	}];
+}
+
+- (void)imagePickerControllerDidCancel:(UIImagePickerController *)picker {
+	int request = volt_ios_photo_request;
+	[picker dismissViewControllerAnimated:YES completion:nil];
+	if (request != 0) volt_ios_finish_photo(request, nil, 0, 0, 0);
+}
+@end
+
+static int volt_ios_start_camera(int video, VoltVideoText translate, void (*cb)(void)) {
+	if (volt_ios_photo_request != 0) return 0;
+	if (![UIImagePickerController isSourceTypeAvailable:UIImagePickerControllerSourceTypeCamera]) return 0;
+	UIViewController *root = nil;
+	for (UIWindow *window in [UIApplication sharedApplication].windows) {
+		if (window.isKeyWindow) {
+			root = window.rootViewController;
+			break;
+		}
+	}
+	if (root == nil || root.presentedViewController != nil) return 0;
+	static VoltCameraPicker *delegate;
+	if (delegate == nil) delegate = [[VoltCameraPicker alloc] init];
+	delegate.video = video != 0;
+	delegate.translateVideo = translate;
+	UIImagePickerController *picker = [[UIImagePickerController alloc] init];
+	picker.sourceType = UIImagePickerControllerSourceTypeCamera;
+	if (video) {
+		picker.mediaTypes = @[UTTypeMovie.identifier];
+		picker.videoMaximumDuration = 120;
+		picker.videoQuality = UIImagePickerControllerQualityTypeHigh;
+	}
+	picker.delegate = delegate;
+	int request = ++volt_ios_photo_next;
+	volt_ios_photo_request = request;
+	volt_ios_photo_cb = cb;
+	[root presentViewController:picker animated:YES completion:nil];
+	[picker release];
+	return request;
+}
+
 static int volt_ios_take_photo(struct VoltPhotoResult *result) {
 	*result = volt_ios_photo_result;
 	volt_ios_photo_result = (struct VoltPhotoResult){0};

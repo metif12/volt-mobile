@@ -5,11 +5,12 @@
 module main
 
 fn test_attachment_tiles_follow_availability() {
-	full := attachment_tiles(true, true, true).map(it.id)
-	assert full == ['attach_gallery', 'attach_file', 'attach_music', 'attach_paste']
-	chat := attachment_tiles(true, false, false).map(it.id)
+	full := attachment_tiles(true, true, true, true).map(it.id)
+	assert full == ['attach_gallery', 'attach_camera', 'attach_video', 'attach_file', 'attach_music',
+		'attach_paste']
+	chat := attachment_tiles(true, false, false, false).map(it.id)
 	assert chat == ['attach_gallery', 'attach_file']
-	bare := attachment_tiles(false, false, false).map(it.id)
+	bare := attachment_tiles(false, false, false, false).map(it.id)
 	assert bare == ['attach_file']
 }
 

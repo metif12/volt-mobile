@@ -1461,7 +1461,7 @@ fn chat_screen(mut a App, b ui.Rect, top f64) []ui.Element {
 		0.0
 	}
 	sticker_h := if a.sticker_picker && can_send { sticker_picker_h + 8 } else { 0.0 }
-	attach_tiles := attachment_tiles(photo, music, paste)
+	attach_tiles := attachment_tiles(photo, photo && camera_available(a), music, paste)
 	attachment_h := if a.attachment_menu && can_send && attach_tiles.len > 0 {
 		attachment_sheet_h + 8
 	} else {

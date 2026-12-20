@@ -378,6 +378,33 @@ static int volt_android_pick_file(void) {
 	return request;
 }
 
+static int volt_android_start_camera(bool video) {
+	jobject activity = NULL;
+	int attached = 0;
+	JNIEnv *env = volt_android_env(&activity, &attached);
+	if (env == NULL) {
+		return 0;
+	}
+	int request = 0;
+	jclass cls = (*env)->GetObjectClass(env, activity);
+	jmethodID method = (*env)->GetMethodID(env, cls, "captureMedia", "(IZ)V");
+	if (method != NULL) {
+		pthread_mutex_lock(&volt_photo_mutex);
+		request = ++volt_photo_request;
+		free(volt_photo_result.data);
+		free(volt_photo_result.name);
+		volt_photo_result = (struct VoltPhotoResult){0};
+		pthread_mutex_unlock(&volt_photo_mutex);
+		(*env)->CallVoidMethod(env, activity, method, (jint)request, video ? JNI_TRUE : JNI_FALSE);
+	}
+	if ((*env)->ExceptionCheck(env)) {
+		request = 0;
+	}
+	(*env)->DeleteLocalRef(env, cls);
+	volt_android_release_env(env, activity, attached);
+	return request;
+}
+
 static int volt_android_take_photo(struct VoltPhotoResult *result) {
 	pthread_mutex_lock(&volt_photo_mutex);
 	*result = volt_photo_result;

@@ -26,6 +26,8 @@ fn C.volt_android_save_clipboard_image(path &char) int
 fn C.volt_android_pick_photo(png_limit int, shared_uri &char, video bool, circle bool) int
 fn C.volt_android_pick_file() int
 fn C.volt_ios_pick_file(cb fn ()) int
+fn C.volt_android_start_camera(video bool) int
+fn C.volt_ios_start_camera(video bool, translate fn (&char) &char, cb fn ()) int
 fn C.volt_android_play_video(path &char)
 fn C.volt_ios_play_video(path &char)
 fn C.volt_android_save_to_gallery(path &char, video int) int
@@ -198,14 +200,30 @@ fn platform_has_photo_picker() bool {
 	}
 }
 
+// video_translate localizes the video editor's status text for the native side.
+fn video_translate(key &char) &char {
+	text := tr(unsafe { tos2(&u8(key)) })
+	return &char(text.str)
+}
+
 fn platform_pick_photo(png_limit int) int {
 	$if android {
 		return C.volt_android_pick_photo(png_limit, unsafe { nil }, false, false)
 	} $else $if ios {
-		return C.volt_ios_pick_photo(png_limit, fn (key &char) &char {
-			text := tr(unsafe { tos2(&u8(key)) })
-			return &char(text.str)
-		}, fn () {
+		return C.volt_ios_pick_photo(png_limit, video_translate, fn () {
+			volt_refresh()
+		})
+	} $else {
+		return 0
+	}
+}
+
+// platform_start_camera opens the device camera for a photo or a video.
+fn platform_start_camera(video bool) int {
+	$if android {
+		return C.volt_android_start_camera(video)
+	} $else $if ios {
+		return C.volt_ios_start_camera(video, video_translate, fn () {
 			volt_refresh()
 		})
 	} $else {

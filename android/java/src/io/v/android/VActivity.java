@@ -69,6 +69,9 @@ public class VActivity extends Activity {
 	static final int MAX_PHOTO_SIDE = 2048;
 	static final int PICK_PHOTO = 2;
 	static final int PICK_FILE = 10;
+	static final int CAPTURE_MEDIA = 12;
+	static final int CAMERA_PERMISSION = 13;
+	static final int CAPTURE_STORAGE_PERMISSION = 14;
 	// The server upload limit for documents (max_document_bytes in attachments.v).
 	static final long MAX_DOCUMENT_BYTES = 32L * 1024 * 1024;
 	static final int PHOTO_OK = 0;
@@ -374,6 +377,24 @@ public class VActivity extends Activity {
 				saveToGalleryInBackground(path, video);
 			} else {
 				nativeOnGallerySaved(GALLERY_NO_PERMISSION);
+			}
+		}
+		if (requestCode == CAMERA_PERMISSION) {
+			if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+				openCamera(pendingCaptureVideo);
+			} else if (photoRequest != 0) {
+				int request = photoRequest;
+				photoRequest = 0;
+				photoPicked(request, PHOTO_PICKER_FAILED, null, 0, 0);
+			}
+		}
+		if (requestCode == CAPTURE_STORAGE_PERMISSION) {
+			if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+				openCamera(false);
+			} else if (photoRequest != 0) {
+				int request = photoRequest;
+				photoRequest = 0;
+				photoPicked(request, PHOTO_PICKER_FAILED, null, 0, 0);
 			}
 		}
 	}
@@ -880,12 +901,89 @@ public class VActivity extends Activity {
 		return fallback == null ? "file" : fallback;
 	}
 
+	private boolean pendingCaptureVideo;
+	private Uri pendingCaptureUri;
+
+	// Called from V: the device camera, for a photo or a video.
+	public void captureMedia(final int request, final boolean video) {
+		runOnUiThread(new Runnable() {
+			public void run() {
+				if (isFinishing() || isDestroyed() || photoRequest != 0 || videoAttachment != null) {
+					photoPicked(request, PHOTO_PICKER_FAILED, null, 0, 0);
+					return;
+				}
+				photoRequest = request;
+				pendingCaptureVideo = video;
+				if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+					requestPermissions(new String[] {Manifest.permission.CAMERA}, CAMERA_PERMISSION);
+					return;
+				}
+				openCamera(video);
+			}
+		});
+	}
+
+	private void openCamera(boolean video) {
+		int request = photoRequest;
+		if (request == 0) return;
+		if (!video && Build.VERSION.SDK_INT < 29
+				&& checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+			requestPermissions(new String[] {Manifest.permission.WRITE_EXTERNAL_STORAGE}, CAPTURE_STORAGE_PERMISSION);
+			return;
+		}
+		try {
+			Intent intent;
+			if (video) {
+				intent = new Intent(MediaStore.ACTION_VIDEO_CAPTURE);
+				intent.putExtra(MediaStore.EXTRA_DURATION_LIMIT, 120);
+				intent.putExtra(MediaStore.EXTRA_SIZE_LIMIT, 128L * 1024 * 1024);
+			} else {
+				intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+				ContentValues values = new ContentValues();
+				values.put(MediaStore.MediaColumns.DISPLAY_NAME, "photo-" + System.currentTimeMillis() + ".jpg");
+				values.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
+				pendingCaptureUri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+				if (pendingCaptureUri == null) {
+					photoRequest = 0;
+					photoPicked(request, PHOTO_READ_FAILED, null, 0, 0);
+					return;
+				}
+				intent.putExtra(MediaStore.EXTRA_OUTPUT, pendingCaptureUri);
+			}
+			startActivityForResult(intent, CAPTURE_MEDIA);
+		} catch (ActivityNotFoundException | SecurityException e) {
+			photoRequest = 0;
+			pendingCaptureUri = null;
+			photoPicked(request, PHOTO_PICKER_FAILED, null, 0, 0);
+		}
+	}
+
 	@Override
 	protected void onActivityResult(int requestCode, int resultCode, Intent data) {
 		super.onActivityResult(requestCode, resultCode, data);
 		if (apkUpdate.activityResult(requestCode)) return;
 		if (requestCode == MusicPicker.PICK_MUSIC) {
 			music.picked(resultCode, data);
+			return;
+		}
+		if (requestCode == CAPTURE_MEDIA) {
+			final int request = photoRequest;
+			photoRequest = 0;
+			if (request == 0) return;
+			final boolean video = pendingCaptureVideo;
+			Uri uri = pendingCaptureUri;
+			pendingCaptureUri = null;
+			if (resultCode != RESULT_OK) {
+				if (uri != null) getContentResolver().delete(uri, null, null);
+				photoPicked(request, PHOTO_OK, null, 0, 0);
+				return;
+			}
+			if (uri == null && data != null) uri = data.getData();
+			if (uri == null) {
+				photoPicked(request, PHOTO_READ_FAILED, null, 0, 0);
+				return;
+			}
+			prepareMedia(request, uri, 0, video);
 			return;
 		}
 		if (requestCode == PICK_FILE) {

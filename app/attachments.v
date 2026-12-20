@@ -22,13 +22,25 @@ struct AttachmentTile {
 }
 
 // attachment_tiles lists what the open chat can attach.
-fn attachment_tiles(has_gallery bool, has_music bool, has_paste bool) []AttachmentTile {
+fn attachment_tiles(has_gallery bool, has_camera bool, has_music bool, has_paste bool) []AttachmentTile {
 	mut tiles := []AttachmentTile{}
 	if has_gallery {
 		tiles << AttachmentTile{
 			id:    'attach_gallery'
 			label: tr('Gallery')
 			glyph: '▣'
+		}
+	}
+	if has_camera {
+		tiles << AttachmentTile{
+			id:    'attach_camera'
+			label: tr('Camera')
+			glyph: '📷'
+		}
+		tiles << AttachmentTile{
+			id:    'attach_video'
+			label: tr('Video')
+			glyph: '📹'
 		}
 	}
 	tiles << AttachmentTile{
@@ -66,6 +78,8 @@ fn attachment_action(mut a App, id string) {
 	a.attachment_menu = false
 	match id {
 		'attach_gallery' { pick_photo(mut a) }
+		'attach_camera' { start_camera(mut a, false) }
+		'attach_video' { start_camera(mut a, true) }
 		'attach_file' { pick_file(mut a) }
 		'attach_music' { open_music_library(mut a) }
 		'attach_paste' { paste_image(mut a) }
